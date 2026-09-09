@@ -1,0 +1,264 @@
+@import "tailwindcss";
+
+/* Design tokens ported from the approved prototype (index.html). */
+@theme {
+  --color-nav: #092f2c;
+  --color-nav-deep: #062522;
+  --color-nav-hover: #14584f;
+  --color-nav-2: #104b45;
+  --color-gold: #b7792b;
+  --color-bg: #f4f6f8;
+  --color-card: #ffffff;
+  --color-text: #17263b;
+  --color-muted: #718091;
+  --color-line: #e2e8ec;
+  --color-positive: #18845c;
+  --color-warn: #b87817;
+  --color-negative: #c44949;
+  --color-info: #3678c9;
+
+  --font-sans: "Segoe UI", system-ui, Arial, sans-serif;
+
+  --text-base: 13px;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* ---------------------------------------------------------------
+   Component classes. These mirror the prototype's visual language so
+   screens stay consistent without repeating long utility chains.
+   They live in the components layer so per-instance Tailwind utilities
+   (a later layer) still win — e.g. w-auto on a toolbar select.
+   --------------------------------------------------------------- */
+
+@layer components {
+.card {
+  background: var(--color-card);
+  border: 1px solid var(--color-line);
+  border-radius: 10px;
+  padding: 17px;
+  box-shadow: 0 2px 6px rgba(20, 40, 50, 0.025);
+}
+
+.card-title {
+  font-size: 14px;
+  font-weight: 600;
+  margin: 0 0 14px;
+}
+
+.label {
+  font-size: 10px;
+  color: var(--color-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+}
+
+.value {
+  font-size: 22px;
+  font-weight: 750;
+  margin: 8px 0;
+}
+
+.muted {
+  color: var(--color-muted);
+  font-size: 11px;
+}
+
+/* Pills ------------------------------------------------------- */
+.pill {
+  display: inline-block;
+  border-radius: 15px;
+  padding: 4px 8px;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.pill-green {
+  background: #e4f5ed;
+  color: #176f4e;
+}
+.pill-amber {
+  background: #fff1d8;
+  color: #97600d;
+}
+.pill-red {
+  background: #fde7e7;
+  color: #a13d3d;
+}
+.pill-blue {
+  background: #e6effb;
+  color: #2e68a9;
+}
+.pill-grey {
+  background: #eef1f4;
+  color: #62707e;
+}
+
+/* Buttons ----------------------------------------------------- */
+.btn-primary {
+  background: var(--color-gold);
+  color: #fff;
+  border: 0;
+  border-radius: 7px;
+  padding: 10px 15px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.btn-primary:hover:not(:disabled) {
+  background: #a26a24;
+}
+.btn-secondary {
+  background: #fff;
+  border: 1px solid var(--color-line);
+  border-radius: 7px;
+  padding: 9px 13px;
+  cursor: pointer;
+  color: var(--color-text);
+}
+.btn-secondary:hover:not(:disabled) {
+  background: #f6f8fa;
+}
+.btn-primary:disabled,
+.btn-secondary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* Tables ------------------------------------------------------ */
+.table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.table th {
+  font-size: 10px;
+  color: #72808e;
+  text-align: left;
+  padding: 9px 7px;
+  border-bottom: 1px solid var(--color-line);
+  white-space: nowrap;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+.table td {
+  padding: 10px 7px;
+  border-bottom: 1px solid #edf1f3;
+  font-size: 11px;
+}
+.table tbody tr:hover {
+  background: #fafcfc;
+}
+
+/* Inputs ------------------------------------------------------ */
+.input,
+.select,
+.textarea {
+  border: 1px solid var(--color-line);
+  border-radius: 6px;
+  padding: 9px;
+  background: #fff;
+  width: 100%;
+  color: var(--color-text);
+  font: inherit;
+}
+.input:focus,
+.select:focus,
+.textarea:focus {
+  outline: 2px solid rgba(183, 121, 43, 0.35);
+  outline-offset: -1px;
+}
+.field-label {
+  display: block;
+  font-size: 10px;
+  color: var(--color-muted);
+  margin-bottom: 4px;
+}
+
+/* Misc prototype pieces --------------------------------------- */
+.alert-line {
+  padding: 11px;
+  border: 1px solid var(--color-line);
+  border-radius: 7px;
+  margin: 7px 0;
+  font-size: 11px;
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: center;
+}
+
+.check-line {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 9px;
+  background: #f7faf9;
+  border-radius: 6px;
+  font-size: 11px;
+  margin-bottom: 8px;
+}
+
+.progress {
+  height: 8px;
+  background: #edf1f3;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.progress > i {
+  display: block;
+  height: 100%;
+  background: #23806f;
+}
+
+.tab-btn {
+  border: 0;
+  background: none;
+  padding: 9px 13px;
+  cursor: pointer;
+  color: var(--color-muted);
+  font: inherit;
+}
+.tab-btn[data-active="true"] {
+  color: var(--color-gold);
+  border-bottom: 2px solid var(--color-gold);
+  font-weight: 700;
+}
+
+.nav-link {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: #d9e5e3;
+  padding: 10px 12px;
+  text-align: left;
+  border-radius: 7px;
+  cursor: pointer;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font: inherit;
+}
+.nav-link:hover,
+.nav-link[data-active="true"] {
+  background: var(--color-nav-hover);
+  color: #fff;
+}
+
+.nav-section {
+  color: #89aaa5;
+  font-size: 9px;
+  letter-spacing: 1.4px;
+  padding: 17px 12px 6px;
+}
+}
