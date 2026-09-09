@@ -58,25 +58,3 @@ export function AllocationLegend({ segments }: { segments: AllocationSegment[] }
     </div>
   );
 }
-
-export interface Bar {
-  label: string;
-  value: number;
-}
-
-export function BarChart({ bars }: { bars: Bar[] }) {
-  const max = Math.max(...bars.map((bar) => bar.value), 1);
-  return (
-    <div className="flex items-end h-[170px] gap-3 border-b border-[#dce3e6] p-2.5">
-      {bars.map((bar) => (
-        <div key={bar.label} className="flex-1 text-center text-[9px] text-muted">
-          <i
-            className="block bg-[#4d9589] rounded-t mb-1.5"
-            style={{ height: `${(bar.value / max) * 140}px` }}
-          />
-          {bar.label}
-        </div>
-      ))}
-    </div>
-  );
-}

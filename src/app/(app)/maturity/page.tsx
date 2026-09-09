@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
 import { DataSourceNote } from "@/components/ui/feedback";
+import { ReportLink } from "@/components/ui/gated";
 import { PageHeader } from "@/components/ui/page-header";
 import { DataTable, type Column } from "@/components/ui/table";
 import { MATURITIES, type DemoMaturity } from "@/lib/demo/operations";
@@ -33,9 +34,7 @@ export default function MaturityPage() {
         actions={
           <>
             <DataSourceNote endpoint="GET /api/maturities" />
-            <button type="button" className="btn-secondary" disabled>
-              Export Maturity Ladder
-            </button>
+            <ReportLink kind="maturity" label="Export Maturity Ladder" />
           </>
         }
       />

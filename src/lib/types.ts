@@ -7,6 +7,7 @@ export interface Role {
   id: number;
   name: string;
   description?: string;
+  permissions?: Permission[];
   created_at?: string | null;
   updated_at?: string | null;
 }
@@ -16,12 +17,16 @@ export interface Permission {
   name: string;
 }
 
+export type AuthProvider = "LOCAL" | "GOOGLE";
+
 export interface User {
   id: number;
   role_id: number;
   role?: Role;
   name: string;
   email: string;
+  provider: AuthProvider | string;
+  last_login_at?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
 }
@@ -135,6 +140,7 @@ export interface Portfolio {
   mandate_type?: string;
   custodian?: string;
   aum: number;
+  cash_balance: number;
   created_at?: string;
   ips?: IPSMandate;
   orders?: Order[];
@@ -152,7 +158,11 @@ export interface Order {
   price_rate?: number;
   status: string;
   maker_id: number;
-  approval?: ApprovalRequest;
+  maturity_date?: string | null;
+  counterparty?: string;
+  rationale?: string;
+  created_at?: string;
+  approval?: ApprovalRequest | null;
 }
 
 export interface ApprovalRequest {
@@ -178,21 +188,112 @@ export interface LoginPayload {
   password: string;
 }
 
-/** Expected shape of POST /api/auth/login once LoginHandler is implemented. */
+/** POST /api/auth/login, /register and /oauth/exchange all return this. */
 export interface LoginResponse {
   token: string;
+  expires_at: string;
   user: User;
+  permissions: string[];
 }
 
 export interface CreateClientPayload {
-  type: ClientType;
-  risk: RiskTolerance;
-  status: OnboardingStatus;
-  aum: number;
+  client_type: ClientType;
+  risk_tolerance: RiskTolerance;
+  onboarding_status: OnboardingStatus;
+  full_legal_name?: string;
+  id_passport_number?: string;
+  date_of_birth?: string;
+  nationality?: string;
+  company_name?: string;
+  registration_number?: string;
+  date_of_incorporation?: string;
+  kra_pin?: string;
+  objectives?: string[];
 }
 
 /** Session as stored in the httpOnly cookie and exposed to the UI. */
 export interface Session {
   token: string;
   user: User;
+  permissions: string[];
+}
+
+/* ---- Read models returned by the service layer ---- */
+
+/** GET /api/clients — profile plus figures aggregated from related tables. */
+export interface ClientSummary extends ClientProfile {
+  client_name: string;
+  portfolio_count: number;
+  aum: number;
+  documents_total: number;
+  documents_verified: number;
+}
+
+/** GET /api/portfolios */
+export interface PortfolioSummary extends Portfolio {
+  client_name: string;
+  manager_name: string;
+}
+
+/** GET /api/orders */
+export interface OrderSummary extends Order {
+  portfolio_name: string;
+  maker_name: string;
+  approval: ApprovalRequest | null;
+}
+
+export interface AllocationSlice {
+  asset_class: string;
+  amount: number;
+}
+
+/** POST /api/reconciliation/run */
+export interface ReconciliationLine {
+  portfolio_id: string;
+  portfolio_name: string;
+  client_name: string;
+  custodian: string;
+  ledger_aum: number;
+  order_position: number;
+  cash_balance: number;
+  difference: number;
+  matched: boolean;
+  reason: string;
+}
+
+export interface ReconciliationResult {
+  run_at: string;
+  matched: number;
+  exceptions: number;
+  lines: ReconciliationLine[];
+}
+
+/** POST /api/valuation/run */
+export interface ValuationControl {
+  label: string;
+  passed: boolean;
+  detail: string;
+}
+
+export interface ValuationResult {
+  run_at: string;
+  gross_assets: number;
+  cash_balance: number;
+  invested: number;
+  net_asset_value: number;
+  controls: ValuationControl[];
+}
+
+/** GET /api/dashboard/summary */
+export interface DashboardSummary {
+  total_aum: number;
+  cash_balance: number;
+  invested_amount: number;
+  client_count: number;
+  active_clients: number;
+  pending_kyc: number;
+  portfolio_count: number;
+  open_orders: number;
+  pending_approvals: number;
+  allocation: AllocationSlice[];
 }

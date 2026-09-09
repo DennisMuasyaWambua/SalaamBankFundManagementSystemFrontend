@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { OrderCaptureModal } from "@/components/investments/order-capture-modal";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
 import { DataSourceNote } from "@/components/ui/feedback";
 import { PageHeader } from "@/components/ui/page-header";
@@ -27,9 +28,14 @@ export default function PropertyPage() {
         actions={
           <>
             <DataSourceNote endpoint="GET /api/property" />
-            <button type="button" className="btn-primary" disabled>
-              ＋ Add Property
-            </button>
+            <OrderCaptureModal
+              label="＋ Add Property"
+              title="Property Acquisition"
+              assetClass="Property"
+              side="BUY"
+              lockAssetClass
+              counterpartyLabel="Property name / location"
+            />
           </>
         }
       />

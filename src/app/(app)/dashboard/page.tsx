@@ -1,22 +1,45 @@
 import type { Metadata } from "next";
-import { NewInvestmentModal } from "@/components/investments/new-investment-modal";
+import { OrderCaptureModal } from "@/components/investments/order-capture-modal";
 import { Card, Grid, KpiCard, SplitGrid } from "@/components/ui/card";
-import { AllocationDonut, AllocationLegend, BarChart } from "@/components/ui/charts";
-import { AlertLine, DataSourceNote } from "@/components/ui/feedback";
+import { AllocationDonut, AllocationLegend, type AllocationSegment } from "@/components/ui/charts";
+import { AlertLine, ApiErrorPanel, DataSourceNote } from "@/components/ui/feedback";
 import { PageHeader } from "@/components/ui/page-header";
-import { Pill } from "@/components/ui/pill";
 import { Workflow } from "@/components/ui/workflow";
-import {
-  ASSET_ALLOCATION,
-  CONTROL_CENTRE,
-  DASHBOARD_KPIS,
-  INVESTMENT_WORKFLOW,
-  PROFIT_TREND,
-} from "@/lib/demo/dashboard";
+import { BACKEND_ROUTES } from "@/lib/api/endpoints";
+import { getFromBackend } from "@/lib/api/server";
+import { INVESTMENT_WORKFLOW } from "@/lib/demo/dashboard";
+import { formatKsh, formatNumber, formatPercent } from "@/lib/format";
+import type { DashboardSummary } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Dashboard | Salaam Fund Management" };
 
-export default function DashboardPage() {
+const PALETTE = ["#0d625a", "#3d79c5", "#c48a32", "#765cae", "#58a47d", "#a9b4bd"];
+
+export default async function DashboardPage() {
+  const { data, error, forbidden } = await getFromBackend<DashboardSummary>(
+    BACKEND_ROUTES.dashboard.summary,
+  );
+
+  if (!data) {
+    return (
+      <>
+        <PageHeader
+          title="Fund Management Dashboard"
+          description="Executive view of AUM, investment performance, liquidity and control status."
+        />
+        <ApiErrorPanel error={error ?? "No dashboard data"} forbidden={forbidden} />
+      </>
+    );
+  }
+
+  const investedShare = data.total_aum > 0 ? (data.invested_amount / data.total_aum) * 100 : 0;
+  const allocationTotal = data.allocation.reduce((total, slice) => total + slice.amount, 0);
+  const segments: AllocationSegment[] = data.allocation.map((slice, index) => ({
+    label: slice.asset_class,
+    percent: allocationTotal > 0 ? (slice.amount / allocationTotal) * 100 : 0,
+    color: PALETTE[index % PALETTE.length],
+  }));
+
   return (
     <>
       <PageHeader
@@ -24,49 +47,65 @@ export default function DashboardPage() {
         description="Executive view of AUM, investment performance, liquidity and control status."
         actions={
           <>
-            <DataSourceNote endpoint="portfolio valuation endpoints" />
-            <NewInvestmentModal />
+            <DataSourceNote live endpoint="GET /api/dashboard/summary" />
+            <OrderCaptureModal label="＋ New Investment" />
           </>
         }
       />
 
       <Grid cols={6}>
-        {DASHBOARD_KPIS.map((kpi) => (
-          <KpiCard key={kpi.label} {...kpi} />
-        ))}
+        <KpiCard label="Total AUM" value={formatKsh(data.total_aum)} hint="Across all portfolios" />
+        <KpiCard
+          label="Invested"
+          value={formatKsh(data.invested_amount)}
+          hint={`${formatPercent(investedShare)} of AUM`}
+        />
+        <KpiCard label="Cash" value={formatKsh(data.cash_balance)} hint="Uninvested balance" />
+        <KpiCard
+          label="Clients"
+          value={formatNumber(data.client_count)}
+          hint={`${data.active_clients} active`}
+          tone={data.client_count > 0 ? "positive" : "neutral"}
+        />
+        <KpiCard label="Portfolios" value={formatNumber(data.portfolio_count)} hint="Under mandate" />
+        <KpiCard
+          label="Pending Approvals"
+          value={formatNumber(data.pending_approvals)}
+          hint={`${data.open_orders} open orders`}
+          tone={data.pending_approvals > 0 ? "negative" : "positive"}
+        />
       </Grid>
 
       <SplitGrid className="mt-3.5">
-        <Card
-          title="Asset Allocation"
-          action={<Pill tone="green">Shariah Compliant</Pill>}
-        >
-          <div className="flex flex-wrap items-center gap-7">
-            <AllocationDonut segments={ASSET_ALLOCATION} centerLabel="KSh 2.14B" />
-            <AllocationLegend segments={ASSET_ALLOCATION} />
-          </div>
+        <Card title="Asset Allocation">
+          {segments.length === 0 ? (
+            <p className="muted py-10 text-center m-0">
+              No approved orders yet. Allocation builds up as orders clear the approval queue.
+            </p>
+          ) : (
+            <div className="flex flex-wrap items-center gap-7">
+              <AllocationDonut segments={segments} centerLabel={formatKsh(allocationTotal)} />
+              <AllocationLegend segments={segments} />
+            </div>
+          )}
         </Card>
 
-        <Card title="Today's Control Centre" action={<Pill tone="amber">7 actions</Pill>}>
-          {CONTROL_CENTRE.map((item) => (
-            <AlertLine key={item.label} label={item.label} value={item.value} />
-          ))}
+        <Card title="Today's Control Centre">
+          <AlertLine label="Approvals awaiting a decision" value={data.pending_approvals} />
+          <AlertLine label="Orders in flight" value={data.open_orders} />
+          <AlertLine label="Clients pending KYC" value={data.pending_kyc} />
+          <AlertLine label="Active clients" value={data.active_clients} />
+          <AlertLine label="Portfolios under mandate" value={data.portfolio_count} />
         </Card>
       </SplitGrid>
 
-      <SplitGrid className="mt-3.5">
-        <Card title="12-Month Profit Trend">
-          <BarChart bars={PROFIT_TREND} />
-        </Card>
-
-        <Card title="Investment Workflow">
-          <Workflow steps={INVESTMENT_WORKFLOW} />
-          <p className="muted mt-4 mb-0">
-            Every transaction retains maker, checker, approver, timestamps and supporting
-            documents.
-          </p>
-        </Card>
-      </SplitGrid>
+      <Card title="Investment Workflow" className="mt-3.5">
+        <Workflow steps={INVESTMENT_WORKFLOW} />
+        <p className="muted mt-4 mb-0">
+          Every order retains maker, checker and approver. The service refuses to let one person
+          hold two of those roles on the same transaction.
+        </p>
+      </Card>
     </>
   );
 }

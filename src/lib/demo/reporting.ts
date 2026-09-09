@@ -1,21 +1,8 @@
-export const REPORTS = [
-  { title: "Management Pack", description: "AUM, performance, profit, allocation, liquidity." },
-  { title: "Portfolio Statement", description: "Holdings, transactions, income and valuation." },
-  { title: "RBA Reporting", description: "Scheme investments, limits and compliance data." },
-  { title: "CMA Reporting", description: "Investment and client asset information." },
-  { title: "Profit Report", description: "Realised, accrued and unrealised profit by asset." },
-  { title: "Custodian Reconciliation", description: "Matched items and outstanding exceptions." },
-  { title: "Maturity Report", description: "Upcoming maturities and liquidity forecast." },
-  { title: "Shariah Report", description: "Screening, certificates and purification." },
-];
-
+/**
+ * Administration cards that have no endpoint behind them yet. Users and roles
+ * are live and handled separately on the admin screen.
+ */
 export const ADMIN_CARDS = [
-  {
-    title: "User Management",
-    description:
-      "Create users and assign Maker, Checker, Approver, Shariah, Compliance and Read-only roles.",
-    action: "Manage",
-  },
   {
     title: "Approval Matrix",
     description: "Set approval thresholds by product, amount and portfolio.",
@@ -41,16 +28,4 @@ export const ADMIN_CARDS = [
     description: "Access logs, encryption, backups, retention and segregation of duties.",
     action: "Manage",
   },
-];
-
-/** Roles seeded by services.SeedRolesAndUser. */
-export const SYSTEM_ROLES = [
-  "ADMIN",
-  "CEO",
-  "DIRECTOR",
-  "FINANCE MANAGER",
-  "RISK",
-  "LEGAL",
-  "ACCOUNT",
-  "DEFAULT USER",
 ];

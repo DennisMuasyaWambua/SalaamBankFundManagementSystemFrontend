@@ -6,6 +6,13 @@ const PUBLIC_PATHS = ["/login", "/register"];
 export function middleware(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   const hasSession = Boolean(request.cookies.get(SESSION_COOKIE)?.value);
+
+  // The OAuth landing route establishes the session, so it must stay reachable
+  // while signed out.
+  if (pathname.startsWith("/auth/callback")) {
+    return NextResponse.next();
+  }
+
   const isPublic = PUBLIC_PATHS.some((path) => pathname.startsWith(path));
 
   if (!hasSession && !isPublic) {

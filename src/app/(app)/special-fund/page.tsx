@@ -1,14 +1,15 @@
 import type { Metadata } from "next";
+import { OrderCaptureModal } from "@/components/investments/order-capture-modal";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
 import { DataSourceNote } from "@/components/ui/feedback";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatusPill } from "@/components/ui/pill";
 import { DataTable, type Column } from "@/components/ui/table";
-import { MANSA_X, type DemoMansaX } from "@/lib/demo/investments";
+import { SPECIAL_FUND, type DemoSpecialFund } from "@/lib/demo/investments";
 
-export const metadata: Metadata = { title: "Mansa X | Salaam Fund Management" };
+export const metadata: Metadata = { title: "Special Fund | Salaam Fund Management" };
 
-const columns: Column<DemoMansaX>[] = [
+const columns: Column<DemoSpecialFund>[] = [
   { header: "Investment ID", cell: (row) => row.id },
   { header: "Portfolio", cell: (row) => row.portfolio },
   { header: "Underlying", cell: (row) => row.underlying },
@@ -19,18 +20,23 @@ const columns: Column<DemoMansaX>[] = [
   { header: "Shariah Review", cell: (row) => <StatusPill status={row.shariahReview} /> },
 ];
 
-export default function MansaXPage() {
+export default function SpecialFundPage() {
   return (
     <>
       <PageHeader
-        title="Mansa X"
+        title="Special Fund"
         description="Dedicated register for investments, underlying assets, expected profit, distributions and exit."
         actions={
           <>
-            <DataSourceNote endpoint="GET /api/mansa-x" />
-            <button type="button" className="btn-primary" disabled>
-              ＋ New Mansa X Investment
-            </button>
+            <DataSourceNote endpoint="GET /api/special-fund" />
+            <OrderCaptureModal
+              label="＋ New Special Fund Investment"
+              title="Special Fund Subscription"
+              assetClass="Special Fund"
+              side="BUY"
+              lockAssetClass
+              counterpartyLabel="Underlying asset / strategy"
+            />
           </>
         }
       />
@@ -42,7 +48,7 @@ export default function MansaXPage() {
       </Grid>
 
       <Card className="mt-3.5">
-        <DataTable columns={columns} rows={MANSA_X} rowKey={(row) => row.id} />
+        <DataTable columns={columns} rows={SPECIAL_FUND} rowKey={(row) => row.id} />
       </Card>
     </>
   );

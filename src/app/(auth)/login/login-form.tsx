@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { MicrosoftButton } from "@/components/auth/microsoft-button";
 import { Field, FormError, Input } from "@/components/ui/form";
 import { login } from "@/lib/api/auth";
 import { ApiError } from "@/lib/api/http";
@@ -14,6 +15,9 @@ export function LoginForm() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+
+  // Set when the Go OAuth callback bounces back, e.g. a non-staff Google account.
+  const providerError = searchParams.get("error");
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -35,6 +39,8 @@ export function LoginForm() {
       <p className="muted mt-1.5 mb-5">
         Use your Salaam Investment Bank staff account to continue.
       </p>
+
+      <FormError message={error ?? providerError} />
 
       <form onSubmit={onSubmit} className="grid gap-3">
         <Field label="Work email">
@@ -58,12 +64,12 @@ export function LoginForm() {
           />
         </Field>
 
-        <FormError message={error} />
-
         <button type="submit" className="btn-primary mt-1" disabled={pending}>
           {pending ? "Signing in…" : "Sign in"}
         </button>
       </form>
+
+      <MicrosoftButton label="Continue with Microsoft" />
 
       <p className="muted mt-5 mb-0">
         No account yet?{" "}

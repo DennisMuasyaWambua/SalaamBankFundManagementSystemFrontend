@@ -115,7 +115,7 @@ export const FIXED_DEPOSITS: DemoFixedDeposit[] = [
   },
 ];
 
-export interface DemoMansaX {
+export interface DemoSpecialFund {
   id: string;
   portfolio: string;
   underlying: string;
@@ -126,9 +126,9 @@ export interface DemoMansaX {
   shariahReview: string;
 }
 
-export const MANSA_X: DemoMansaX[] = [
+export const SPECIAL_FUND: DemoSpecialFund[] = [
   {
-    id: "MX-0041",
+    id: "SF-0041",
     portfolio: "Private Wealth",
     underlying: "Trade & Asset Financing",
     cost: "KSh 256.8M",

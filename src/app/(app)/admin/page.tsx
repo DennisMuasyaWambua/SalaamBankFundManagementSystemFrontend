@@ -1,36 +1,104 @@
 import type { Metadata } from "next";
 import { Card } from "@/components/ui/card";
-import { DataSourceNote, MenuCard } from "@/components/ui/feedback";
+import { ApiErrorPanel, DataSourceNote, MenuCard } from "@/components/ui/feedback";
 import { PageHeader } from "@/components/ui/page-header";
 import { Pill } from "@/components/ui/pill";
-import { ADMIN_CARDS, SYSTEM_ROLES } from "@/lib/demo/reporting";
+import { DataTable, type Column } from "@/components/ui/table";
+import { BACKEND_ROUTES } from "@/lib/api/endpoints";
+import { getFromBackend } from "@/lib/api/server";
+import { formatDate } from "@/lib/format";
+import { ADMIN_CARDS } from "@/lib/demo/reporting";
+import type { Role, User } from "@/lib/types";
+import { RoleSelect } from "./role-select";
 
 export const metadata: Metadata = { title: "Administration | Salaam Fund Management" };
 
-export default function AdminPage() {
+export default async function AdminPage() {
+  const [users, roles] = await Promise.all([
+    getFromBackend<User[]>(BACKEND_ROUTES.admin.users),
+    getFromBackend<Role[]>(BACKEND_ROUTES.admin.roles),
+  ]);
+
+  if (users.forbidden) {
+    return (
+      <>
+        <PageHeader title="Administration" description="User and role management." />
+        <ApiErrorPanel error={users.error} forbidden />
+      </>
+    );
+  }
+
+  const roleNames = (roles.data ?? []).map((role) => role.name);
+
+  const columns: Column<User>[] = [
+    { header: "Name", cell: (row) => row.name },
+    { header: "Email", cell: (row) => row.email },
+    {
+      header: "Sign-in",
+      cell: (row) => (
+        <Pill tone={row.provider === "GOOGLE" ? "blue" : "grey"}>
+          {row.provider === "GOOGLE" ? "Google" : "Password"}
+        </Pill>
+      ),
+    },
+    { header: "Last seen", cell: (row) => formatDate(row.last_login_at) },
+    {
+      header: "Role",
+      cell: (row) =>
+        roleNames.length > 0 ? (
+          <RoleSelect user={row} roles={roleNames} />
+        ) : (
+          (row.role?.name ?? "—")
+        ),
+    },
+  ];
+
   return (
     <>
       <PageHeader
         title="Administration"
         description="System configuration, roles, workflows, documents, integrations and data controls."
-        actions={<DataSourceNote endpoint="GET /api/admin/users" />}
+        actions={<DataSourceNote live endpoint="GET /api/admin/users" />}
       />
 
-      <Card title="Roles seeded by the platform" className="mb-3.5">
-        <div className="flex flex-wrap gap-2">
-          {SYSTEM_ROLES.map((role) => (
-            <Pill key={role} tone={role === "DEFAULT USER" ? "grey" : "blue"}>
-              {role}
-            </Pill>
-          ))}
-        </div>
-        <p className="muted mt-3 mb-0">
-          Every new registration starts on DEFAULT USER until an administrator reassigns the role.
-        </p>
+      <Card title="Users and roles" className="mb-3.5">
+        <ApiErrorPanel error={users.error} />
+        <DataTable
+          columns={columns}
+          rows={users.data ?? []}
+          rowKey={(row) => String(row.id)}
+          empty="No users found."
+        />
       </Card>
 
+      {roles.data && roles.data.length > 0 ? (
+        <Card title="Role permissions" className="mb-3.5">
+          <div className="grid gap-3 grid-cols-1 lg:grid-cols-2">
+            {roles.data.map((role) => (
+              <div key={role.id} className="border border-line rounded-lg p-3">
+                <div className="flex items-center justify-between mb-2">
+                  <b>{role.name}</b>
+                  <span className="muted">{role.permissions?.length ?? 0} permissions</span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {(role.permissions ?? []).length === 0 ? (
+                    <span className="muted">No access granted</span>
+                  ) : (
+                    role.permissions?.map((permission) => (
+                      <Pill key={permission.id} tone="grey">
+                        {permission.name}
+                      </Pill>
+                    ))
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      ) : null}
+
       <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 xl:grid-cols-4">
-        {ADMIN_CARDS.map((card) => (
+        {ADMIN_CARDS.filter((card) => card.title !== "User Management").map((card) => (
           <MenuCard
             key={card.title}
             title={card.title}

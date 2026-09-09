@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
 import { DataSourceNote } from "@/components/ui/feedback";
+import { ReportLink } from "@/components/ui/gated";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatusPill } from "@/components/ui/pill";
 import { DataTable, type Column } from "@/components/ui/table";
@@ -26,9 +27,7 @@ export default function CashPage() {
         actions={
           <>
             <DataSourceNote endpoint="GET /api/income" />
-            <button type="button" className="btn-secondary" disabled>
-              Export Cash Report
-            </button>
+            <ReportLink kind="cash" label="Export Cash Report" />
           </>
         }
       />

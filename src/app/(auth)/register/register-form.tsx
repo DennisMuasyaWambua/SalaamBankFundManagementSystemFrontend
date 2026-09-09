@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { MicrosoftButton } from "@/components/auth/microsoft-button";
 import { Field, FormError, FormSuccess, Input } from "@/components/ui/form";
 import { register } from "@/lib/api/auth";
 import { ApiError } from "@/lib/api/http";
@@ -35,11 +36,12 @@ export function RegisterForm() {
     setPending(true);
     try {
       await register({ name, email, password });
-      setSuccess("Account created. You can now sign in.");
-      setTimeout(() => router.push("/login"), 1200);
+      // Registration returns a session, so go straight into the app.
+      setSuccess("Account created. Taking you in…");
+      router.replace("/dashboard");
+      router.refresh();
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : "Unable to register right now");
-    } finally {
       setPending(false);
     }
   }
@@ -101,6 +103,8 @@ export function RegisterForm() {
           {pending ? "Creating account…" : "Create account"}
         </button>
       </form>
+
+      <MicrosoftButton label="Sign up with Microsoft" />
 
       <p className="muted mt-5 mb-0">
         Already registered?{" "}

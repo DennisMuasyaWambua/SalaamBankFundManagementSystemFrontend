@@ -3,9 +3,16 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { NAVIGATION } from "@/config/navigation";
+import { useAuth } from "@/lib/auth/auth-context";
 
 export function Sidebar() {
   const pathname = usePathname();
+  const { can } = useAuth();
+
+  const sections = NAVIGATION.map((section) => ({
+    ...section,
+    items: section.items.filter((item) => can(item.permission)),
+  })).filter((section) => section.items.length > 0);
 
   return (
     <aside className="fixed top-0 bottom-0 left-0 w-[255px] overflow-auto px-3 py-4 text-[#dce9e7] bg-linear-to-b from-nav to-nav-deep max-lg:w-[210px]">
@@ -19,7 +26,7 @@ export function Sidebar() {
       </Link>
 
       <nav>
-        {NAVIGATION.map((section, index) => (
+        {sections.map((section, index) => (
           <div key={section.title ?? `section-${index}`}>
             {section.title ? <div className="nav-section">{section.title}</div> : null}
             {section.items.map((item) => (
@@ -37,6 +44,12 @@ export function Sidebar() {
             ))}
           </div>
         ))}
+
+        {sections.length === 0 ? (
+          <p className="px-3 mt-6 text-[11px] text-[#a9c2be] leading-relaxed">
+            Your account has no screens assigned yet. An administrator needs to give you a role.
+          </p>
+        ) : null}
       </nav>
     </aside>
   );

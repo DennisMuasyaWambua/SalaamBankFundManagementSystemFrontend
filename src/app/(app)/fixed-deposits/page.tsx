@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { OrderCaptureModal } from "@/components/investments/order-capture-modal";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
 import { DataSourceNote } from "@/components/ui/feedback";
 import { PageHeader } from "@/components/ui/page-header";
@@ -35,9 +36,14 @@ export default function FixedDepositsPage() {
         actions={
           <>
             <DataSourceNote endpoint="GET /api/placements" />
-            <button type="button" className="btn-primary" disabled>
-              ＋ New Placement
-            </button>
+            <OrderCaptureModal
+              label="＋ New Placement"
+              title="Fixed Deposit Placement"
+              assetClass="Fixed Deposit"
+              side="PLACE"
+              lockAssetClass
+              counterpartyLabel="Placement reference"
+            />
           </>
         }
       />

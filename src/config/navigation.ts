@@ -1,9 +1,16 @@
-/** Sidebar structure, matching the approved prototype's information architecture. */
+import { PERMISSIONS } from "@/lib/api/endpoints";
+
+/**
+ * Sidebar structure. Each entry names the permission its screen needs, so the
+ * navigation reflects what the signed-in role can actually reach — the Go
+ * routes enforce the same permission regardless.
+ */
 
 export interface NavItem {
   label: string;
   href: string;
   icon: string;
+  permission: string;
 }
 
 export interface NavSection {
@@ -13,52 +20,54 @@ export interface NavSection {
 
 export const NAVIGATION: NavSection[] = [
   {
-    items: [{ label: "Dashboard", href: "/dashboard", icon: "▦" }],
+    items: [
+      { label: "Dashboard", href: "/dashboard", icon: "▦", permission: PERMISSIONS.dashboardRead },
+    ],
   },
   {
     title: "CLIENT & FUND SETUP",
     items: [
-      { label: "Clients", href: "/clients", icon: "♙" },
-      { label: "Funds / Portfolios", href: "/portfolios", icon: "◉" },
-      { label: "IPS & Mandates", href: "/ips", icon: "▤" },
+      { label: "Clients", href: "/clients", icon: "♙", permission: PERMISSIONS.clientsRead },
+      { label: "Funds / Portfolios", href: "/portfolios", icon: "◉", permission: PERMISSIONS.portfoliosRead },
+      { label: "IPS & Mandates", href: "/ips", icon: "▤", permission: PERMISSIONS.portfoliosRead },
     ],
   },
   {
     title: "INVESTMENT MANAGEMENT",
     items: [
-      { label: "Investment Pipeline", href: "/pipeline", icon: "◇" },
-      { label: "Property", href: "/property", icon: "⌂" },
-      { label: "Sukuk", href: "/sukuk", icon: "◆" },
-      { label: "Fixed Deposits", href: "/fixed-deposits", icon: "▣" },
-      { label: "Mansa X", href: "/mansa-x", icon: "●" },
-      { label: "Private Financing", href: "/financing", icon: "◈" },
+      { label: "Investment Pipeline", href: "/pipeline", icon: "◇", permission: PERMISSIONS.ordersRead },
+      { label: "Property", href: "/property", icon: "⌂", permission: PERMISSIONS.portfoliosRead },
+      { label: "Sukuk", href: "/sukuk", icon: "◆", permission: PERMISSIONS.portfoliosRead },
+      { label: "Fixed Deposits", href: "/fixed-deposits", icon: "▣", permission: PERMISSIONS.portfoliosRead },
+      { label: "Special Fund", href: "/special-fund", icon: "●", permission: PERMISSIONS.portfoliosRead },
+      { label: "Private Financing", href: "/financing", icon: "◈", permission: PERMISSIONS.portfoliosRead },
     ],
   },
   {
     title: "OPERATIONS",
     items: [
-      { label: "Orders & Execution", href: "/orders", icon: "↗" },
-      { label: "Income & Cash", href: "/cash", icon: "₵" },
-      { label: "Valuation & NAV", href: "/valuation", icon: "⌁" },
-      { label: "Custody & Reconciliation", href: "/custody", icon: "⇄" },
-      { label: "Maturity & Liquidity", href: "/maturity", icon: "◷" },
+      { label: "Orders & Execution", href: "/orders", icon: "↗", permission: PERMISSIONS.ordersRead },
+      { label: "Income & Cash", href: "/cash", icon: "₵", permission: PERMISSIONS.portfoliosRead },
+      { label: "Valuation & NAV", href: "/valuation", icon: "⌁", permission: PERMISSIONS.portfoliosRead },
+      { label: "Custody & Reconciliation", href: "/custody", icon: "⇄", permission: PERMISSIONS.portfoliosRead },
+      { label: "Maturity & Liquidity", href: "/maturity", icon: "◷", permission: PERMISSIONS.portfoliosRead },
     ],
   },
   {
     title: "CONTROL",
     items: [
-      { label: "Shariah", href: "/shariah", icon: "☪" },
-      { label: "Risk & Limits", href: "/risk", icon: "⚖" },
-      { label: "CMA / RBA Compliance", href: "/compliance", icon: "✓" },
-      { label: "Approvals", href: "/approvals", icon: "☑" },
-      { label: "Audit Trail", href: "/audit", icon: "⌕" },
+      { label: "Shariah", href: "/shariah", icon: "☪", permission: PERMISSIONS.shariahReview },
+      { label: "Risk & Limits", href: "/risk", icon: "⚖", permission: PERMISSIONS.riskRead },
+      { label: "CMA / RBA Compliance", href: "/compliance", icon: "✓", permission: PERMISSIONS.complianceRead },
+      { label: "Approvals", href: "/approvals", icon: "☑", permission: PERMISSIONS.approvalsRead },
+      { label: "Audit Trail", href: "/audit", icon: "⌕", permission: PERMISSIONS.auditRead },
     ],
   },
   {
     title: "REPORTING",
     items: [
-      { label: "Reports", href: "/reports", icon: "▥" },
-      { label: "Administration", href: "/admin", icon: "⚙" },
+      { label: "Reports", href: "/reports", icon: "▥", permission: PERMISSIONS.reportsGenerate },
+      { label: "Administration", href: "/admin", icon: "⚙", permission: PERMISSIONS.adminUsers },
     ],
   },
 ];

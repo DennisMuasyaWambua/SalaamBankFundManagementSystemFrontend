@@ -18,7 +18,8 @@ export function encodeSession(session: Session): string {
 export function decodeSession(value: string): Session | null {
   try {
     const parsed = JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as Session;
-    return parsed?.token && parsed?.user ? parsed : null;
+    if (!parsed?.token || !parsed?.user) return null;
+    return { ...parsed, permissions: parsed.permissions ?? [] };
   } catch {
     return null;
   }

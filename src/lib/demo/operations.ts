@@ -1,37 +1,3 @@
-export interface DemoOrder {
-  id: string;
-  portfolio: string;
-  instrument: string;
-  side: string;
-  amount: string;
-  priceRate: string;
-  stage: string;
-  status: string;
-}
-
-export const ORDERS: DemoOrder[] = [
-  {
-    id: "ORD-1042",
-    portfolio: "ABC Pension",
-    instrument: "XS3072231809",
-    side: "BUY",
-    amount: "USD 1M",
-    priceRate: "98.42",
-    stage: "Approver",
-    status: "Pending",
-  },
-  {
-    id: "ORD-1041",
-    portfolio: "XYZ Corp",
-    instrument: "Bank X FD",
-    side: "PLACE",
-    amount: "KSh 75M",
-    priceRate: "10.2%",
-    stage: "Settlement",
-    status: "Processing",
-  },
-];
-
 export interface DemoIncome {
   source: string;
   expected: string;
@@ -73,42 +39,6 @@ export const INCOME: DemoIncome[] = [
     received: "KSh 67.4M",
     outstanding: "KSh 3.9M",
     status: "Monitor",
-  },
-];
-
-export const VALUATION_CONTROLS = [
-  { label: "Security prices loaded", ok: true },
-  { label: "Accrued profit calculated", ok: true },
-  { label: "Property valuation current", ok: true },
-  { label: "Financing balances updated", ok: true },
-  { label: "2 custodian exceptions require resolution before final NAV", ok: false },
-];
-
-export interface DemoReconciliation {
-  account: string;
-  internal: string;
-  external: string;
-  difference: string;
-  reason: string;
-  matched: boolean;
-}
-
-export const RECONCILIATION: DemoReconciliation[] = [
-  {
-    account: "Custodian 1 Cash",
-    internal: "KSh 120.4M",
-    external: "KSh 120.4M",
-    difference: "0",
-    reason: "—",
-    matched: true,
-  },
-  {
-    account: "Custodian 2 Sukuk",
-    internal: "KSh 480.2M",
-    external: "KSh 479.9M",
-    difference: "KSh 300K",
-    reason: "Pending settlement",
-    matched: false,
   },
 ];
 

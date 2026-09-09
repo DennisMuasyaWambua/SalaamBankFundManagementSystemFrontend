@@ -1,17 +1,44 @@
 "use client";
 
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useMemo, type ReactNode } from "react";
 import type { User } from "@/lib/types";
 
-const UserContext = createContext<User | null>(null);
-
-export function AuthProvider({ user, children }: { user: User; children: ReactNode }) {
-  return <UserContext.Provider value={user}>{children}</UserContext.Provider>;
+interface AuthValue {
+  user: User;
+  permissions: string[];
+  /** Mirrors models.User.HasPermission on the Go side. */
+  can: (permission: string) => boolean;
 }
 
-/** Available anywhere inside the authenticated shell. */
+const AuthContext = createContext<AuthValue | null>(null);
+
+export function AuthProvider({
+  user,
+  permissions,
+  children,
+}: {
+  user: User;
+  permissions: string[];
+  children: ReactNode;
+}) {
+  const value = useMemo<AuthValue>(
+    () => ({
+      user,
+      permissions,
+      can: (permission: string) => permissions.includes(permission),
+    }),
+    [user, permissions],
+  );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+export function useAuth(): AuthValue {
+  const value = useContext(AuthContext);
+  if (!value) throw new Error("useAuth must be used inside AuthProvider");
+  return value;
+}
+
 export function useCurrentUser(): User {
-  const user = useContext(UserContext);
-  if (!user) throw new Error("useCurrentUser must be used inside AuthProvider");
-  return user;
+  return useAuth().user;
 }

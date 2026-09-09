@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { NewInvestmentModal } from "@/components/investments/new-investment-modal";
+import { OrderCaptureModal } from "@/components/investments/order-capture-modal";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
 import { DataSourceNote } from "@/components/ui/feedback";
 import { PageHeader } from "@/components/ui/page-header";
@@ -32,7 +32,7 @@ export default function SukukPage() {
         actions={
           <>
             <DataSourceNote endpoint="GET /api/sukuk" />
-            <NewInvestmentModal label="＋ Buy / Sell Sukuk" />
+            <OrderCaptureModal label="＋ Buy / Sell Sukuk" title="Sukuk Trade Capture" assetClass="Sukuk" lockAssetClass counterpartyLabel="ISIN / issuer" />
           </>
         }
       />

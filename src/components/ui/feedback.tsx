@@ -28,15 +28,6 @@ export function CheckLine({
   );
 }
 
-export function EmptyState({ title, description }: { title: string; description?: string }) {
-  return (
-    <div className="text-center py-10">
-      <p className="font-semibold m-0">{title}</p>
-      {description ? <p className="muted mt-1.5">{description}</p> : null}
-    </div>
-  );
-}
-
 export function MenuCard({
   title,
   description,
@@ -52,6 +43,35 @@ export function MenuCard({
       <p className="muted min-h-[30px] mt-0 mb-3">{description}</p>
       {action}
     </div>
+  );
+}
+
+/**
+ * Renders a failed server read. A 403 is a normal outcome under role-based
+ * access, so it reads as a permissions message rather than a fault.
+ */
+export function ApiErrorPanel({
+  error,
+  forbidden,
+}: {
+  error: string | null;
+  forbidden?: boolean;
+}) {
+  if (!error) return null;
+
+  if (forbidden) {
+    return (
+      <div className="card text-center py-8">
+        <p className="font-semibold m-0">Not available for your role</p>
+        <p className="muted mt-1.5 mb-0">{error}</p>
+      </div>
+    );
+  }
+
+  return (
+    <p className="text-[11px] text-negative bg-[#fde7e7] border border-[#f3cccc] rounded-md px-3 py-2 mb-3">
+      {error}
+    </p>
   );
 }
 

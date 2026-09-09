@@ -8,6 +8,7 @@ export interface BackendResponse {
   status: number;
   body: string;
   contentType: string;
+  contentDisposition: string | null;
 }
 
 export async function callBackend(
@@ -28,6 +29,7 @@ export async function callBackend(
     status: response.status,
     body: await response.text(),
     contentType: response.headers.get("content-type") ?? "application/json",
+    contentDisposition: response.headers.get("content-disposition"),
   };
 }
 

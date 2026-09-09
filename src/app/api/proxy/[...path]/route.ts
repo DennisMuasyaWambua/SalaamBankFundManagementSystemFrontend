@@ -32,10 +32,14 @@ async function forward(request: Request, context: { params: Promise<{ path: stri
     );
   }
 
-  return new NextResponse(result.body || null, {
-    status: result.status,
-    headers: { "Content-Type": result.contentType },
-  });
+  const headers: Record<string, string> = { "Content-Type": result.contentType };
+  // Report exports arrive as CSV attachments; without this the browser renders
+  // them inline instead of saving with the service's filename.
+  if (result.contentDisposition) {
+    headers["Content-Disposition"] = result.contentDisposition;
+  }
+
+  return new NextResponse(result.body || null, { status: result.status, headers });
 }
 
 export const GET = forward;

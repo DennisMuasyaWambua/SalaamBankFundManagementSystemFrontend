@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { NewInvestmentModal } from "@/components/investments/new-investment-modal";
+import { OrderCaptureModal } from "@/components/investments/order-capture-modal";
 import { Card, Grid } from "@/components/ui/card";
 import { AlertLine, DataSourceNote } from "@/components/ui/feedback";
 import { PageHeader } from "@/components/ui/page-header";
@@ -24,7 +24,7 @@ export default function PipelinePage() {
         actions={
           <>
             <DataSourceNote endpoint="GET /api/pipeline" />
-            <NewInvestmentModal label="＋ New Opportunity" />
+            <OrderCaptureModal label="＋ New Opportunity" title="Capture Opportunity" />
           </>
         }
       />

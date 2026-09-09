@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
 import { BACKEND_URL, callBackend } from "@/lib/api/backend";
 import { BACKEND_ROUTES } from "@/lib/api/endpoints";
-import { SESSION_COOKIE, encodeSession, sessionCookieOptions } from "@/lib/auth/session";
-import type { LoginResponse } from "@/lib/types";
+import { isLoginResponse, sessionResponse } from "@/lib/auth/session-response";
 
 export async function POST(request: Request) {
   const payload = await request.json();
@@ -20,42 +19,30 @@ export async function POST(request: Request) {
     );
   }
 
-  if (result.status === 404 || result.status === 405) {
-    return NextResponse.json(
-      {
-        message:
-          "Sign-in is not enabled yet — the API has no POST /api/auth/login handler. See README.md for the response contract this screen expects.",
-      },
-      { status: 501 },
-    );
-  }
-
   if (result.status >= 400) {
     return NextResponse.json(
-      { message: result.body.trim() || "Invalid email or password" },
+      { message: extractMessage(result.body) ?? "Invalid email or password" },
       { status: result.status },
     );
   }
 
-  let parsed: LoginResponse;
+  const parsed = safeParse(result.body);
+  if (!isLoginResponse(parsed)) {
+    return NextResponse.json({ message: "Unexpected login response" }, { status: 502 });
+  }
+
+  return sessionResponse(parsed);
+}
+
+function safeParse(body: string): unknown {
   try {
-    parsed = JSON.parse(result.body) as LoginResponse;
+    return JSON.parse(body);
   } catch {
-    return NextResponse.json({ message: "Login response was not valid JSON" }, { status: 502 });
+    return null;
   }
+}
 
-  if (!parsed.token || !parsed.user) {
-    return NextResponse.json(
-      { message: 'Login response must contain { "token": string, "user": User }' },
-      { status: 502 },
-    );
-  }
-
-  const response = NextResponse.json({ user: parsed.user });
-  response.cookies.set(
-    SESSION_COOKIE,
-    encodeSession({ token: parsed.token, user: parsed.user }),
-    sessionCookieOptions,
-  );
-  return response;
+function extractMessage(body: string): string | null {
+  const parsed = safeParse(body) as { message?: string } | null;
+  return parsed?.message ?? (body.trim() || null);
 }

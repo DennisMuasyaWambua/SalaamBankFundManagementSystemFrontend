@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { OrderCaptureModal } from "@/components/investments/order-capture-modal";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
 import { DataSourceNote } from "@/components/ui/feedback";
 import { PageHeader } from "@/components/ui/page-header";
@@ -29,9 +30,14 @@ export default function FinancingPage() {
         actions={
           <>
             <DataSourceNote endpoint="GET /api/financing" />
-            <button type="button" className="btn-primary" disabled>
-              ＋ New Financing
-            </button>
+            <OrderCaptureModal
+              label="＋ New Financing"
+              title="Private Financing Facility"
+              assetClass="Private Financing"
+              side="BUY"
+              lockAssetClass
+              counterpartyLabel="Facility reference / borrower"
+            />
           </>
         }
       />

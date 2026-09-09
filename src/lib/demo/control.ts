@@ -80,40 +80,6 @@ export const COMPLIANCE_CONTROLS: DemoControl[] = [
   },
 ];
 
-export interface DemoApproval {
-  request: string;
-  amount: string;
-  maker: string;
-  checker: string;
-  approver: string;
-  stage: string;
-  sla: string;
-  urgent: boolean;
-}
-
-export const APPROVALS: DemoApproval[] = [
-  {
-    request: "Türkiye Sukuk Top-up",
-    amount: "USD 1M",
-    maker: "Investment",
-    checker: "✓",
-    approver: "Pending",
-    stage: "Investment Committee",
-    sla: "2 hrs",
-    urgent: true,
-  },
-  {
-    request: "Bank X FD",
-    amount: "KSh 75M",
-    maker: "Treasury",
-    checker: "Pending",
-    approver: "—",
-    stage: "Checker",
-    sla: "4 hrs",
-    urgent: false,
-  },
-];
-
 export interface DemoAuditEntry {
   time: string;
   user: string;
