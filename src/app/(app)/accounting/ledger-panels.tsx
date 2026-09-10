@@ -1,0 +1,574 @@
+"use client";
+
+import { useCallback, useState } from "react";
+import { Card, Grid, KpiCard, SplitGrid } from "@/components/ui/card";
+import { Field, FormError, FormGrid, Input, Select } from "@/components/ui/form";
+import { Modal } from "@/components/ui/modal";
+import { Pill, StatusPill } from "@/components/ui/pill";
+import { DataTable, type Column } from "@/components/ui/table";
+import { FilterSelect, Toolbar } from "@/components/ui/toolbar";
+import {
+  createLedgerAccount,
+  getBalanceSheet,
+  getGeneralLedger,
+  getProfitAndLoss,
+  getTrialBalance,
+  listLedgerAccounts,
+} from "@/lib/api/accounting";
+import { PERMISSIONS } from "@/lib/api/endpoints";
+import { ApiError } from "@/lib/api/http";
+import { useAuth } from "@/lib/auth/auth-context";
+import { downloadCsv } from "@/lib/csv";
+import { formatDate, formatKsh, formatNumber } from "@/lib/format";
+import type {
+  BalanceSheet,
+  GeneralLedgerRow,
+  LedgerAccount,
+  ProfitAndLoss,
+  StatementRow,
+  TrialBalance,
+  TrialBalanceRow,
+} from "@/lib/types";
+import { ExportBar, MetricLine, Panel } from "./panel-shell";
+import { usePanelData } from "./use-panel-data";
+
+const ACCOUNT_TYPES = ["ASSET", "LIABILITY", "EQUITY", "INCOME", "EXPENSE"];
+
+function amount(value: number): string {
+  return value === 0 ? "—" : formatNumber(value);
+}
+
+const today = () => new Date().toISOString().slice(0, 10);
+const startOfYear = () => `${new Date().getFullYear()}-01-01`;
+
+/* ---- General ledger ---- */
+
+export function GeneralLedgerPanel({
+  accounts,
+  onAddJournal,
+}: {
+  accounts: LedgerAccount[];
+  onAddJournal: () => void;
+}) {
+  const { can } = useAuth();
+  const [account, setAccount] = useState("All Accounts");
+  const [from, setFrom] = useState(startOfYear());
+  const [to, setTo] = useState(today());
+
+  const code = account.startsWith("All ") ? undefined : account.split(" · ")[0];
+  const load = useCallback(() => getGeneralLedger({ account: code, from, to }), [code, from, to]);
+  const state = usePanelData<GeneralLedgerRow[]>(load);
+
+  const columns: Column<GeneralLedgerRow>[] = [
+    { header: "Date", cell: (row) => formatDate(row.entry_date) },
+    { header: "JE No.", cell: (row) => row.entry_no },
+    { header: "Narrative", cell: (row) => row.narrative || "—" },
+    {
+      header: "Debit Account",
+      cell: (row) => `${row.debit_account} · ${row.debit_name}`,
+    },
+    {
+      header: "Credit Account",
+      cell: (row) => `${row.credit_account} · ${row.credit_name}`,
+    },
+    { header: "Amount", cell: (row) => formatNumber(row.amount), align: "right" },
+    { header: "CCY", cell: (row) => row.currency },
+    { header: "Status", cell: (row) => <StatusPill status={row.status} /> },
+  ];
+
+  return (
+    <>
+      <Panel
+        title="General Ledger"
+        description="Posted double-entry journals, newest first. Both legs of an entry share its number."
+        state={state}
+        actions={
+          <>
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={onAddJournal}
+              disabled={!can(PERMISSIONS.accountingWrite)}
+              title={
+                can(PERMISSIONS.accountingWrite)
+                  ? undefined
+                  : `Requires the ${PERMISSIONS.accountingWrite} permission`
+              }
+            >
+              ＋ Add Journal Entry
+            </button>
+            <ExportBar reportKind="general-ledger" />
+          </>
+        }
+        toolbar={
+          <Toolbar>
+            <FilterSelect
+              label="Account"
+              options={["All Accounts", ...accounts.map((item) => `${item.code} · ${item.name}`)]}
+              value={account}
+              onChange={setAccount}
+            />
+            <input
+              type="date"
+              className="input w-auto"
+              aria-label="From"
+              value={from}
+              onChange={(event) => setFrom(event.target.value)}
+            />
+            <input
+              type="date"
+              className="input w-auto"
+              aria-label="To"
+              value={to}
+              onChange={(event) => setTo(event.target.value)}
+            />
+          </Toolbar>
+        }
+      >
+        {(rows) => (
+          <DataTable
+            columns={columns}
+            rows={rows}
+            rowKey={(row) => row.entry_no}
+            empty="No journal entries in this period. Capture a transaction and post it."
+          />
+        )}
+      </Panel>
+
+      <p className="muted mt-3 mb-0">
+        A maker&apos;s capture stays pending and affects the financial statements only once a checker
+        posts it. Reversing a posted entry writes a linked contra journal — posted history is never
+        overwritten.
+      </p>
+    </>
+  );
+}
+
+/* ---- Profit and loss ---- */
+
+export function ProfitAndLossPanel() {
+  const [from, setFrom] = useState(startOfYear());
+  const [to, setTo] = useState(today());
+
+  const load = useCallback(() => getProfitAndLoss({ from, to }), [from, to]);
+  const state = usePanelData<ProfitAndLoss>(load);
+
+  return (
+    <Panel
+      title="Profit & Loss"
+      description="Income and expenses recognised in the period, from posted journal entries."
+      state={state}
+      actions={
+        <ExportBar
+          onCsv={() => {
+            if (!state.data) return;
+            downloadCsv(
+              "profit-and-loss.csv",
+              ["Account", "Line", "Amount (KES)"],
+              [
+                ...state.data.income.map((row) => [row.code, row.name, row.amount]),
+                ...state.data.expenses.map((row) => [row.code, row.name, -row.amount]),
+                ["", "Net profit", state.data.net_profit],
+              ],
+            );
+          }}
+        />
+      }
+      toolbar={
+        <Toolbar>
+          <input
+            type="date"
+            className="input w-auto"
+            aria-label="From"
+            value={from}
+            onChange={(event) => setFrom(event.target.value)}
+          />
+          <input
+            type="date"
+            className="input w-auto"
+            aria-label="To"
+            value={to}
+            onChange={(event) => setTo(event.target.value)}
+          />
+        </Toolbar>
+      }
+    >
+      {(report) => (
+        <>
+          <Grid cols={3}>
+            <KpiCard label="Total income" value={formatKsh(report.total_income)} tone="positive" />
+            <KpiCard label="Total expenses" value={formatKsh(report.total_expense)} />
+            <KpiCard
+              label="Net profit"
+              value={formatKsh(report.net_profit)}
+              tone={report.net_profit >= 0 ? "positive" : "negative"}
+            />
+          </Grid>
+
+          <SplitGrid className="mt-3.5">
+            <Card title="Income">
+              {report.income.length === 0 ? (
+                <p className="muted m-0">No income posted in this period.</p>
+              ) : (
+                report.income.map((row) => (
+                  <MetricLine
+                    key={row.code}
+                    label={`${row.code} · ${row.name}`}
+                    value={formatNumber(row.amount)}
+                  />
+                ))
+              )}
+              <MetricLine label={<b>Total income</b>} value={formatNumber(report.total_income)} />
+            </Card>
+
+            <Card title="Expenses">
+              {report.expenses.length === 0 ? (
+                <p className="muted m-0">No expenses posted in this period.</p>
+              ) : (
+                report.expenses.map((row) => (
+                  <MetricLine
+                    key={row.code}
+                    label={`${row.code} · ${row.name}`}
+                    value={<span className="text-negative">({formatNumber(row.amount)})</span>}
+                  />
+                ))
+              )}
+              <MetricLine label={<b>Total expenses</b>} value={formatNumber(report.total_expense)} />
+            </Card>
+          </SplitGrid>
+        </>
+      )}
+    </Panel>
+  );
+}
+
+/* ---- Trial balance ---- */
+
+export function TrialBalancePanel() {
+  const [to, setTo] = useState(today());
+  const load = useCallback(() => getTrialBalance({ to }), [to]);
+  const state = usePanelData<TrialBalance>(load);
+
+  const columns: Column<TrialBalanceRow>[] = [
+    { header: "Account", cell: (row) => `${row.code} · ${row.name}` },
+    { header: "Type", cell: (row) => row.type },
+    { header: "Debit", cell: (row) => amount(row.debit), align: "right" },
+    { header: "Credit", cell: (row) => amount(row.credit), align: "right" },
+  ];
+
+  return (
+    <Panel
+      title="Trial Balance"
+      description="Each account's net on its natural side. Every posting writes an equal debit and credit, so the columns agree."
+      state={state}
+      actions={<ExportBar reportKind="trial-balance" />}
+      toolbar={
+        <Toolbar>
+          <input
+            type="date"
+            className="input w-auto"
+            aria-label="As at"
+            value={to}
+            onChange={(event) => setTo(event.target.value)}
+          />
+        </Toolbar>
+      }
+    >
+      {(trialBalance) => (
+        <>
+          <DataTable
+            columns={columns}
+            rows={trialBalance.rows}
+            rowKey={(row) => row.code}
+            empty="Nothing posted yet."
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-3 mt-3.5 pt-3 border-t border-line">
+            <div className="flex gap-6">
+              <span>
+                <span className="label">Total debit</span>
+                <b className="block">{formatNumber(trialBalance.total_debit)}</b>
+              </span>
+              <span>
+                <span className="label">Total credit</span>
+                <b className="block">{formatNumber(trialBalance.total_credit)}</b>
+              </span>
+            </div>
+            {trialBalance.balanced ? (
+              <Pill tone="green">Balanced</Pill>
+            ) : (
+              <Pill tone="red">
+                Out by {formatNumber(trialBalance.total_debit - trialBalance.total_credit)}
+              </Pill>
+            )}
+          </div>
+        </>
+      )}
+    </Panel>
+  );
+}
+
+/* ---- Balance sheet ---- */
+
+export function BalanceSheetPanel() {
+  const [asAt, setAsAt] = useState(today());
+  const load = useCallback(() => getBalanceSheet(asAt), [asAt]);
+  const state = usePanelData<BalanceSheet>(load);
+
+  return (
+    <Panel
+      title="Balance Sheet"
+      description="The position as at a date. The period's result is carried into equity as its own line, before any year-end close."
+      state={state}
+      actions={
+        <ExportBar
+          onCsv={() => {
+            if (!state.data) return;
+            downloadCsv(
+              "balance-sheet.csv",
+              ["Section", "Account", "Line", "Amount (KES)"],
+              [
+                ...state.data.assets.map((row) => ["Assets", row.code, row.name, row.amount]),
+                ["Assets", "", "Total assets", state.data.total_assets],
+                ...state.data.liabilities.map((row) => ["Liabilities", row.code, row.name, row.amount]),
+                ...state.data.equity.map((row) => ["Equity", row.code, row.name, row.amount]),
+                ["", "", "Total liabilities & equity", state.data.total_liabilities_equity],
+              ],
+            );
+          }}
+        />
+      }
+      toolbar={
+        <Toolbar>
+          <input
+            type="date"
+            className="input w-auto"
+            aria-label="As at"
+            value={asAt}
+            onChange={(event) => setAsAt(event.target.value)}
+          />
+        </Toolbar>
+      }
+    >
+      {(sheet) => (
+        <>
+          <SplitGrid>
+            <Card title="Assets">
+              <Section rows={sheet.assets} empty="No assets posted." />
+              <MetricLine label={<b>Total assets</b>} value={<b>{formatNumber(sheet.total_assets)}</b>} />
+            </Card>
+
+            <Card title="Liabilities & equity">
+              <Section rows={sheet.liabilities} empty="No liabilities posted." />
+              <MetricLine
+                label={<b>Total liabilities</b>}
+                value={formatNumber(sheet.total_liabilities)}
+              />
+              <Section rows={sheet.equity} empty="No equity posted." />
+              <MetricLine label={<b>Total equity</b>} value={formatNumber(sheet.total_equity)} />
+              <MetricLine
+                label={<b>Total liabilities &amp; equity</b>}
+                value={<b>{formatNumber(sheet.total_liabilities_equity)}</b>}
+              />
+            </Card>
+          </SplitGrid>
+
+          <div className="mt-3.5 flex justify-end">
+            {sheet.balanced ? (
+              <Pill tone="green">Assets equal liabilities and equity</Pill>
+            ) : (
+              <Pill tone="red">
+                Out by {formatNumber(sheet.total_assets - sheet.total_liabilities_equity)}
+              </Pill>
+            )}
+          </div>
+        </>
+      )}
+    </Panel>
+  );
+}
+
+function Section({ rows, empty }: { rows: StatementRow[]; empty: string }) {
+  if (rows.length === 0) return <p className="muted m-0">{empty}</p>;
+  return (
+    <>
+      {rows.map((row, index) => (
+        <MetricLine
+          key={`${row.code}-${index}`}
+          label={row.code ? `${row.code} · ${row.name}` : row.name}
+          value={formatNumber(row.amount)}
+        />
+      ))}
+    </>
+  );
+}
+
+/* ---- Chart of accounts ---- */
+
+export function ChartOfAccountsPanel({ onChanged }: { onChanged: () => void }) {
+  const { can } = useAuth();
+  const canWrite = can(PERMISSIONS.accountingWrite);
+  const load = useCallback(() => listLedgerAccounts(), []);
+  const state = usePanelData<LedgerAccount[]>(load);
+  const [open, setOpen] = useState(false);
+
+  const columns: Column<LedgerAccount>[] = [
+    { header: "Code", cell: (row) => row.code },
+    { header: "Account", cell: (row) => row.name },
+    { header: "Type", cell: (row) => row.type },
+    { header: "Sub-ledger", cell: (row) => row.sub_ledger || "—" },
+    { header: "Currency", cell: (row) => row.currency || "MULTI" },
+    {
+      header: "Status",
+      cell: (row) => (row.is_active ? <Pill tone="green">Active</Pill> : <Pill tone="grey">Inactive</Pill>),
+    },
+  ];
+
+  return (
+    <>
+      <Panel
+        title="Chart of Accounts"
+        description="Every account the posting rules and statements address. Codes are the key journal entries reference."
+        state={state}
+        actions={
+          <>
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={() => setOpen(true)}
+              disabled={!canWrite}
+              title={canWrite ? undefined : `Requires the ${PERMISSIONS.accountingWrite} permission`}
+            >
+              ＋ Add Account
+            </button>
+            <ExportBar
+              onCsv={() =>
+                downloadCsv(
+                  "chart-of-accounts.csv",
+                  ["Code", "Account", "Type", "Sub-ledger", "Currency", "Status"],
+                  (state.data ?? []).map((row) => [
+                    row.code,
+                    row.name,
+                    row.type,
+                    row.sub_ledger ?? "",
+                    row.currency ?? "",
+                    row.is_active ? "Active" : "Inactive",
+                  ]),
+                )
+              }
+            />
+          </>
+        }
+      >
+        {(accounts) => (
+          <DataTable columns={columns} rows={accounts} rowKey={(row) => row.code} empty="No accounts." />
+        )}
+      </Panel>
+
+      <AddAccountModal
+        open={open}
+        onClose={() => setOpen(false)}
+        onSaved={() => {
+          state.reload();
+          onChanged();
+        }}
+      />
+    </>
+  );
+}
+
+function AddAccountModal({
+  open,
+  onClose,
+  onSaved,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [code, setCode] = useState("");
+  const [name, setName] = useState("");
+  const [type, setType] = useState(ACCOUNT_TYPES[0]);
+  const [subLedger, setSubLedger] = useState("");
+  const [currency, setCurrency] = useState("MULTI");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  async function onSubmit() {
+    setError(null);
+    setPending(true);
+    try {
+      await createLedgerAccount({
+        code,
+        name,
+        type,
+        sub_ledger: subLedger || undefined,
+        currency: currency || undefined,
+      });
+      setCode("");
+      setName("");
+      setSubLedger("");
+      onSaved();
+      onClose();
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "Could not create the account");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Add Ledger Account"
+      description="The code becomes addressable by journal entries and appears in the statements it belongs to."
+      footer={
+        <>
+          <button type="button" className="btn-secondary" onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={onSubmit}
+            disabled={pending || !code.trim() || !name.trim()}
+          >
+            {pending ? "Saving…" : "Save Account"}
+          </button>
+        </>
+      }
+    >
+      <FormError message={error} />
+      <FormGrid>
+        <Field label="Account code">
+          <Input value={code} onChange={(event) => setCode(event.target.value)} placeholder="6000" />
+        </Field>
+        <Field label="Account name">
+          <Input
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            placeholder="Custody fees"
+          />
+        </Field>
+        <Field label="Type">
+          <Select value={type} onChange={(event) => setType(event.target.value)}>
+            {ACCOUNT_TYPES.map((option) => (
+              <option key={option}>{option}</option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Sub-ledger" hint="Optional grouping used by the statements.">
+          <Input value={subLedger} onChange={(event) => setSubLedger(event.target.value)} />
+        </Field>
+        <Field label="Currency" hint="MULTI where the account holds more than one.">
+          <Select value={currency} onChange={(event) => setCurrency(event.target.value)}>
+            {["MULTI", "KES", "USD", "GBP", "EUR"].map((option) => (
+              <option key={option}>{option}</option>
+            ))}
+          </Select>
+        </Field>
+      </FormGrid>
+    </Modal>
+  );
+}

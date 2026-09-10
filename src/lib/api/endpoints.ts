@@ -44,6 +44,29 @@ export const BACKEND_ROUTES = {
   approvals: {
     list: "/api/approvals", // approvals:read
   },
+  accounting: {
+    summary: "/api/accounting/summary", // accounting:read
+    accounts: "/api/accounting/accounts", // accounting:read / accounting:write
+    transactions: "/api/accounting/transactions", // accounting:read / accounting:write
+    postTransaction: (id: string) => `/api/accounting/transactions/${id}/post`, // accounting:post
+    reverseTransaction: (id: string) => `/api/accounting/transactions/${id}/reverse`, // accounting:post
+    clientFunds: "/api/accounting/client-funds", // accounting:read
+    statement: "/api/accounting/statement", // accounting:read
+    investments: "/api/accounting/investments", // accounting:read
+    journal: "/api/accounting/journal", // accounting:read
+    trialBalance: "/api/accounting/trial-balance", // accounting:read
+    profitAndLoss: "/api/accounting/profit-and-loss", // accounting:read
+    balanceSheet: "/api/accounting/balance-sheet", // accounting:read
+    reconciliation: "/api/accounting/reconciliation", // accounting:read
+  },
+  audit: {
+    list: "/api/audit", // audit:read
+  },
+  fx: {
+    // Authenticated, but no permission: a central bank's published daily rate
+    // is not client data, and any screen showing money may need it.
+    rates: "/api/fx/rates",
+  },
   admin: {
     users: "/api/admin/users", // admin:users
     assignRole: (userID: number) => `/api/admin/users/${userID}/role`, // admin:users
@@ -70,6 +93,9 @@ export const PERMISSIONS = {
   complianceRead: "compliance:read",
   reportsGenerate: "reports:generate",
   auditRead: "audit:read",
+  accountingRead: "accounting:read",
+  accountingWrite: "accounting:write",
+  accountingPost: "accounting:post",
   adminUsers: "admin:users",
   adminRoles: "admin:roles",
 } as const;

@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 export interface AllocationSegment {
   label: string;
   percent: number;
@@ -10,7 +12,8 @@ export function AllocationDonut({
   centerLabel,
 }: {
   segments: AllocationSegment[];
-  centerLabel: string;
+  /** A node, not a string: the dashboard renders it in the display currency. */
+  centerLabel: ReactNode;
 }) {
   const stops = segments
     .map((segment, index) => {

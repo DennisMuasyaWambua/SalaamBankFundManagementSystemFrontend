@@ -64,8 +64,9 @@ export const NAVIGATION: NavSection[] = [
     ],
   },
   {
-    title: "REPORTING",
+    title: "ACCOUNTING & REPORTING",
     items: [
+      { label: "Accounting", href: "/accounting", icon: "▦", permission: PERMISSIONS.accountingRead },
       { label: "Reports", href: "/reports", icon: "▥", permission: PERMISSIONS.reportsGenerate },
       { label: "Administration", href: "/admin", icon: "⚙", permission: PERMISSIONS.adminUsers },
     ],

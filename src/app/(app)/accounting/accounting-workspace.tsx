@@ -1,0 +1,186 @@
+"use client";
+
+import { useCallback, useState } from "react";
+import { DataSourceNote } from "@/components/ui/feedback";
+import { PageHeader } from "@/components/ui/page-header";
+import { getAccountingSummary } from "@/lib/api/accounting";
+import { formatKsh } from "@/lib/format";
+import type { AccountingSummary, LedgerAccount, TransactionType } from "@/lib/types";
+import {
+  FundsLedgerPanel,
+  StatementsPanel,
+  TransactionLedgerPanel,
+  type PortfolioOption,
+} from "./funds-panels";
+import { AccountingReconciliationPanel, InvestmentAccountingPanel } from "./investment-panels";
+import {
+  BalanceSheetPanel,
+  ChartOfAccountsPanel,
+  GeneralLedgerPanel,
+  ProfitAndLossPanel,
+  TrialBalancePanel,
+} from "./ledger-panels";
+import { NewTransactionButton, TransactionModal } from "./transaction-modal";
+
+const TABS = [
+  { key: "funds", label: "Client Funds Ledger" },
+  { key: "transactions", label: "Transaction Ledger" },
+  { key: "statements", label: "Client Statements" },
+  { key: "investments", label: "Investment Accounting" },
+  { key: "recon", label: "Reconciliation" },
+  { key: "gl", label: "General Ledger" },
+  { key: "pl", label: "P&L" },
+  { key: "tb", label: "Trial Balance" },
+  { key: "bs", label: "Balance Sheet" },
+  { key: "coa", label: "Chart of Accounts" },
+] as const;
+
+type TabKey = (typeof TABS)[number]["key"];
+
+export function AccountingWorkspace({
+  initialSummary,
+  portfolios,
+  accounts,
+}: {
+  initialSummary: AccountingSummary | null;
+  portfolios: PortfolioOption[];
+  accounts: LedgerAccount[];
+}) {
+  const [tab, setTab] = useState<TabKey>("funds");
+  const [summary, setSummary] = useState(initialSummary);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [modalType, setModalType] = useState<TransactionType | undefined>();
+  // Bumped whenever a capture or posting lands, so the visible panel reloads.
+  const [revision, setRevision] = useState(0);
+
+  const refresh = useCallback(() => {
+    setRevision((value) => value + 1);
+    getAccountingSummary()
+      .then(setSummary)
+      // The KPI strip is a convenience; a failure to refresh it must not
+      // replace a panel that loaded correctly with an error.
+      .catch(() => undefined);
+  }, []);
+
+  function openCapture(type?: TransactionType) {
+    setModalType(type);
+    setModalOpen(true);
+  }
+
+  return (
+    <>
+      <PageHeader
+        title="Accounting"
+        description="Client money, investments, income, fees and the general ledger, from one capture point."
+        actions={
+          <>
+            <DataSourceNote live endpoint="GET /api/accounting/*" />
+            <NewTransactionButton onOpen={() => openCapture()} />
+          </>
+        }
+      />
+
+      <div className="flex gap-1 border-b border-line mb-4 overflow-x-auto no-print">
+        {TABS.map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            className="tab-btn whitespace-nowrap"
+            data-active={tab === item.key}
+            onClick={() => setTab(item.key)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+
+      {summary ? <KpiStrip summary={summary} /> : null}
+
+      <PanelForTab
+        key={`${tab}-${revision}`}
+        tab={tab}
+        portfolios={portfolios}
+        accounts={accounts}
+        onChanged={refresh}
+        onCapture={openCapture}
+      />
+
+      <TransactionModal
+        key={modalType ?? "capture"}
+        open={modalOpen}
+        initialType={modalType}
+        portfolios={portfolios}
+        accounts={accounts}
+        onClose={() => setModalOpen(false)}
+        onSaved={refresh}
+      />
+    </>
+  );
+}
+
+function PanelForTab({
+  tab,
+  portfolios,
+  accounts,
+  onChanged,
+  onCapture,
+}: {
+  tab: TabKey;
+  portfolios: PortfolioOption[];
+  accounts: LedgerAccount[];
+  onChanged: () => void;
+  onCapture: (type?: TransactionType) => void;
+}) {
+  switch (tab) {
+    case "funds":
+      return <FundsLedgerPanel portfolios={portfolios} />;
+    case "transactions":
+      return <TransactionLedgerPanel portfolios={portfolios} onChanged={onChanged} />;
+    case "statements":
+      return <StatementsPanel portfolios={portfolios} />;
+    case "investments":
+      return <InvestmentAccountingPanel />;
+    case "recon":
+      return <AccountingReconciliationPanel />;
+    case "gl":
+      return (
+        <GeneralLedgerPanel accounts={accounts} onAddJournal={() => onCapture("JOURNAL")} />
+      );
+    case "pl":
+      return <ProfitAndLossPanel />;
+    case "tb":
+      return <TrialBalancePanel />;
+    case "bs":
+      return <BalanceSheetPanel />;
+    case "coa":
+      return <ChartOfAccountsPanel onChanged={onChanged} />;
+  }
+}
+
+function KpiStrip({ summary }: { summary: AccountingSummary }) {
+  const chips: Array<[string, string]> = [
+    ["Client funds", formatKsh(summary.client_funds)],
+    ["Receipts", formatKsh(summary.receipts)],
+    ["Investments", formatKsh(summary.investments)],
+    ["Profit allocated", formatKsh(summary.profit_allocated)],
+    ["Fees", formatKsh(summary.fees)],
+    ["Withdrawals", formatKsh(summary.withdrawals)],
+  ];
+
+  return (
+    <div className="flex gap-2 flex-wrap mb-3.5">
+      {chips.map(([label, value]) => (
+        <div key={label} className="border border-line bg-[#fafcfc] rounded-lg px-3 py-2">
+          <span className="muted">{label}</span>
+          <b className="block text-[15px]">{value}</b>
+        </div>
+      ))}
+      <div className="border border-line bg-[#fafcfc] rounded-lg px-3 py-2">
+        <span className="muted">Awaiting posting</span>
+        <b className={`block text-[15px] ${summary.pending_transactions > 0 ? "text-warn" : ""}`}>
+          {summary.pending_transactions}
+        </b>
+      </div>
+    </div>
+  );
+}

@@ -89,8 +89,10 @@ of that is a security boundary — the Go routes enforce the same permissions re
 | Valuation & NAV | `POST /api/valuation/run` |
 | Reports, cash export, maturity ladder, compliance export | `GET /api/reports/{kind}` |
 | Administration (users, roles, role assignment) | `/api/admin…` |
+| Accounting (all ten tabs) | `/api/accounting/…` |
+| Audit Trail | `GET /api/audit` |
 | Property, Sukuk, Fixed Deposits, Special Fund, Financing, Pipeline | tables are prototype figures; their **create** actions write real orders |
-| Cash, Maturity, Shariah, Risk, Compliance, Audit | prototype tables from `src/lib/demo/` |
+| Cash, Maturity, Shariah, Risk, Compliance | prototype tables from `src/lib/demo/` |
 
 Every screen states its source in the header, so nothing on a demo can be mistaken for a real
 position.
@@ -102,6 +104,38 @@ separate property, sukuk, placement or financing tables. So "Buy / Sell Sukuk", 
 "Add Property", "New Special Fund Investment", "New Financing" and "New Opportunity" are all the
 same `OrderCaptureModal`, parameterised by asset class and side, writing to `POST /api/orders`.
 Each one enters the maker-checker-approver queue like any other order.
+
+### The accounting hub
+
+`/accounting` is ten tabs over one capture point. The shell renders server-side
+with the KPI totals, the portfolios a movement can belong to and the chart of
+accounts a journal can address; each tab then loads its own panel on first open,
+so opening the page does not pull ten reports.
+
+`usePanelData` takes a memoised loader and derives `pending` by comparing the
+snapshot it holds against the request in flight, rather than flipping a flag
+inside an effect. That keeps it clean under the React Compiler lint rules and
+means changing a filter leaves the previous rows on screen instead of blanking
+the table.
+
+Two things the UI states rather than hides:
+
+- **A capture is not a posting.** A movement saved by a maker sits at `PENDING`
+  and appears in the transaction ledger only. It reaches the client funds
+  ledger, the statements and the financial statements when a checker posts it.
+  The **Post** button is disabled with the reason named for the account that
+  captured the row, because the service refuses it on identity.
+- **Realised and unrealised gains are not reported.** Both need a market price
+  and no price feed is modelled, so the investment accounting panel says so
+  instead of showing zeros. Accrued profit is likewise blank, with the reason,
+  wherever an accrual would be meaningless — a sukuk's price field is a price,
+  not a rate, and an unapproved order has not been placed.
+
+The client-funds control formula is calculated per portfolio by the service:
+
+```
+opening + receipts − investments + profit − fees − withdrawals ± transfers = closing
+```
 
 ### Permission-gated actions
 
@@ -115,7 +149,8 @@ sidebar still hides whole screens the role cannot open.
 src/
   app/
     (auth)/            login, register
-    (app)/             the 22 prototype screens, behind the sidebar shell
+    (app)/             the prototype screens, behind the sidebar shell
+      accounting/      the ten-tab hub: workspace shell, panels, capture modal
     api/               route handlers: auth, oauth start, backend proxy
     auth/callback/     OAuth landing route
   components/

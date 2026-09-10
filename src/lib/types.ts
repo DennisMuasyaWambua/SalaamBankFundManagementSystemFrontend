@@ -297,3 +297,291 @@ export interface DashboardSummary {
   pending_approvals: number;
   allocation: AllocationSlice[];
 }
+
+/* ---- Accounting ----
+   Mirrors internal/models/models.go and the read models in
+   internal/services/accounting*.go. Amounts on the ledger and statements are
+   in the reporting currency; a transaction keeps its own currency alongside. */
+
+export type LedgerAccountType = "ASSET" | "LIABILITY" | "EQUITY" | "INCOME" | "EXPENSE";
+
+export interface LedgerAccount {
+  code: string;
+  name: string;
+  type: LedgerAccountType | string;
+  sub_ledger?: string;
+  currency?: string;
+  is_active: boolean;
+  created_at?: string;
+}
+
+export type TransactionType =
+  | "RECEIPT"
+  | "INVESTMENT"
+  | "PROFIT"
+  | "FEE"
+  | "WITHDRAWAL"
+  | "TRANSFER"
+  | "JOURNAL";
+
+export type TransactionStatus = "PENDING" | "POSTED" | "REVERSED";
+
+export interface Transaction {
+  id: string;
+  reference: string;
+  txn_type: TransactionType | string;
+  txn_date: string;
+  portfolio_id?: string | null;
+  client_id?: string | null;
+  order_id?: string | null;
+  counter_portfolio_id?: string | null;
+  currency: string;
+  amount: number;
+  fx_rate: number;
+  base_amount: number;
+  debit_account: string;
+  credit_account: string;
+  narration?: string;
+  document_url?: string;
+  status: TransactionStatus | string;
+  maker_id: number;
+  checker_id?: number | null;
+  posted_at?: string | null;
+  reversal_of_id?: string | null;
+  created_at?: string;
+}
+
+/** GET /api/accounting/transactions */
+export interface TransactionSummary extends Transaction {
+  client_name: string;
+  portfolio_name: string;
+  maker_name: string;
+  checker_name: string;
+}
+
+/** GET /api/accounting/summary */
+export interface AccountingSummary {
+  client_funds: number;
+  receipts: number;
+  investments: number;
+  profit_allocated: number;
+  fees: number;
+  withdrawals: number;
+  pending_transactions: number;
+  posted_transactions: number;
+  reversed_transactions: number;
+  currency: string;
+}
+
+export interface FundsLedgerRow {
+  transaction_id: string;
+  date: string;
+  client_id: string;
+  client_name: string;
+  portfolio_id: string;
+  portfolio_name: string;
+  txn_type: string;
+  reference: string;
+  currency: string;
+  receipts: number;
+  investments: number;
+  profit: number;
+  fees: number;
+  withdrawals: number;
+  transfers: number;
+  closing: number;
+}
+
+export interface FundsLedgerTotals {
+  receipts: number;
+  investments: number;
+  profit: number;
+  fees: number;
+  withdrawals: number;
+  transfers: number;
+  closing: number;
+}
+
+/** GET /api/accounting/client-funds */
+export interface FundsLedger {
+  rows: FundsLedgerRow[];
+  totals: FundsLedgerTotals;
+  currency: string;
+}
+
+export interface StatementLine {
+  date: string;
+  transaction: string;
+  reference: string;
+  currency: string;
+  debit: number;
+  credit: number;
+  balance: number;
+}
+
+/** GET /api/accounting/statement */
+export interface ClientStatement {
+  client_id: string;
+  client_name: string;
+  portfolio_id: string;
+  from: string;
+  to: string;
+  currency: string;
+  opening: number;
+  receipts: number;
+  investments: number;
+  profit: number;
+  fees: number;
+  withdrawals: number;
+  transfers: number;
+  closing: number;
+  lines: StatementLine[];
+}
+
+/** GET /api/accounting/investments */
+export interface InvestmentAccountingRow {
+  order_id: string;
+  instrument: string;
+  asset_class: string;
+  portfolio_id: string;
+  portfolio_name: string;
+  trade_date: string;
+  maturity_date: string;
+  side: string;
+  cost: number;
+  rate: number;
+  accrued_profit: number;
+  profit_received: number;
+  outstanding: number;
+  accrual_basis: string;
+  order_status: string;
+  accounting_status: string;
+  ledger_account: string;
+}
+
+/** GET /api/accounting/journal */
+export interface GeneralLedgerRow {
+  entry_no: string;
+  entry_date: string;
+  narrative: string;
+  transaction_id: string;
+  debit_account: string;
+  debit_name: string;
+  credit_account: string;
+  credit_name: string;
+  amount: number;
+  currency: string;
+  status: string;
+}
+
+export interface TrialBalanceRow {
+  code: string;
+  name: string;
+  type: string;
+  debit: number;
+  credit: number;
+}
+
+/** GET /api/accounting/trial-balance */
+export interface TrialBalance {
+  from: string;
+  to: string;
+  currency: string;
+  rows: TrialBalanceRow[];
+  total_debit: number;
+  total_credit: number;
+  balanced: boolean;
+}
+
+export interface StatementRow {
+  code: string;
+  name: string;
+  amount: number;
+}
+
+/** GET /api/accounting/profit-and-loss */
+export interface ProfitAndLoss {
+  from: string;
+  to: string;
+  currency: string;
+  income: StatementRow[];
+  expenses: StatementRow[];
+  total_income: number;
+  total_expense: number;
+  net_profit: number;
+}
+
+/** GET /api/accounting/balance-sheet */
+export interface BalanceSheet {
+  as_at: string;
+  currency: string;
+  assets: StatementRow[];
+  liabilities: StatementRow[];
+  equity: StatementRow[];
+  total_assets: number;
+  total_liabilities: number;
+  total_equity: number;
+  total_liabilities_equity: number;
+  balanced: boolean;
+}
+
+export interface AccountingControl {
+  control: string;
+  source_a: string;
+  source_b: string;
+  amount_a: number;
+  amount_b: number;
+  difference: number;
+  matched: boolean;
+  owner: string;
+  reason: string;
+}
+
+/** GET /api/accounting/reconciliation */
+export interface AccountingReconciliation {
+  run_at: string;
+  currency: string;
+  matched: number;
+  exceptions: number;
+  controls: AccountingControl[];
+}
+
+/** GET /api/audit */
+export interface AuditLogEntry {
+  id: string;
+  user_id?: number | null;
+  user_name: string;
+  module: string;
+  action: string;
+  reference: string;
+  detail: string;
+  source: string;
+  created_at: string;
+}
+
+/* ---- Foreign exchange ----
+   Published daily by the Central Bank of Kenya on business days only, which is
+   why every rate carries the date it was published for. */
+
+export interface ExchangeRate {
+  currency: string;
+  /** The label CBK publishes the currency under, e.g. "US DOLLAR". */
+  label: string;
+  /** Shillings per one unit of this currency. */
+  kes_per_unit: number;
+  rate_date: string;
+  age_days: number;
+  stale: boolean;
+}
+
+/** GET /api/fx/rates */
+export interface ExchangeRateSet {
+  base: string;
+  source: string;
+  source_url: string;
+  /** The newest date any rate carries; on a Monday this is Friday's. */
+  rate_date: string;
+  fetched_at: string | null;
+  stale: boolean;
+  rates: ExchangeRate[];
+}
