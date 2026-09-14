@@ -47,7 +47,7 @@ jobs:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
           # Office server topology; set the secret to override
-          BACKEND_URL: ${{ secrets.BACKEND_URL || 'http://172.17.0.100:8080' }}
+          BACKEND_URL: ${{ secrets.BACKEND_URL || 'https://172.17.0.100:8443' }}
           SESSION_COOKIE_NAME: ${{ secrets.SESSION_COOKIE_NAME || 'sib_session' }}
         run: |
           set -eu
@@ -74,9 +74,9 @@ jobs:
       - name: Smoke test
         run: |
           for i in $(seq 1 30); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1/login || true)
+            code=$(curl -s --cacert /etc/ssl/salaam/ca.crt -o /dev/null -w '%{http_code}' https://172.17.0.100/login || true)
             if [ "$code" = "200" ]; then
-              echo "frontend responded through nginx with HTTP $code"
+              echo "frontend responded through nginx (TLS) with HTTP $code"
               exit 0
             fi
             sleep 2
