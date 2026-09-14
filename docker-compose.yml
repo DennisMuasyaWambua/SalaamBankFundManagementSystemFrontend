@@ -1,0 +1,13 @@
+services:
+  app:
+    image: docker.io/${DOCKERHUB_USERNAME:-muasya1}/fundmanagementfrontend:latest
+    build:
+      context: .
+      dockerfile: dockerfile
+    restart: unless-stopped
+    environment:
+      BACKEND_URL: ${BACKEND_URL:?Set BACKEND_URL in .env}
+      SESSION_COOKIE_NAME: ${SESSION_COOKIE_NAME:-sib_session}
+    ports:
+      # Loopback only; nginx on the host exposes it on :80
+      - "127.0.0.1:3000:3000"

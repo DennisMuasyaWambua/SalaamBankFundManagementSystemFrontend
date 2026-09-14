@@ -1,0 +1,80 @@
+name: Build and deploy
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: dockerfile
+          push: true
+          tags: |
+            docker.io/${{ secrets.DOCKERHUB_USERNAME }}/fundmanagementfrontend:latest
+            docker.io/${{ secrets.DOCKERHUB_USERNAME }}/fundmanagementfrontend:${{ github.sha }}
+
+  deploy:
+    needs: build
+    # Office server is on a private LAN, so the deploy runs on a runner installed there
+    runs-on: [self-hosted, salaam-frontend]
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Deploy with Docker Compose
+        env:
+          APP_DIR: /home/srv/apps/frontend
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          # Office server topology; set the secret to override
+          BACKEND_URL: ${{ secrets.BACKEND_URL || 'http://172.17.0.100:8080' }}
+          SESSION_COOKIE_NAME: ${{ secrets.SESSION_COOKIE_NAME || 'sib_session' }}
+        run: |
+          set -eu
+          mkdir -p "$APP_DIR"
+          cp docker-compose.yml "$APP_DIR/docker-compose.yml"
+          cd "$APP_DIR"
+          umask 077
+          cat > .env <<ENVEOF
+          DOCKERHUB_USERNAME=$DOCKERHUB_USERNAME
+          BACKEND_URL=$BACKEND_URL
+          SESSION_COOKIE_NAME=$SESSION_COOKIE_NAME
+          ENVEOF
+          printf '%s' "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
+          docker compose pull app
+          docker compose up -d --no-build app
+          docker image prune -f
+
+      - name: Smoke test
+        run: |
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1/login || true)
+            if [ "$code" = "200" ]; then
+              echo "frontend responded through nginx with HTTP $code"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "frontend did not come up"
+          cd /home/srv/apps/frontend && docker compose logs --tail=50 app
+          exit 1
