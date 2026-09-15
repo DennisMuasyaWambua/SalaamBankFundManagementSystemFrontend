@@ -188,6 +188,20 @@ export interface LoginPayload {
   password: string;
 }
 
+export interface ForgotPasswordPayload {
+  email: string;
+}
+
+export interface ResetPasswordPayload {
+  token: string;
+  password: string;
+}
+
+export interface ChangePasswordPayload {
+  current_password: string;
+  new_password: string;
+}
+
 /** POST /api/auth/login, /register and /oauth/exchange all return this. */
 export interface LoginResponse {
   token: string;

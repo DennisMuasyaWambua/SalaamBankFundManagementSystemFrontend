@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { logout } from "@/lib/api/auth";
@@ -28,10 +29,10 @@ export function Topbar() {
       </div>
       <div className="flex gap-4 items-center">
         <span className="pill pill-red">7 alerts</span>
-        <div className="text-right leading-tight">
+        <Link href="/account" className="text-right leading-tight no-underline text-inherit" title="Account & security">
           <b className="block">{user.name}</b>
           <span className="muted">{user.role?.name ?? "Staff"}</span>
-        </div>
+        </Link>
         <button type="button" className="btn-secondary" onClick={onSignOut} disabled={signingOut}>
           {signingOut ? "Signing out…" : "Sign out"}
         </button>

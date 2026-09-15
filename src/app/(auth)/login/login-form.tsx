@@ -64,6 +64,12 @@ export function LoginForm() {
           />
         </Field>
 
+        <div className="text-right -mt-1">
+          <Link href="/forgot-password" className="text-[12px] text-gold font-medium no-underline">
+            Forgot password?
+          </Link>
+        </div>
+
         <button type="submit" className="btn-primary mt-1" disabled={pending}>
           {pending ? "Signing in…" : "Sign in"}
         </button>
