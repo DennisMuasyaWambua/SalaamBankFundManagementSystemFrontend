@@ -47,7 +47,8 @@ export function Sidebar() {
 
         {sections.length === 0 ? (
           <p className="px-3 mt-6 text-[11px] text-[#a9c2be] leading-relaxed">
-            Your account has no screens assigned yet. An administrator needs to give you a role.
+            Your account has no screens assigned yet. An administrator needs to give you a role —
+            reload this page once that is done.
           </p>
         ) : null}
       </nav>

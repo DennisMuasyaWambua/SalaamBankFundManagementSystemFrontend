@@ -2,10 +2,12 @@ import { redirect } from "next/navigation";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Topbar } from "@/components/layout/topbar";
 import { AuthProvider } from "@/lib/auth/auth-context";
-import { getSession } from "@/lib/auth/session";
+import { getLiveSession } from "@/lib/auth/live-session";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const session = await getSession();
+  // Live rather than the cookie snapshot: a role assigned after sign-in must
+  // change which screens the sidebar offers without a fresh login.
+  const session = await getLiveSession();
   if (!session) redirect("/login");
 
   return (

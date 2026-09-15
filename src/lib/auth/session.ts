@@ -1,6 +1,6 @@
 import "server-only";
 import { cookies } from "next/headers";
-import type { Session } from "@/lib/types";
+import type { Session, User } from "@/lib/types";
 import { SESSION_COOKIE } from "./constants";
 
 export const sessionCookieOptions = {
@@ -10,6 +10,23 @@ export const sessionCookieOptions = {
   path: "/",
   maxAge: 60 * 60 * 8,
 };
+
+/**
+ * The API returns the role with every permission object and its timestamps
+ * inlined. Cookies are capped at ~4KB and a browser drops an oversized one
+ * silently, so only the fields the UI reads are carried in the session; the
+ * permission names travel separately as plain strings.
+ */
+export function slimUser(user: User): User {
+  return {
+    id: user.id,
+    role_id: user.role_id,
+    role: user.role ? { id: user.role.id, name: user.role.name } : undefined,
+    name: user.name,
+    email: user.email,
+    provider: user.provider,
+  };
+}
 
 export function encodeSession(session: Session): string {
   return Buffer.from(JSON.stringify(session), "utf8").toString("base64url");
