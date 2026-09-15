@@ -53,6 +53,12 @@ export const BACKEND_ROUTES = {
     transactions: "/api/accounting/transactions", // accounting:read / accounting:write
     postTransaction: (id: string) => `/api/accounting/transactions/${id}/post`, // accounting:post
     reverseTransaction: (id: string) => `/api/accounting/transactions/${id}/reverse`, // accounting:post
+    overview: "/api/accounting/overview", // accounting:read
+    invoices: "/api/accounting/invoices", // accounting:read / accounting:write
+    invoicePayment: (id: string) => `/api/accounting/invoices/${id}/payments`, // accounting:write
+    bills: "/api/accounting/bills", // accounting:read / accounting:write
+    billPayment: (id: string) => `/api/accounting/bills/${id}/payments`, // accounting:write
+    banking: "/api/accounting/banking", // accounting:read
     clientFunds: "/api/accounting/client-funds", // accounting:read
     statement: "/api/accounting/statement", // accounting:read
     investments: "/api/accounting/investments", // accounting:read

@@ -387,6 +387,70 @@ export interface AccountingSummary {
   currency: string;
 }
 
+/** One accounts-receivable item. Balance is amount − paid. */
+export interface Invoice {
+  id: string;
+  number: string;
+  customer: string;
+  client_id?: string | null;
+  kind: string;
+  issue_date: string;
+  due_date: string;
+  income_account: string;
+  currency: string;
+  amount: number;
+  paid: number;
+  status: string;
+  description: string;
+  created_at: string;
+}
+
+/** One accounts-payable item. Balance is amount − paid. */
+export interface Bill {
+  id: string;
+  number: string;
+  supplier: string;
+  category: string;
+  issue_date: string;
+  due_date: string;
+  expense_account: string;
+  currency: string;
+  amount: number;
+  paid: number;
+  status: string;
+  description: string;
+  created_at: string;
+}
+
+/** One cash-account posting, presented as money in or out. */
+export interface BankMovement {
+  date: string;
+  entry_no: string;
+  account: string;
+  narrative: string;
+  currency: string;
+  money_in: number;
+  money_out: number;
+}
+
+export interface AgeingSummary {
+  open_count: number;
+  outstanding: number;
+  current: number;
+  days_1_30: number;
+  days_31_90: number;
+  days_90_plus: number;
+}
+
+/** Accounting-home snapshot: receivables/payables ageing plus control counts. */
+export interface BillingOverview {
+  receivables: AgeingSummary;
+  payables: AgeingSummary;
+  journals_pending: number;
+  bank_accounts: number;
+  bank_movements: number;
+}
+
 export interface FundsLedgerRow {
   transaction_id: string;
   date: string;

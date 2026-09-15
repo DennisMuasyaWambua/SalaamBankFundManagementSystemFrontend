@@ -7,6 +7,13 @@ import { getAccountingSummary } from "@/lib/api/accounting";
 import { formatKsh } from "@/lib/format";
 import type { AccountingSummary, LedgerAccount, TransactionType } from "@/lib/types";
 import {
+  AccountingOverviewPanel,
+  BankingPanel,
+  JournalEntriesPanel,
+  PayablesPanel,
+  ReceivablesPanel,
+} from "./billing-panels";
+import {
   FundsLedgerPanel,
   StatementsPanel,
   TransactionLedgerPanel,
@@ -23,8 +30,13 @@ import {
 import { NewTransactionButton, TransactionModal } from "./transaction-modal";
 
 const TABS = [
+  { key: "overview", label: "Overview" },
   { key: "funds", label: "Client Funds Ledger" },
   { key: "transactions", label: "Transaction Ledger" },
+  { key: "banking", label: "Banking" },
+  { key: "receivables", label: "Receivables" },
+  { key: "payables", label: "Payables" },
+  { key: "journals", label: "Journal Entries" },
   { key: "statements", label: "Client Statements" },
   { key: "investments", label: "Investment Accounting" },
   { key: "recon", label: "Reconciliation" },
@@ -46,7 +58,7 @@ export function AccountingWorkspace({
   portfolios: PortfolioOption[];
   accounts: LedgerAccount[];
 }) {
-  const [tab, setTab] = useState<TabKey>("funds");
+  const [tab, setTab] = useState<TabKey>("overview");
   const [summary, setSummary] = useState(initialSummary);
   const [modalOpen, setModalOpen] = useState(false);
   const [modalType, setModalType] = useState<TransactionType | undefined>();
@@ -103,6 +115,7 @@ export function AccountingWorkspace({
         accounts={accounts}
         onChanged={refresh}
         onCapture={openCapture}
+        onOpenTab={setTab}
       />
 
       <TransactionModal
@@ -124,18 +137,40 @@ function PanelForTab({
   accounts,
   onChanged,
   onCapture,
+  onOpenTab,
 }: {
   tab: TabKey;
   portfolios: PortfolioOption[];
   accounts: LedgerAccount[];
   onChanged: () => void;
   onCapture: (type?: TransactionType) => void;
+  onOpenTab: (tab: TabKey) => void;
 }) {
   switch (tab) {
+    case "overview":
+      return (
+        <AccountingOverviewPanel
+          accounts={accounts}
+          onOpenTab={onOpenTab}
+          onCreate={(kind) => {
+            if (kind === "journal") onCapture("JOURNAL");
+            else if (kind === "bill" || kind === "billpayment") onOpenTab("payables");
+            else onOpenTab("receivables");
+          }}
+        />
+      );
     case "funds":
       return <FundsLedgerPanel portfolios={portfolios} />;
     case "transactions":
       return <TransactionLedgerPanel portfolios={portfolios} onChanged={onChanged} />;
+    case "banking":
+      return <BankingPanel onDeposit={() => onCapture("JOURNAL")} />;
+    case "receivables":
+      return <ReceivablesPanel accounts={accounts} />;
+    case "payables":
+      return <PayablesPanel accounts={accounts} />;
+    case "journals":
+      return <JournalEntriesPanel accounts={accounts} onAddJournal={() => onCapture("JOURNAL")} />;
     case "statements":
       return <StatementsPanel portfolios={portfolios} />;
     case "investments":

@@ -4,10 +4,14 @@ import type {
   AccountingReconciliation,
   AccountingSummary,
   BalanceSheet,
+  BankMovement,
+  Bill,
+  BillingOverview,
   ClientStatement,
   FundsLedger,
   GeneralLedgerRow,
   InvestmentAccountingRow,
+  Invoice,
   LedgerAccount,
   ProfitAndLoss,
   Transaction,
@@ -141,4 +145,73 @@ export function getAccountingReconciliation() {
   return api.get<AccountingReconciliation>(
     APP_ROUTES.proxy(BACKEND_ROUTES.accounting.reconciliation),
   );
+}
+
+/* ---- Receivables, payables and banking ---- */
+
+export function getBillingOverview() {
+  return api.get<BillingOverview>(APP_ROUTES.proxy(BACKEND_ROUTES.accounting.overview));
+}
+
+export function getBankMovements() {
+  return api.get<BankMovement[]>(APP_ROUTES.proxy(BACKEND_ROUTES.accounting.banking));
+}
+
+export function listInvoices() {
+  return api.get<Invoice[]>(APP_ROUTES.proxy(BACKEND_ROUTES.accounting.invoices));
+}
+
+export interface CreateInvoicePayload {
+  number?: string;
+  customer: string;
+  client_id?: string;
+  kind?: string;
+  issue_date?: string;
+  due_date?: string;
+  income_account?: string;
+  currency?: string;
+  amount: number;
+  description?: string;
+}
+
+export function createInvoice(payload: CreateInvoicePayload) {
+  return api.post<Invoice>(APP_ROUTES.proxy(BACKEND_ROUTES.accounting.invoices), payload);
+}
+
+export interface PaymentPayload {
+  amount: number;
+  payment_date?: string;
+  bank_account?: string;
+  reference?: string;
+}
+
+export function receiveInvoicePayment(invoiceID: string, payload: PaymentPayload) {
+  return api.post<Invoice>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.accounting.invoicePayment(invoiceID)),
+    payload,
+  );
+}
+
+export function listBills() {
+  return api.get<Bill[]>(APP_ROUTES.proxy(BACKEND_ROUTES.accounting.bills));
+}
+
+export interface CreateBillPayload {
+  number?: string;
+  supplier: string;
+  category?: string;
+  issue_date?: string;
+  due_date?: string;
+  expense_account?: string;
+  currency?: string;
+  amount: number;
+  description?: string;
+}
+
+export function createBill(payload: CreateBillPayload) {
+  return api.post<Bill>(APP_ROUTES.proxy(BACKEND_ROUTES.accounting.bills), payload);
+}
+
+export function payBill(billID: string, payload: PaymentPayload) {
+  return api.post<Bill>(APP_ROUTES.proxy(BACKEND_ROUTES.accounting.billPayment(billID)), payload);
 }
