@@ -4,7 +4,7 @@ import { BACKEND_ROUTES } from "@/lib/api/endpoints";
 import { applySessionCookie, isLoginResponse } from "@/lib/auth/session-response";
 
 /**
- * Landing point for the Google round-trip. The Go callback redirects here with
+ * Landing point for the Microsoft round-trip. The Go callback redirects here with
  * a single-use handoff code, which this server redeems for a bearer token over
  * a back channel — so the token never appears in a URL or in client JavaScript.
  */

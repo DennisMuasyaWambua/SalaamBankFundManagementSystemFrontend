@@ -11,7 +11,7 @@ export const BACKEND_ROUTES = {
     forgotPassword: "/api/auth/forgot-password",
     resetPassword: "/api/auth/reset-password",
     changePassword: "/api/auth/change-password",
-    oauthStart: "/api/auth/oauth/google",
+    oauthStart: "/api/auth/oauth/microsoft",
     oauthExchange: "/api/auth/oauth/exchange",
   },
   dashboard: {
@@ -113,7 +113,7 @@ export const APP_ROUTES = {
   forgotPassword: "/api/auth/forgot-password",
   resetPassword: "/api/auth/reset-password",
   changePassword: "/api/auth/change-password",
-  /** Top-level navigation to the Go service to begin the Google round-trip. */
+  /** Top-level navigation to the Go service to begin the Microsoft round-trip. */
   oauthStart: "/api/auth/oauth/start",
   proxy: (backendPath: string) => `/api/proxy${stripApiPrefix(backendPath)}`,
 } as const;
