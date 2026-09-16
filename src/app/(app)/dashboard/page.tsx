@@ -6,10 +6,8 @@ import { Card, Grid, KpiCard, SplitGrid } from "@/components/ui/card";
 import { AllocationDonut, AllocationLegend, type AllocationSegment } from "@/components/ui/charts";
 import { AlertLine, ApiErrorPanel, DataSourceNote } from "@/components/ui/feedback";
 import { PageHeader } from "@/components/ui/page-header";
-import { Workflow } from "@/components/ui/workflow";
 import { BACKEND_ROUTES } from "@/lib/api/endpoints";
 import { getFromBackend } from "@/lib/api/server";
-import { INVESTMENT_WORKFLOW } from "@/lib/demo/dashboard";
 import { formatNumber, formatPercent } from "@/lib/format";
 import type { DashboardSummary, ExchangeRateSet } from "@/lib/types";
 
@@ -117,14 +115,6 @@ export default async function DashboardPage() {
           <AlertLine label="Portfolios under mandate" value={data.portfolio_count} />
         </Card>
       </SplitGrid>
-
-      <Card title="Investment Workflow" className="mt-3.5">
-        <Workflow steps={INVESTMENT_WORKFLOW} />
-        <p className="muted mt-4 mb-0">
-          Every order retains maker, checker and approver. The service refuses to let one person
-          hold two of those roles on the same transaction.
-        </p>
-      </Card>
 
       <p className="muted mt-3.5 mb-0">
         Balances are held in shillings. Selecting {DISPLAY_CURRENCIES.join(" or ")} converts the

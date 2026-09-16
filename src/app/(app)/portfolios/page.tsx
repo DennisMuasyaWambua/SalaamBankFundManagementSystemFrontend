@@ -52,6 +52,7 @@ export default async function PortfoliosPage() {
         actions={
           <>
             <DataSourceNote live endpoint="GET /api/portfolios" />
+            <AddCustodianModal />
             <CreatePortfolioModal />
           </>
         }

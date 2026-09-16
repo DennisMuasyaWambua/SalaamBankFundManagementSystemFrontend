@@ -1,18 +1,7 @@
 /**
- * Workflow diagrams from the approved prototype. The dashboard's figures now
- * come from GET /api/dashboard/summary; only these stage labels remain static.
+ * Workflow diagram from the approved prototype, shown on the deal pipeline.
+ * The dashboard's figures come from GET /api/dashboard/summary.
  */
-
-export const INVESTMENT_WORKFLOW = [
-  "Opportunity",
-  "Analysis",
-  "Shariah",
-  "Risk",
-  "Approval",
-  "Execution",
-  "Settlement",
-  "Reporting",
-];
 
 export const DEAL_WORKFLOW = [
   "Capture",
