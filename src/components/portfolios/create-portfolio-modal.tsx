@@ -6,12 +6,11 @@ import { Field, FormError, FormGrid, Input, Select } from "@/components/ui/form"
 import { Modal } from "@/components/ui/modal";
 import { APP_ROUTES, BACKEND_ROUTES, PERMISSIONS } from "@/lib/api/endpoints";
 import { ApiError, api } from "@/lib/api/http";
-import { createPortfolio } from "@/lib/api/operations";
+import { createPortfolio, listCustodians } from "@/lib/api/operations";
 import { useAuth } from "@/lib/auth/auth-context";
-import type { ClientSummary } from "@/lib/types";
+import type { ClientSummary, Custodian } from "@/lib/types";
 
 const MANDATES = ["Balanced Shariah", "Income", "Real Estate", "Growth", "Capital Preservation"];
-const CUSTODIANS = ["Custodian 1", "Custodian 2"];
 
 export function CreatePortfolioModal() {
   const router = useRouter();
@@ -20,10 +19,11 @@ export function CreatePortfolioModal() {
 
   const [open, setOpen] = useState(false);
   const [clients, setClients] = useState<ClientSummary[]>([]);
+  const [custodians, setCustodians] = useState<Custodian[]>([]);
   const [clientID, setClientID] = useState("");
   const [name, setName] = useState("");
   const [mandate, setMandate] = useState(MANDATES[0]);
-  const [custodian, setCustodian] = useState(CUSTODIANS[0]);
+  const [custodianID, setCustodianID] = useState("");
   const [aum, setAum] = useState("");
   const [cash, setCash] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -39,6 +39,10 @@ export function CreatePortfolioModal() {
         if (list.length) setClientID((current) => current || list[0].client_id);
       })
       .catch(() => setError("Could not load clients"));
+    // Only active custodians can take a new portfolio; the register decides.
+    listCustodians()
+      .then((rows) => setCustodians((rows ?? []).filter((custodian) => custodian.active)))
+      .catch(() => setError("Could not load the custodian register"));
   }, [open]);
 
   if (!allowed) {
@@ -65,7 +69,7 @@ export function CreatePortfolioModal() {
         client_id: clientID,
         name: name.trim(),
         mandate_type: mandate,
-        custodian,
+        custodian_id: custodianID || undefined,
         aum: Number(aum.replace(/,/g, "")) || 0,
         cash_balance: Number(cash.replace(/,/g, "")) || 0,
       });
@@ -137,10 +141,20 @@ export function CreatePortfolioModal() {
             </Select>
           </Field>
 
-          <Field label="Custodian">
-            <Select value={custodian} onChange={(event) => setCustodian(event.target.value)}>
-              {CUSTODIANS.map((option) => (
-                <option key={option}>{option}</option>
+          <Field
+            label="Custodian"
+            hint={
+              custodians.length === 0
+                ? "No custodians in the register yet — add one under Custodians on this page."
+                : undefined
+            }
+          >
+            <Select value={custodianID} onChange={(event) => setCustodianID(event.target.value)}>
+              <option value="">No custodian</option>
+              {custodians.map((custodian) => (
+                <option key={custodian.id} value={custodian.id}>
+                  {custodian.name}
+                </option>
               ))}
             </Select>
           </Field>

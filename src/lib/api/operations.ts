@@ -2,8 +2,10 @@ import { api } from "./http";
 import { APP_ROUTES, BACKEND_ROUTES } from "./endpoints";
 import type {
   ApprovalRequest,
+  Custodian,
   IPSMandate,
   Order,
+  OrderDocument,
   Portfolio,
   ReconciliationResult,
   Role,
@@ -15,11 +17,59 @@ export function createPortfolio(payload: {
   client_id: string;
   name: string;
   mandate_type?: string;
-  custodian?: string;
+  custodian_id?: string;
   aum?: number;
   cash_balance?: number;
 }) {
   return api.post<Portfolio>(APP_ROUTES.proxy(BACKEND_ROUTES.portfolios.create), payload);
+}
+
+export function listCustodians() {
+  return api.get<Custodian[]>(APP_ROUTES.proxy(BACKEND_ROUTES.custodians.list));
+}
+
+export function createCustodian(payload: {
+  name: string;
+  contact_name?: string;
+  contact_email?: string;
+  contact_phone?: string;
+  notes?: string;
+}) {
+  return api.post<Custodian>(APP_ROUTES.proxy(BACKEND_ROUTES.custodians.create), payload);
+}
+
+export function updateCustodian(
+  custodianID: string,
+  payload: Partial<{
+    name: string;
+    contact_name: string;
+    contact_email: string;
+    contact_phone: string;
+    notes: string;
+    active: boolean;
+  }>,
+) {
+  return api.patch<Custodian>(APP_ROUTES.proxy(BACKEND_ROUTES.custodians.update(custodianID)), payload);
+}
+
+export function listOrderDocuments(orderID: string) {
+  return api.get<OrderDocument[]>(APP_ROUTES.proxy(BACKEND_ROUTES.orders.documents(orderID)));
+}
+
+export function uploadOrderDocument(
+  orderID: string,
+  file: File,
+  fields: { category: string; description?: string },
+) {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  form.append("category", fields.category);
+  if (fields.description) form.append("description", fields.description);
+  return api.upload<OrderDocument>(APP_ROUTES.proxy(BACKEND_ROUTES.orders.documents(orderID)), form);
+}
+
+export function deleteOrderDocument(orderID: string, documentID: string) {
+  return api.delete<void>(APP_ROUTES.proxy(BACKEND_ROUTES.orders.document(orderID, documentID)));
 }
 
 export function createOrder(payload: {

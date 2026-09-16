@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { BACKEND_URL, callBackend } from "@/lib/api/backend";
+import { BACKEND_URL } from "@/lib/api/backend";
 import { getSession } from "@/lib/auth/session";
 
 /**
@@ -7,6 +7,10 @@ import { getSession } from "@/lib/auth/session";
  * token from the httpOnly session cookie. Keeps the token out of client JS and
  * means the browser only ever calls this origin, so the Go service does not
  * need CORS configured.
+ *
+ * Bodies pass through byte for byte in both directions. A document upload is
+ * multipart and a download is binary, so neither may be read as text, and the
+ * request's own Content-Type has to survive — a multipart boundary lives in it.
  */
 async function forward(request: Request, context: { params: Promise<{ path: string[] }> }) {
   const session = await getSession();
@@ -16,14 +20,19 @@ async function forward(request: Request, context: { params: Promise<{ path: stri
 
   const { path } = await context.params;
   const search = new URL(request.url).search;
-  const body = ["GET", "HEAD"].includes(request.method) ? undefined : await request.text();
+  const hasBody = !["GET", "HEAD"].includes(request.method);
 
-  let result;
+  const headers: Record<string, string> = { Authorization: `Bearer ${session.token}` };
+  const contentType = request.headers.get("content-type");
+  if (hasBody) headers["Content-Type"] = contentType ?? "application/json";
+
+  let response: Response;
   try {
-    result = await callBackend(`/api/${path.join("/")}${search}`, {
+    response = await fetch(`${BACKEND_URL}/api/${path.join("/")}${search}`, {
       method: request.method,
-      body,
-      token: session.token,
+      headers,
+      body: hasBody ? await request.arrayBuffer() : undefined,
+      cache: "no-store",
     });
   } catch {
     return NextResponse.json(
@@ -32,14 +41,17 @@ async function forward(request: Request, context: { params: Promise<{ path: stri
     );
   }
 
-  const headers: Record<string, string> = { "Content-Type": result.contentType };
-  // Report exports arrive as CSV attachments; without this the browser renders
-  // them inline instead of saving with the service's filename.
-  if (result.contentDisposition) {
-    headers["Content-Disposition"] = result.contentDisposition;
+  const out = new Headers();
+  // Report exports and document downloads arrive as attachments; without the
+  // disposition the browser renders them inline instead of saving with the
+  // service's filename.
+  for (const name of ["content-type", "content-disposition", "cache-control"]) {
+    const value = response.headers.get(name);
+    if (value) out.set(name, value);
   }
+  if (!out.has("content-type")) out.set("content-type", "application/json");
 
-  return new NextResponse(result.body || null, { status: result.status, headers });
+  return new NextResponse(response.body, { status: response.status, headers: out });
 }
 
 export const GET = forward;

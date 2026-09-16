@@ -136,12 +136,44 @@ export interface IPSMandate {
   review_date: string;
 }
 
+/** GET /api/custodians */
+export interface Custodian {
+  id: string;
+  name: string;
+  contact_name?: string;
+  contact_email?: string;
+  contact_phone?: string;
+  notes?: string;
+  active: boolean;
+  /** Portfolios that name this custodian (list endpoint only). */
+  portfolios?: number;
+  created_at?: string;
+  updated_at?: string;
+}
+
+/** A file in the document store, indexed against a business record. */
+export interface OrderDocument {
+  id: string;
+  owner_type: "ORDER" | string;
+  owner_id: string;
+  category: string;
+  description?: string;
+  file_name: string;
+  content_type: string;
+  size_bytes: number;
+  sha256: string;
+  uploaded_by_id: number;
+  uploaded_by_name: string;
+  created_at: string;
+}
+
 export interface Portfolio {
   id: string;
   client_id: string;
   manager_id: number;
   name: string;
   mandate_type?: string;
+  custodian_id?: string | null;
   custodian?: string;
   aum: number;
   cash_balance: number;
@@ -258,6 +290,8 @@ export interface OrderSummary extends Order {
   portfolio_name: string;
   maker_name: string;
   approval: ApprovalRequest | null;
+  /** Files in the document store attached to this order. */
+  documents: number;
 }
 
 export interface AllocationSlice {

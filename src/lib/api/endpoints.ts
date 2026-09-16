@@ -37,12 +37,25 @@ export const BACKEND_ROUTES = {
   ips: {
     list: "/api/ips", // portfolios:read
   },
+  custodians: {
+    list: "/api/custodians", // portfolios:read
+    create: "/api/custodians", // portfolios:write
+    update: (id: string) => `/api/custodians/${id}`, // portfolios:write
+  },
   orders: {
     list: "/api/orders", // orders:read
+    /** One book of the blotter, e.g. "Private Financing". */
+    byAssetClass: (assetClass: string) =>
+      `/api/orders?asset_class=${encodeURIComponent(assetClass)}`, // orders:read
     create: "/api/orders", // orders:create
     check: (id: string) => `/api/orders/${id}/check`, // orders:check
     approve: (id: string) => `/api/orders/${id}/approve`, // orders:approve
     reject: (id: string) => `/api/orders/${id}/reject`, // orders:check or orders:approve
+    documents: (id: string) => `/api/orders/${id}/documents`, // orders:read / orders:create
+    document: (id: string, documentID: string) =>
+      `/api/orders/${id}/documents/${documentID}`, // orders:create (delete)
+    documentDownload: (id: string, documentID: string) =>
+      `/api/orders/${id}/documents/${documentID}/download`, // orders:read
   },
   approvals: {
     list: "/api/approvals", // approvals:read

@@ -13,10 +13,13 @@ export class ApiError extends Error {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
     ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...init?.headers,
-    },
+    headers:
+      init?.body instanceof FormData
+        ? init.headers
+        : {
+            "Content-Type": "application/json",
+            ...init?.headers,
+          },
   });
 
   const raw = await response.text();
@@ -56,4 +59,6 @@ export const api = {
   patch: <T>(path: string, body?: unknown) =>
     request<T>(path, { method: "PATCH", body: JSON.stringify(body ?? {}) }),
   delete: <T>(path: string) => request<T>(path, { method: "DELETE" }),
+  /** Multipart upload; the browser supplies the content type and boundary. */
+  upload: <T>(path: string, form: FormData) => request<T>(path, { method: "POST", body: form }),
 };

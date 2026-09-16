@@ -1,39 +1,76 @@
 import type { Metadata } from "next";
+import { FacilityDocuments } from "@/components/investments/facility-documents";
 import { OrderCaptureModal } from "@/components/investments/order-capture-modal";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
-import { DataSourceNote } from "@/components/ui/feedback";
+import { ApiErrorPanel, DataSourceNote } from "@/components/ui/feedback";
 import { PageHeader } from "@/components/ui/page-header";
-import { StatusPill } from "@/components/ui/pill";
+import { Pill, StatusPill } from "@/components/ui/pill";
 import { DataTable, type Column } from "@/components/ui/table";
-import { TabBar } from "@/components/ui/tabs";
-import { FINANCING, type DemoFacility } from "@/lib/demo/investments";
+import { BACKEND_ROUTES } from "@/lib/api/endpoints";
+import { getFromBackend } from "@/lib/api/server";
+import { formatDate, formatKsh, shortId } from "@/lib/format";
+import type { OrderSummary } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Private Financing | Salaam Fund Management" };
 
-const columns: Column<DemoFacility>[] = [
-  { header: "Facility", cell: (row) => row.facility },
-  { header: "Client", cell: (row) => row.client },
-  { header: "Structure", cell: (row) => row.structure },
-  { header: "Original", cell: (row) => row.original, align: "right" },
-  { header: "Outstanding", cell: (row) => row.outstanding, align: "right" },
-  { header: "Profit", cell: (row) => row.profit, align: "right" },
-  { header: "Next Due", cell: (row) => row.nextDue },
+/** The asset class the order capture stamps on a facility. */
+const ASSET_CLASS = "Private Financing";
+
+const columns: Column<OrderSummary>[] = [
+  { header: "Facility", cell: (row) => row.instrument_id || shortId(row.id) },
+  { header: "Borrower", cell: (row) => row.counterparty || "—" },
+  { header: "Portfolio", cell: (row) => row.portfolio_name || shortId(row.portfolio_id) },
+  { header: "Amount", cell: (row) => formatKsh(row.amount), align: "right" },
+  { header: "Profit rate", cell: (row) => (row.price_rate ? `${row.price_rate}%` : "—"), align: "right" },
+  { header: "Maturity", cell: (row) => formatDate(row.maturity_date) },
+  { header: "Stage", cell: (row) => <StageCell order={row} /> },
   { header: "Status", cell: (row) => <StatusPill status={row.status} /> },
+  { header: "Documents", cell: (row) => <FacilityDocuments order={row} /> },
 ];
 
-export default function FinancingPage() {
+function StageCell({ order }: { order: OrderSummary }) {
+  const stage = order.approval?.stage;
+  if (!stage) return <span className="muted">—</span>;
+  if (stage === "APPROVED") return <Pill tone="green">Approved</Pill>;
+  if (stage === "REJECTED") return <Pill tone="red">Rejected</Pill>;
+  return <Pill tone="amber">{stage === "CHECKER" ? "Awaiting checker" : "Awaiting approver"}</Pill>;
+}
+
+export default async function FinancingPage() {
+  const { data, error, forbidden } = await getFromBackend<OrderSummary[]>(
+    BACKEND_ROUTES.orders.byAssetClass(ASSET_CLASS),
+  );
+
+  if (forbidden) {
+    return (
+      <>
+        <PageHeader title="Private Financing" description="Financing facilities." />
+        <ApiErrorPanel error={error} forbidden />
+      </>
+    );
+  }
+
+  const facilities = data ?? [];
+  const approved = facilities.filter((facility) => facility.approval?.stage === "APPROVED");
+  const awaiting = facilities.filter(
+    (facility) => facility.approval?.stage === "CHECKER" || facility.approval?.stage === "APPROVER",
+  );
+  const grossApproved = approved.reduce((total, facility) => total + facility.amount, 0);
+  const grossPending = awaiting.reduce((total, facility) => total + facility.amount, 0);
+  const withoutPaperwork = facilities.filter((facility) => facility.documents === 0).length;
+
   return (
     <>
       <PageHeader
         title="Private Financing"
-        description="End-to-end financing workflow: application, due diligence, Shariah structure, approval, disbursement and repayment."
+        description="Financing facilities raised against client portfolios, under maker-checker-approver control, with their agreements and security documents filed alongside."
         actions={
           <>
-            <DataSourceNote endpoint="GET /api/financing" />
+            <DataSourceNote live endpoint={`GET /api/orders?asset_class=${ASSET_CLASS}`} />
             <OrderCaptureModal
               label="＋ New Financing"
               title="Private Financing Facility"
-              assetClass="Private Financing"
+              assetClass={ASSET_CLASS}
               side="BUY"
               lockAssetClass
               counterpartyLabel="Facility reference / borrower"
@@ -42,17 +79,31 @@ export default function FinancingPage() {
         }
       />
 
-      <Grid cols={3}>
-        <KpiCard label="Gross Financing" value="KSh 238.1M" />
-        <KpiCard label="Outstanding" value="KSh 213.9M" />
-        <KpiCard label="Overdue" value="KSh 4.2M" tone="negative" />
+      <Grid cols={4}>
+        <KpiCard label="Approved Financing" value={formatKsh(grossApproved)} hint={`${approved.length} facilities`} />
+        <KpiCard
+          label="Awaiting Approval"
+          value={formatKsh(grossPending)}
+          hint={`${awaiting.length} in the chain`}
+          tone={awaiting.length ? "neutral" : "positive"}
+        />
+        <KpiCard label="Facilities" value={facilities.length} />
+        <KpiCard
+          label="Without Documents"
+          value={withoutPaperwork}
+          hint="Facilities with nothing filed yet"
+          tone={withoutPaperwork ? "negative" : "positive"}
+        />
       </Grid>
 
       <Card className="mt-3.5">
-        <TabBar
-          tabs={["Facilities", "Repayment Schedule", "Security", "Documents", "Collections"]}
+        <ApiErrorPanel error={error} />
+        <DataTable
+          columns={columns}
+          rows={facilities}
+          rowKey={(row) => row.id}
+          empty="No financing facilities yet. Raise one with New Financing, then file its agreement and security documents against it."
         />
-        <DataTable columns={columns} rows={FINANCING} rowKey={(row) => row.facility} />
       </Card>
     </>
   );
