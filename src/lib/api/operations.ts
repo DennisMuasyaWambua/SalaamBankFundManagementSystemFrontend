@@ -6,6 +6,7 @@ import type {
   Order,
   Portfolio,
   ReconciliationResult,
+  Role,
   User,
   ValuationResult,
 } from "@/lib/types";
@@ -81,4 +82,11 @@ export function reinstateUser(userID: number) {
 
 export function deleteUser(userID: number) {
   return api.delete<void>(APP_ROUTES.proxy(BACKEND_ROUTES.admin.deleteUser(userID)));
+}
+
+/** Replaces the role's whole grant set — send everything it should hold. */
+export function setRolePermissions(roleID: number, permissions: string[]) {
+  return api.put<Role>(APP_ROUTES.proxy(BACKEND_ROUTES.admin.rolePermissions(roleID)), {
+    permissions,
+  });
 }

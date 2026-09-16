@@ -7,6 +7,8 @@ export interface Role {
   id: number;
   name: string;
   description?: string;
+  /** True for ADMIN and DEFAULT USER, whose grants cannot be edited. */
+  permissions_fixed?: boolean;
   permissions?: Permission[];
   created_at?: string | null;
   updated_at?: string | null;

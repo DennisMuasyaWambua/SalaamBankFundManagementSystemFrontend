@@ -8,16 +8,18 @@ import { BACKEND_ROUTES } from "@/lib/api/endpoints";
 import { getFromBackend } from "@/lib/api/server";
 import { formatDate } from "@/lib/format";
 import { ADMIN_CARDS } from "@/lib/demo/reporting";
-import type { Role, User } from "@/lib/types";
+import type { Permission, Role, User } from "@/lib/types";
+import { RolePermissionsEditor } from "./role-permissions";
 import { RoleSelect } from "./role-select";
 import { UserActions } from "./user-actions";
 
 export const metadata: Metadata = { title: "Administration | Salaam Fund Management" };
 
 export default async function AdminPage() {
-  const [users, roles] = await Promise.all([
+  const [users, roles, permissions] = await Promise.all([
     getFromBackend<User[]>(BACKEND_ROUTES.admin.users),
     getFromBackend<Role[]>(BACKEND_ROUTES.admin.roles),
+    getFromBackend<Permission[]>(BACKEND_ROUTES.admin.permissions),
   ]);
 
   if (users.forbidden) {
@@ -88,27 +90,15 @@ export default async function AdminPage() {
 
       {roles.data && roles.data.length > 0 ? (
         <Card title="Role permissions" className="mb-3.5">
-          <div className="grid gap-3 grid-cols-1 lg:grid-cols-2">
-            {roles.data.map((role) => (
-              <div key={role.id} className="border border-line rounded-lg p-3">
-                <div className="flex items-center justify-between mb-2">
-                  <b>{role.name}</b>
-                  <span className="muted">{role.permissions?.length ?? 0} permissions</span>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {(role.permissions ?? []).length === 0 ? (
-                    <span className="muted">No access granted</span>
-                  ) : (
-                    role.permissions?.map((permission) => (
-                      <Pill key={permission.id} tone="grey">
-                        {permission.name}
-                      </Pill>
-                    ))
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
+          <p className="muted mt-0 mb-3">
+            Tick or untick what a role may do and save. The change reaches everyone on that role
+            on their next request — no sign-out needed. ADMIN and DEFAULT USER are fixed.
+          </p>
+          <ApiErrorPanel error={permissions.error} />
+          <RolePermissionsEditor
+            roles={roles.data}
+            catalogue={permissions.data ?? catalogueFrom(roles.data)}
+          />
         </Card>
       ) : null}
 
@@ -128,4 +118,15 @@ export default async function AdminPage() {
       </div>
     </>
   );
+}
+
+/** Every permission any role holds — a stand-in if the catalogue call fails. */
+function catalogueFrom(roles: Role[]): Permission[] {
+  const seen = new Map<string, Permission>();
+  for (const role of roles) {
+    for (const permission of role.permissions ?? []) {
+      seen.set(permission.name, permission);
+    }
+  }
+  return Array.from(seen.values()).sort((a, b) => a.name.localeCompare(b.name));
 }
