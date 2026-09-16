@@ -17,7 +17,7 @@ export interface Permission {
   name: string;
 }
 
-export type AuthProvider = "LOCAL" | "GOOGLE";
+export type AuthProvider = "LOCAL" | "MICROSOFT";
 
 export interface User {
   id: number;
@@ -27,6 +27,8 @@ export interface User {
   email: string;
   provider: AuthProvider | string;
   last_login_at?: string | null;
+  /** Set while an administrator has the account locked. */
+  suspended_at?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
 }

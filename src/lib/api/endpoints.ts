@@ -79,6 +79,9 @@ export const BACKEND_ROUTES = {
   admin: {
     users: "/api/admin/users", // admin:users
     assignRole: (userID: number) => `/api/admin/users/${userID}/role`, // admin:users
+    suspendUser: (userID: number) => `/api/admin/users/${userID}/suspend`, // admin:users
+    reinstateUser: (userID: number) => `/api/admin/users/${userID}/reinstate`, // admin:users
+    deleteUser: (userID: number) => `/api/admin/users/${userID}`, // admin:users
     roles: "/api/admin/roles", // admin:roles
     permissions: "/api/admin/permissions", // admin:roles
   },

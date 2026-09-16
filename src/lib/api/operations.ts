@@ -70,3 +70,15 @@ export function rejectOrder(orderID: string) {
 export function assignRole(userID: number, role: string) {
   return api.patch<User>(APP_ROUTES.proxy(BACKEND_ROUTES.admin.assignRole(userID)), { role });
 }
+
+export function suspendUser(userID: number) {
+  return api.post<User>(APP_ROUTES.proxy(BACKEND_ROUTES.admin.suspendUser(userID)));
+}
+
+export function reinstateUser(userID: number) {
+  return api.post<User>(APP_ROUTES.proxy(BACKEND_ROUTES.admin.reinstateUser(userID)));
+}
+
+export function deleteUser(userID: number) {
+  return api.delete<void>(APP_ROUTES.proxy(BACKEND_ROUTES.admin.deleteUser(userID)));
+}

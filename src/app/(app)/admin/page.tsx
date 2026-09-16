@@ -10,6 +10,7 @@ import { formatDate } from "@/lib/format";
 import { ADMIN_CARDS } from "@/lib/demo/reporting";
 import type { Role, User } from "@/lib/types";
 import { RoleSelect } from "./role-select";
+import { UserActions } from "./user-actions";
 
 export const metadata: Metadata = { title: "Administration | Salaam Fund Management" };
 
@@ -22,7 +23,7 @@ export default async function AdminPage() {
   if (users.forbidden) {
     return (
       <>
-        <PageHeader title="Administration" description="User and role management." />
+        <PageHeader title="Administration" description="User accounts and role management." />
         <ApiErrorPanel error={users.error} forbidden />
       </>
     );
@@ -36,12 +37,21 @@ export default async function AdminPage() {
     {
       header: "Sign-in",
       cell: (row) => (
-        <Pill tone={row.provider === "GOOGLE" ? "blue" : "grey"}>
-          {row.provider === "GOOGLE" ? "Google" : "Password"}
+        <Pill tone={row.provider === "MICROSOFT" ? "blue" : "grey"}>
+          {row.provider === "MICROSOFT" ? "Microsoft" : "Password"}
         </Pill>
       ),
     },
     { header: "Last seen", cell: (row) => formatDate(row.last_login_at) },
+    {
+      header: "Status",
+      cell: (row) =>
+        row.suspended_at ? (
+          <Pill tone="red">Suspended {formatDate(row.suspended_at)}</Pill>
+        ) : (
+          <Pill tone="green">Active</Pill>
+        ),
+    },
     {
       header: "Role",
       cell: (row) =>
@@ -51,17 +61,22 @@ export default async function AdminPage() {
           (row.role?.name ?? "—")
         ),
     },
+    { header: "Account", cell: (row) => <UserActions user={row} /> },
   ];
 
   return (
     <>
       <PageHeader
         title="Administration"
-        description="System configuration, roles, workflows, documents, integrations and data controls."
+        description="User accounts, roles, workflows, documents, integrations and data controls."
         actions={<DataSourceNote live endpoint="GET /api/admin/users" />}
       />
 
       <Card title="Users and roles" className="mb-3.5">
+        <p className="muted mt-0 mb-3">
+          Suspending an account locks it out on its next request and can be undone. Deleting is
+          permanent, and is refused for anyone the business records still refer to.
+        </p>
         <ApiErrorPanel error={users.error} />
         <DataTable
           columns={columns}
