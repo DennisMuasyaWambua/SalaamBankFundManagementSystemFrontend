@@ -38,7 +38,7 @@ export const NAVIGATION: NavSection[] = [
       { label: "Investment Pipeline", href: "/pipeline", icon: "◇", permission: PERMISSIONS.ordersRead },
       { label: "Property", href: "/property", icon: "⌂", permission: PERMISSIONS.portfoliosRead },
       { label: "Sukuk", href: "/sukuk", icon: "◆", permission: PERMISSIONS.portfoliosRead },
-      { label: "Fixed Deposits", href: "/fixed-deposits", icon: "▣", permission: PERMISSIONS.portfoliosRead },
+      { label: "Wakala Fixed Deposits", href: "/fixed-deposits", icon: "▣", permission: PERMISSIONS.portfoliosRead },
       { label: "Special Fund", href: "/special-fund", icon: "●", permission: PERMISSIONS.portfoliosRead },
       { label: "Private Financing", href: "/financing", icon: "◈", permission: PERMISSIONS.portfoliosRead },
     ],
