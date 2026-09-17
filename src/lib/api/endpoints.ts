@@ -84,6 +84,10 @@ export const BACKEND_ROUTES = {
   audit: {
     list: "/api/audit", // audit:read
   },
+  search: {
+    // Authenticated; the service returns only the groups the role may read.
+    query: (term: string) => `/api/search?q=${encodeURIComponent(term)}`,
+  },
   fx: {
     // Authenticated, but no permission: a central bank's published daily rate
     // is not client data, and any screen showing money may need it.

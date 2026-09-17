@@ -136,6 +136,22 @@ export interface IPSMandate {
   review_date: string;
 }
 
+/** GET /api/search */
+export type SearchHitType = "client" | "portfolio" | "custodian" | "order" | "transaction" | "user";
+
+export interface SearchHit {
+  type: SearchHitType | string;
+  id: string;
+  title: string;
+  subtitle: string;
+  asset_class?: string;
+}
+
+export interface SearchResponse {
+  query: string;
+  results: SearchHit[];
+}
+
 /** GET /api/custodians */
 export interface Custodian {
   id: string;

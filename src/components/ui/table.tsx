@@ -38,7 +38,9 @@ export function DataTable<T>({
             </tr>
           ) : (
             rows.map((row, index) => (
-              <tr key={rowKey(row, index)}>
+              // The id lets a link such as /clients#row-<id> scroll to and
+              // highlight this row; the global search relies on it.
+              <tr key={rowKey(row, index)} id={rowAnchor(rowKey(row, index))}>
                 {columns.map((column) => (
                   <td
                     key={column.header}
@@ -54,4 +56,9 @@ export function DataTable<T>({
       </table>
     </div>
   );
+}
+
+/** The element id a row is given, and the hash a link uses to reach it. */
+export function rowAnchor(key: string): string {
+  return `row-${key}`;
 }

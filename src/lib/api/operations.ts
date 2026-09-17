@@ -3,6 +3,7 @@ import { APP_ROUTES, BACKEND_ROUTES } from "./endpoints";
 import type {
   ApprovalRequest,
   Custodian,
+  SearchResponse,
   IPSMandate,
   Order,
   OrderDocument,
@@ -139,4 +140,8 @@ export function setRolePermissions(roleID: number, permissions: string[]) {
   return api.put<Role>(APP_ROUTES.proxy(BACKEND_ROUTES.admin.rolePermissions(roleID)), {
     permissions,
   });
+}
+
+export function search(term: string) {
+  return api.get<SearchResponse>(APP_ROUTES.proxy(BACKEND_ROUTES.search.query(term)));
 }

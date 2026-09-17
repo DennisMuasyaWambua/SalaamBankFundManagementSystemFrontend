@@ -18,7 +18,12 @@ export const metadata: Metadata = { title: "Accounting | Salaam Fund Management"
  * /api/clients, so a role with accounting:read but not clients:read still gets
  * a working statement picker.
  */
-export default async function AccountingPage() {
+export default async function AccountingPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string }>;
+}) {
+  const { tab } = await searchParams;
   const [summary, portfolios, accounts] = await Promise.all([
     getFromBackend<AccountingSummary>(BACKEND_ROUTES.accounting.summary),
     getFromBackend<PortfolioSummary[]>(BACKEND_ROUTES.portfolios.list),
@@ -50,6 +55,7 @@ export default async function AccountingPage() {
         initialSummary={summary.data}
         portfolios={options}
         accounts={accounts.data ?? []}
+        initialTab={tab}
       />
       <ApiErrorPanel error={summary.error} />
     </>

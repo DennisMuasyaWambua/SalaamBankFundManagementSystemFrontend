@@ -172,6 +172,14 @@ body {
   background: #fafcfc;
 }
 
+.table tr:target {
+  scroll-margin-top: 90px;
+}
+.table tr:target td {
+  background: #fff4dc;
+  box-shadow: inset 3px 0 0 var(--color-gold);
+}
+
 /* Inputs ------------------------------------------------------ */
 .input,
 .select,
