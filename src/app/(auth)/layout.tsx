@@ -13,24 +13,8 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
           <h2 className="text-[26px] leading-tight font-semibold text-white m-0">
             Integrated, Shariah-compliant fund management.
           </h2>
-          <p className="text-[13px] text-[#a9c2be] mt-4">
-            Clients, portfolios, IPS mandates, Sukuk, property, placements and private financing —
-            with maker, checker and approver retained on every transaction.
-          </p>
-          <div className="mt-8 grid grid-cols-3 gap-4 border-t border-[#1d4f49] pt-6">
-            {[
-              ["KSh 2.14B", "Assets under management"],
-              ["14", "Active portfolios"],
-              ["99.4%", "Shariah compliant"],
-            ].map(([value, label]) => (
-              <div key={label}>
-                <div className="text-lg font-bold text-white">{value}</div>
-                <div className="text-[10px] text-[#89aaa5] uppercase tracking-wide mt-1">
-                  {label}
-                </div>
-              </div>
-            ))}
-          </div>
+         
+        
         </div>
 
         <p className="text-[10px] text-[#7ea09b] m-0">
