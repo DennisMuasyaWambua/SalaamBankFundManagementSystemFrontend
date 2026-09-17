@@ -1,22 +1,41 @@
 import type { Metadata } from "next";
 import { CurrencyProvider } from "@/components/currency/currency-context";
 import { CurrencySwitcher, Money } from "@/components/currency/currency-switcher";
+import { ProfitTrendChart } from "@/components/dashboard/profit-trend-chart";
+import { ShareTable, type ShareRow } from "@/components/dashboard/share-table";
 import { OrderCaptureModal } from "@/components/investments/order-capture-modal";
 import { Card, Grid, KpiCard, SplitGrid } from "@/components/ui/card";
-import { AllocationDonut, AllocationLegend, type AllocationSegment } from "@/components/ui/charts";
+import { AllocationDonut, type AllocationSegment } from "@/components/ui/charts";
 import { AlertLine, ApiErrorPanel, DataSourceNote } from "@/components/ui/feedback";
 import { PageHeader } from "@/components/ui/page-header";
 import { BACKEND_ROUTES } from "@/lib/api/endpoints";
 import { getFromBackend } from "@/lib/api/server";
 import { formatNumber, formatPercent } from "@/lib/format";
-import type { DashboardSummary, ExchangeRateSet } from "@/lib/types";
+import type { CustodianAUM, DashboardSummary, ExchangeRateSet } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Dashboard | Salaam Fund Management" };
 
-const PALETTE = ["#0d625a", "#3d79c5", "#c48a32", "#765cae", "#58a47d", "#a9b4bd"];
+/**
+ * One hue per asset class, assigned in this order and never cycled: past six
+ * classes the tail folds into "Other". The set passes the colour-vision and
+ * normal-vision separation checks on a white surface; the amber slot sits
+ * below 3:1 contrast, which the table beside the donut makes good.
+ */
+const PALETTE = ["#1f6fd0", "#c9781a", "#17a774", "#6d55c4", "#d84a3f", "#e0a300"];
+/** Cash is not an asset class; it takes the de-emphasis grey. */
+const CASH_COLOR = "#c5ced6";
+/** Ledger value nothing accounts for: the donut's unfilled track. */
+const UNALLOCATED_COLOR = "#edf1f3";
+const OTHER_LABEL = "Other";
+
+/** A share-table line whose label is plain text, so the donut can reuse it. */
+type AllocationRow = ShareRow & { label: string };
 
 /** The dashboard offers shillings and dollars; the API tracks more. */
 const DISPLAY_CURRENCIES = ["USD"];
+
+/** Below this the ledger and the approved orders are treated as agreeing. */
+const RESIDUAL_TOLERANCE = 0.01;
 
 export default async function DashboardPage() {
   // The rate is fetched alongside the summary rather than after it: a failure
@@ -41,12 +60,81 @@ export default async function DashboardPage() {
   }
 
   const investedShare = data.total_aum > 0 ? (data.invested_amount / data.total_aum) * 100 : 0;
-  const allocationTotal = data.allocation.reduce((total, slice) => total + slice.amount, 0);
-  const segments: AllocationSegment[] = data.allocation.map((slice, index) => ({
+  const cashShare = data.total_aum > 0 ? (data.cash_balance / data.total_aum) * 100 : 0;
+
+  /* ---- AUM by asset class ----
+     Each slice's share is of total AUM, so cash joins the list as the part of
+     the book not placed in any class and the shares add up to the whole. A
+     seventh class and beyond fold into one "Other" line rather than take a
+     seventh colour. */
+  const classes: AllocationRow[] = data.allocation.slice(0, PALETTE.length).map((slice, index) => ({
+    key: slice.asset_class,
     label: slice.asset_class,
-    percent: allocationTotal > 0 ? (slice.amount / allocationTotal) * 100 : 0,
-    color: PALETTE[index % PALETTE.length],
+    swatch: PALETTE[index],
+    amount: slice.amount,
+    percent: slice.percent,
   }));
+  const tail = data.allocation.slice(PALETTE.length);
+  if (tail.length > 0) {
+    classes[classes.length - 1] = {
+      key: OTHER_LABEL,
+      label: `${OTHER_LABEL} (${tail.length + 1} classes)`,
+      swatch: PALETTE[PALETTE.length - 1],
+      amount: tail.reduce((total, slice) => total + slice.amount, classes[classes.length - 1].amount),
+      percent: tail.reduce((total, slice) => total + slice.percent, classes[classes.length - 1].percent),
+    };
+  }
+  const allocationRows: AllocationRow[] = [
+    ...classes,
+    {
+      key: "cash",
+      label: "Cash (uninvested)",
+      swatch: CASH_COLOR,
+      amount: data.cash_balance,
+      percent: cashShare,
+    },
+  ];
+  // What the ledger holds beyond what approved orders and cash account for.
+  // Positive means value with no order behind it; negative means the orders
+  // exceed the invested balance. Either belongs to reconciliation, but the
+  // card says so rather than quietly stretching the ring to fit.
+  const accountedFor = allocationRows.reduce((total, row) => total + row.amount, 0);
+  const residual = data.total_aum - accountedFor;
+  if (residual > RESIDUAL_TOLERANCE) {
+    allocationRows.push({
+      key: "unallocated",
+      label: "Unallocated",
+      detail: "Ledger value with no approved order behind it",
+      swatch: UNALLOCATED_COLOR,
+      amount: residual,
+      percent: data.total_aum > 0 ? (residual / data.total_aum) * 100 : 0,
+      muted: true,
+    });
+  }
+  const segments: AllocationSegment[] = [];
+  for (const row of allocationRows) {
+    if (row.swatch) segments.push({ label: row.label, percent: row.percent, color: row.swatch });
+  }
+
+  /* ---- AUM by custodian ----
+     The service groups portfolios that name no custodian under "Unassigned"
+     with a blank id; that line is shown greyed, and left out of the count of
+     custodians actually holding something. */
+  const unassigned = (line: CustodianAUM) => line.custodian_id === "" && line.custodian === "Unassigned";
+  const custodianRows: ShareRow[] = data.aum_by_custodian.map((line) => ({
+    key: line.custodian_id || `name:${line.custodian}`,
+    label: line.custodian,
+    detail: `${formatNumber(line.portfolios)} ${line.portfolios === 1 ? "portfolio" : "portfolios"}`,
+    amount: line.aum,
+    percent: line.percent,
+    muted: unassigned(line),
+  }));
+  const custodiansHolding = data.aum_by_custodian.filter((line) => !unassigned(line)).length;
+
+  /* ---- Profit trend ---- */
+  const trend = data.profit_trend;
+  const hasProfit = trend.points.some((point) => point.amount !== 0);
+  const currentMonth = trend.points[trend.points.length - 1];
 
   return (
     <CurrencyProvider rateSet={fx.data} offer={DISPLAY_CURRENCIES}>
@@ -94,15 +182,33 @@ export default async function DashboardPage() {
       </Grid>
 
       <SplitGrid className="mt-3.5">
-        <Card title="Asset Allocation">
-          {segments.length === 0 ? (
+        <Card
+          title="AUM by Asset Class"
+          action={<span className="muted">Approved orders, as a share of total AUM</span>}
+        >
+          {data.total_aum <= 0 ? (
             <p className="muted py-10 text-center m-0">
-              No approved orders yet. Allocation builds up as orders clear the approval queue.
+              No AUM on the ledger yet. Allocation builds up as portfolios are funded and orders
+              clear the approval queue.
             </p>
           ) : (
-            <div className="flex flex-wrap items-center gap-7">
-              <AllocationDonut segments={segments} centerLabel={<Money kes={allocationTotal} />} />
-              <AllocationLegend segments={segments} />
+            <div className="flex flex-wrap items-start gap-7">
+              <AllocationDonut segments={segments} centerLabel={<Money kes={data.total_aum} />} />
+              <div className="flex-1 min-w-[260px]">
+                <ShareTable
+                  rows={allocationRows}
+                  labelHeader="Asset class"
+                  total={{ label: "Total AUM", amount: data.total_aum }}
+                  empty="No asset class holds an approved order yet."
+                />
+                {residual < -RESIDUAL_TOLERANCE ? (
+                  <p className="muted mt-2 mb-0">
+                    Approved orders exceed the invested balance by{" "}
+                    <Money kes={-residual} />; the shares above are of the ledger AUM. See Custody
+                    &amp; Reconciliation.
+                  </p>
+                ) : null}
+              </div>
             </div>
           )}
         </Card>
@@ -113,6 +219,53 @@ export default async function DashboardPage() {
           <AlertLine label="Clients pending KYC" value={data.pending_kyc} />
           <AlertLine label="Active clients" value={data.active_clients} />
           <AlertLine label="Portfolios under mandate" value={data.portfolio_count} />
+        </Card>
+      </SplitGrid>
+
+      <SplitGrid className="mt-3.5">
+        <Card title="Profit Trend" action={<span className="muted">Last 12 months</span>}>
+          <div className="flex flex-wrap gap-x-8 gap-y-2 mb-3">
+            <div>
+              <div className="label">12-month profit</div>
+              <div className="value !my-1">
+                <Money kes={trend.total} />
+              </div>
+            </div>
+            {currentMonth ? (
+              <div>
+                <div className="label">This month</div>
+                <div className="value !my-1">
+                  <Money kes={currentMonth.amount} />
+                </div>
+              </div>
+            ) : null}
+          </div>
+          {hasProfit ? (
+            <ProfitTrendChart trend={trend} />
+          ) : (
+            <p className="muted py-10 text-center m-0">
+              No profit has been posted in the last twelve months. The trend builds as profit
+              transactions are posted in the accounting hub.
+            </p>
+          )}
+          <p className="muted mt-3 mb-0" title={trend.basis}>
+            Profit earned on client assets, from posted profit transactions with reversals
+            excluded. A capture that has not been posted does not count.
+          </p>
+        </Card>
+
+        <Card title="Custodians" action={<span className="muted">Where the assets are held</span>}>
+          <div className="label">Custodians</div>
+          <div className="value !my-1">{formatNumber(data.custodian_count)}</div>
+          <div className="muted mb-3">
+            Active in the register · {formatNumber(custodiansHolding)} holding portfolios
+          </div>
+          <ShareTable
+            rows={custodianRows}
+            labelHeader="Custodian"
+            total={{ label: "Total AUM", amount: data.total_aum }}
+            empty="No portfolios yet, so nothing is held with a custodian."
+          />
         </Card>
       </SplitGrid>
 

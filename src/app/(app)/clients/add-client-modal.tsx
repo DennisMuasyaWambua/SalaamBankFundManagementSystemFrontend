@@ -13,6 +13,44 @@ import type { ClientType, OnboardingStatus, RiskTolerance } from "@/lib/types";
 const RISK_LEVELS: RiskTolerance[] = ["Conservative", "Moderate", "Aggressive"];
 const STATUSES: OnboardingStatus[] = ["PENDING", "ACTIVE", "SUSPENDED", "REJECTED"];
 
+/**
+ * What the name and registration fields mean for each client type. An
+ * individual is identified by a legal name and an ID or passport; a company by
+ * its registered name and company number; a pension scheme by its registered
+ * name and the number the Retirement Benefits Authority issued it. The latter
+ * two travel to the API on the same `company_name` / `registration_number`
+ * fields, since a scheme keeps its disclosures on the corporate detail record.
+ */
+const CLIENT_TYPES: Array<{
+  value: ClientType;
+  label: string;
+  nameLabel: string;
+  namePlaceholder: string;
+  registrationLabel: string;
+}> = [
+  {
+    value: "INDIVIDUAL",
+    label: "Individual",
+    nameLabel: "Full legal name",
+    namePlaceholder: "As shown on ID or passport",
+    registrationLabel: "ID / passport number",
+  },
+  {
+    value: "CORPORATE",
+    label: "Corporate",
+    nameLabel: "Company name",
+    namePlaceholder: "As registered",
+    registrationLabel: "Registration number",
+  },
+  {
+    value: "PENSION",
+    label: "Pension scheme",
+    nameLabel: "Scheme name",
+    namePlaceholder: "As registered with the RBA",
+    registrationLabel: "RBA registration number",
+  },
+];
+
 export function AddClientModal() {
   const router = useRouter();
   const { user, can } = useAuth();
@@ -42,6 +80,7 @@ export function AddClientModal() {
   }
 
   const isIndividual = clientType === "INDIVIDUAL";
+  const typeFields = CLIENT_TYPES.find((type) => type.value === clientType) ?? CLIENT_TYPES[0];
 
   async function onSubmit() {
     setError(null);
@@ -96,8 +135,11 @@ export function AddClientModal() {
               value={clientType}
               onChange={(event) => setClientType(event.target.value as ClientType)}
             >
-              <option value="INDIVIDUAL">Individual</option>
-              <option value="CORPORATE">Corporate</option>
+              {CLIENT_TYPES.map((type) => (
+                <option key={type.value} value={type.value}>
+                  {type.label}
+                </option>
+              ))}
             </Select>
           </Field>
 
@@ -109,16 +151,16 @@ export function AddClientModal() {
             </Select>
           </Field>
 
-          <Field label={isIndividual ? "Full legal name" : "Company name"} full>
+          <Field label={typeFields.nameLabel} full>
             <Input
               required
               value={name}
               onChange={(event) => setName(event.target.value)}
-              placeholder={isIndividual ? "As shown on ID or passport" : "As registered"}
+              placeholder={typeFields.namePlaceholder}
             />
           </Field>
 
-          <Field label={isIndividual ? "ID / passport number" : "Registration number"}>
+          <Field label={typeFields.registrationLabel}>
             <Input
               value={registration}
               onChange={(event) => setRegistration(event.target.value)}

@@ -157,6 +157,7 @@ src/
     layout/            sidebar (permission-filtered), topbar
     ui/                card, table, pill, modal, form, charts, workflow, toolbar
     auth/              Google button
+    dashboard/         profit trend chart, AUM share tables
     investments/       order capture modal
   lib/
     api/               http client, endpoint+permission list, server-side reads

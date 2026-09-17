@@ -35,7 +35,12 @@ export interface User {
   updated_at?: string | null;
 }
 
-export type ClientType = "INDIVIDUAL" | "CORPORATE";
+/**
+ * A pension scheme is an institution like a company, so it keeps its
+ * disclosures on `corporate_details`: `company_name` is the scheme's
+ * registered name and `registration_number` its RBA registration number.
+ */
+export type ClientType = "INDIVIDUAL" | "CORPORATE" | "PENSION";
 export type OnboardingStatus = "PENDING" | "ACTIVE" | "SUSPENDED" | "REJECTED";
 export type RiskTolerance = "Conservative" | "Moderate" | "Aggressive";
 
@@ -313,6 +318,37 @@ export interface OrderSummary extends Order {
 export interface AllocationSlice {
   asset_class: string;
   amount: number;
+  /** Share of total AUM, to two places — not of the invested amount. */
+  percent: number;
+}
+
+/** Ledger AUM held with one custodian; `custodian_id` is blank for "Unassigned". */
+export interface CustodianAUM {
+  custodian_id: string;
+  custodian: string;
+  portfolios: number;
+  aum: number;
+  /** Share of total AUM, to two places. */
+  percent: number;
+}
+
+export interface ProfitPoint {
+  /** YYYY-MM */
+  period: string;
+  amount: number;
+}
+
+/**
+ * Twelve months of profit earned on client assets, current month included,
+ * from posted PROFIT transactions with reversals excluded. Every month is
+ * present, at zero when nothing was posted.
+ */
+export interface ProfitTrend {
+  basis: string;
+  from: string;
+  to: string;
+  total: number;
+  points: ProfitPoint[];
 }
 
 /** POST /api/reconciliation/run */
@@ -364,6 +400,10 @@ export interface DashboardSummary {
   open_orders: number;
   pending_approvals: number;
   allocation: AllocationSlice[];
+  /** Active entries in the custodian register. */
+  custodian_count: number;
+  aum_by_custodian: CustodianAUM[];
+  profit_trend: ProfitTrend;
 }
 
 /* ---- Accounting ----
