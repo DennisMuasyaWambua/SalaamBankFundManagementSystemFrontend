@@ -1,0 +1,102 @@
+import { api } from "./http";
+import { APP_ROUTES, BACKEND_ROUTES } from "./endpoints";
+import type {
+  LeaseRow,
+  OrderDocument,
+  Property,
+  PropertyExpenseRow,
+  RentInvoiceRow,
+  Tenant,
+  ValuationRow,
+} from "@/lib/types";
+
+const proxy = (path: string) => APP_ROUTES.proxy(path);
+
+export function createProperty(payload: {
+  name: string;
+  location?: string;
+  acquisition_value?: number;
+  current_value?: number;
+  next_valuation?: string;
+}) {
+  return api.post<Property>(proxy(BACKEND_ROUTES.property.properties), payload);
+}
+
+export function createTenant(payload: {
+  name: string;
+  contact_name?: string;
+  contact_email?: string;
+  contact_phone?: string;
+  notes?: string;
+}) {
+  return api.post<Tenant>(proxy(BACKEND_ROUTES.property.tenants), payload);
+}
+
+export function createLease(payload: {
+  property_id: string;
+  tenant_id: string;
+  start_date: string;
+  end_date: string;
+  annual_rent: number;
+  frequency: string;
+}) {
+  return api.post<LeaseRow>(proxy(BACKEND_ROUTES.property.leases), payload);
+}
+
+export function createRentInvoice(payload: {
+  lease_id: string;
+  period: string;
+  amount?: number;
+  issue_date?: string;
+  due_date?: string;
+  description?: string;
+}) {
+  return api.post<RentInvoiceRow>(proxy(BACKEND_ROUTES.property.rentInvoices), payload);
+}
+
+export function receiveRentPayment(
+  invoiceID: string,
+  payload: { amount: number; payment_date?: string; bank_account?: string; reference?: string },
+) {
+  return api.post<RentInvoiceRow>(proxy(BACKEND_ROUTES.property.rentPayment(invoiceID)), payload);
+}
+
+export function createPropertyExpense(payload: {
+  property_id: string;
+  date?: string;
+  category: string;
+  supplier: string;
+  description?: string;
+  amount: number;
+  due_date?: string;
+}) {
+  return api.post<PropertyExpenseRow>(proxy(BACKEND_ROUTES.property.expenses), payload);
+}
+
+export function recordValuation(payload: {
+  property_id: string;
+  valuation_date?: string;
+  valuer?: string;
+  current_value: number;
+  next_valuation?: string;
+}) {
+  return api.post<ValuationRow>(proxy(BACKEND_ROUTES.property.valuations), payload);
+}
+
+export function uploadPropertyDocument(
+  propertyID: string,
+  file: File,
+  fields: { category: string; description?: string; version?: string; expires_at?: string },
+) {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  form.append("category", fields.category);
+  if (fields.description) form.append("description", fields.description);
+  if (fields.version) form.append("version", fields.version);
+  if (fields.expires_at) form.append("expires_at", fields.expires_at);
+  return api.upload<OrderDocument>(proxy(BACKEND_ROUTES.property.propertyDocuments(propertyID)), form);
+}
+
+export function deletePropertyDocument(propertyID: string, documentID: string) {
+  return api.delete<void>(proxy(BACKEND_ROUTES.property.propertyDocument(propertyID, documentID)));
+}

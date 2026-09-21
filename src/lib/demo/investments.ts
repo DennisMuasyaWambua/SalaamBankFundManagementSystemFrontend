@@ -10,37 +10,6 @@ export const PIPELINE = {
   awaitingApproval: [{ label: "Türkiye Sukuk Top-up", value: "USD 1M" }],
 };
 
-export interface DemoProperty {
-  property: string;
-  location: string;
-  acquisition: string;
-  currentValue: string;
-  occupancy: string;
-  rentYtd: string;
-  nextValuation: string;
-}
-
-export const PROPERTIES: DemoProperty[] = [
-  {
-    property: "ABC Commercial Centre",
-    location: "Nairobi",
-    acquisition: "KSh 210M",
-    currentValue: "KSh 240M",
-    occupancy: "96%",
-    rentYtd: "KSh 22M",
-    nextValuation: "Jun 2027",
-  },
-  {
-    property: "Westlands Office Park",
-    location: "Nairobi",
-    acquisition: "KSh 170M",
-    currentValue: "KSh 188.4M",
-    occupancy: "92%",
-    rentYtd: "KSh 18M",
-    nextValuation: "Jul 2027",
-  },
-];
-
 export interface DemoSukuk {
   isin: string;
   issuer: string;

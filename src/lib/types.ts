@@ -175,10 +175,14 @@ export interface Custodian {
 /** A file in the document store, indexed against a business record. */
 export interface OrderDocument {
   id: string;
-  owner_type: "ORDER" | string;
+  owner_type: "ORDER" | "PROPERTY" | string;
   owner_id: string;
   category: string;
   description?: string;
+  /** Re-issue label such as "v2"; blank when not used. */
+  version?: string;
+  /** When the paper stops being current; null when it does not expire. */
+  expires_at?: string | null;
   file_name: string;
   content_type: string;
   size_bytes: number;
@@ -318,8 +322,11 @@ export interface OrderSummary extends Order {
 export interface AllocationSlice {
   asset_class: string;
   amount: number;
-  /** Share of total AUM, to two places — not of the invested amount. */
-  percent: number;
+  /**
+   * Share of total AUM, to two places — not of the invested amount. Absent
+   * from a service older than the dashboard cards; the page derives it then.
+   */
+  percent?: number;
 }
 
 /** Ledger AUM held with one custodian; `custodian_id` is blank for "Unassigned". */
@@ -400,10 +407,17 @@ export interface DashboardSummary {
   open_orders: number;
   pending_approvals: number;
   allocation: AllocationSlice[];
+  /*
+   * The three below arrived with the custodian and profit cards. They are
+   * optional here because the front end and the service deploy separately,
+   * so for a while after a release the page can be talking to a service
+   * that does not send them; it must render its empty states then rather
+   * than fail on the whole dashboard.
+   */
   /** Active entries in the custodian register. */
-  custodian_count: number;
-  aum_by_custodian: CustodianAUM[];
-  profit_trend: ProfitTrend;
+  custodian_count?: number;
+  aum_by_custodian?: CustodianAUM[];
+  profit_trend?: ProfitTrend;
 }
 
 /* ---- Accounting ----
@@ -487,6 +501,11 @@ export interface Invoice {
   number: string;
   customer: string;
   client_id?: string | null;
+  /** Set on a rent invoice: the lease billed and the property it is on. */
+  lease_id?: string | null;
+  property_id?: string | null;
+  /** The period a recurring invoice covers, e.g. "2026-09". */
+  period?: string;
   kind: string;
   issue_date: string;
   due_date: string;
@@ -505,6 +524,8 @@ export interface Bill {
   number: string;
   supplier: string;
   category: string;
+  /** Set when the cost belongs to an investment property. */
+  property_id?: string | null;
   issue_date: string;
   due_date: string;
   expense_account: string;
@@ -716,6 +737,123 @@ export interface AccountingReconciliation {
   matched: number;
   exceptions: number;
   controls: AccountingControl[];
+}
+
+/* ---- Investment property ----
+   Mirrors internal/services/property.go. Rent is billed through the
+   receivables ledger and costs through payables, so the rent and expense
+   rows are the accounting invoice and bill with the property's names on. */
+
+export type RentFrequency = "MONTHLY" | "QUARTERLY" | "SEMI_ANNUAL" | "ANNUAL";
+export type LeaseStatus = "UPCOMING" | "ACTIVE" | "EXPIRED";
+
+export interface Property {
+  id: string;
+  name: string;
+  location: string;
+  acquisition_value: number;
+  /** Moved by each valuation. */
+  current_value: number;
+  next_valuation?: string | null;
+  created_by: number;
+  created_at: string;
+  updated_at: string;
+}
+
+/** GET /api/property/properties */
+export interface PropertyRow extends Property {
+  active_leases: number;
+  /** Tenants under an active lease today. */
+  tenants: string[];
+  /** Rent received against this year's invoices on the property. */
+  rent_ytd: number;
+}
+
+/** GET /api/property/summary */
+export interface PropertySummary {
+  properties: number;
+  investment_balance: number;
+  acquisition_value: number;
+  tenants: number;
+  active_leases: number;
+  annual_rent_roll: number;
+  rent_billed_ytd: number;
+  rent_collected_ytd: number;
+  rent_outstanding: number;
+  expenses_ytd: number;
+  net_rental_income_ytd: number;
+}
+
+export interface Tenant {
+  id: string;
+  name: string;
+  contact_name?: string;
+  contact_email?: string;
+  contact_phone?: string;
+  notes?: string;
+  created_by: number;
+  created_at: string;
+}
+
+/** GET /api/property/tenants */
+export interface TenantRow extends Tenant {
+  leases: number;
+  active_leases: number;
+}
+
+/** GET /api/property/leases */
+export interface LeaseRow {
+  id: string;
+  property_id: string;
+  tenant_id: string;
+  start_date: string;
+  end_date: string;
+  annual_rent: number;
+  frequency: RentFrequency | string;
+  created_by: number;
+  created_at: string;
+  property_name: string;
+  tenant_name: string;
+  /** Annual rent divided by the bills a year. */
+  rent_per_period: number;
+  status: LeaseStatus | string;
+}
+
+/** GET /api/property/rent-invoices */
+export interface RentInvoiceRow extends Invoice {
+  property_name: string;
+  tenant_name: string;
+  outstanding: number;
+  /** Past due with a balance owing. */
+  overdue: boolean;
+}
+
+/** GET /api/property/expenses */
+export interface PropertyExpenseRow extends Bill {
+  property_name: string;
+  outstanding: number;
+}
+
+/** GET /api/property/valuations */
+export interface ValuationRow {
+  id: string;
+  property_id: string;
+  valuation_date: string;
+  valuer: string;
+  previous_value: number;
+  current_value: number;
+  next_valuation?: string | null;
+  created_by: number;
+  created_at: string;
+  property_name: string;
+  /** Change from the previous value; null on a first valuation. */
+  variance_percent: number | null;
+}
+
+/** GET /api/property/documents */
+export interface PropertyDocumentRow extends OrderDocument {
+  property_name: string;
+  status: "CURRENT" | "EXPIRED" | string;
 }
 
 /** GET /api/audit */

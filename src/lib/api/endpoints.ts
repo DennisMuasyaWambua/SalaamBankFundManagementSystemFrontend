@@ -60,6 +60,22 @@ export const BACKEND_ROUTES = {
   approvals: {
     list: "/api/approvals", // approvals:read
   },
+  property: {
+    summary: "/api/property/summary", // portfolios:read
+    properties: "/api/property/properties", // portfolios:read / portfolios:write
+    propertyDocuments: (id: string) => `/api/property/properties/${id}/documents`, // portfolios:read / portfolios:write
+    propertyDocument: (id: string, documentID: string) =>
+      `/api/property/properties/${id}/documents/${documentID}`, // portfolios:write (delete)
+    propertyDocumentDownload: (id: string, documentID: string) =>
+      `/api/property/properties/${id}/documents/${documentID}/download`, // portfolios:read
+    documents: "/api/property/documents", // portfolios:read
+    tenants: "/api/property/tenants", // portfolios:read / portfolios:write
+    leases: "/api/property/leases", // portfolios:read / portfolios:write
+    rentInvoices: "/api/property/rent-invoices", // portfolios:read / accounting:write
+    rentPayment: (invoiceID: string) => `/api/property/rent-invoices/${invoiceID}/payments`, // accounting:write
+    expenses: "/api/property/expenses", // portfolios:read / accounting:write
+    valuations: "/api/property/valuations", // portfolios:read / portfolios:write
+  },
   accounting: {
     summary: "/api/accounting/summary", // accounting:read
     accounts: "/api/accounting/accounts", // accounting:read / accounting:write

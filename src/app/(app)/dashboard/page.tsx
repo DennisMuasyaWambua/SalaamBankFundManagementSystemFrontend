@@ -11,7 +11,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { BACKEND_ROUTES } from "@/lib/api/endpoints";
 import { getFromBackend } from "@/lib/api/server";
 import { formatNumber, formatPercent } from "@/lib/format";
-import type { CustodianAUM, DashboardSummary, ExchangeRateSet } from "@/lib/types";
+import type { CustodianAUM, DashboardSummary, ExchangeRateSet, ProfitTrend } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Dashboard | Salaam Fund Management" };
 
@@ -59,29 +59,40 @@ export default async function DashboardPage() {
     );
   }
 
-  const investedShare = data.total_aum > 0 ? (data.invested_amount / data.total_aum) * 100 : 0;
-  const cashShare = data.total_aum > 0 ? (data.cash_balance / data.total_aum) * 100 : 0;
+  const shareOfAum = (amount: number) => (data.total_aum > 0 ? (amount / data.total_aum) * 100 : 0);
+  const investedShare = shareOfAum(data.invested_amount);
+  const cashShare = shareOfAum(data.cash_balance);
+
+  // A service released before these cards sends none of this. Each card then
+  // shows its empty state; the rest of the dashboard is unaffected.
+  const allocation = data.allocation ?? [];
+  const aumByCustodian = data.aum_by_custodian ?? [];
+  const custodianCount = data.custodian_count ?? 0;
+  const trend: ProfitTrend = data.profit_trend ?? { basis: "", from: "", to: "", total: 0, points: [] };
 
   /* ---- AUM by asset class ----
      Each slice's share is of total AUM, so cash joins the list as the part of
      the book not placed in any class and the shares add up to the whole. A
      seventh class and beyond fold into one "Other" line rather than take a
      seventh colour. */
-  const classes: AllocationRow[] = data.allocation.slice(0, PALETTE.length).map((slice, index) => ({
+  const classes: AllocationRow[] = allocation.slice(0, PALETTE.length).map((slice, index) => ({
     key: slice.asset_class,
     label: slice.asset_class,
     swatch: PALETTE[index],
     amount: slice.amount,
-    percent: slice.percent,
+    percent: slice.percent ?? shareOfAum(slice.amount),
   }));
-  const tail = data.allocation.slice(PALETTE.length);
+  const tail = allocation.slice(PALETTE.length);
   if (tail.length > 0) {
     classes[classes.length - 1] = {
       key: OTHER_LABEL,
       label: `${OTHER_LABEL} (${tail.length + 1} classes)`,
       swatch: PALETTE[PALETTE.length - 1],
       amount: tail.reduce((total, slice) => total + slice.amount, classes[classes.length - 1].amount),
-      percent: tail.reduce((total, slice) => total + slice.percent, classes[classes.length - 1].percent),
+      percent: tail.reduce(
+        (total, slice) => total + (slice.percent ?? shareOfAum(slice.amount)),
+        classes[classes.length - 1].percent,
+      ),
     };
   }
   const allocationRows: AllocationRow[] = [
@@ -107,7 +118,7 @@ export default async function DashboardPage() {
       detail: "Ledger value with no approved order behind it",
       swatch: UNALLOCATED_COLOR,
       amount: residual,
-      percent: data.total_aum > 0 ? (residual / data.total_aum) * 100 : 0,
+      percent: shareOfAum(residual),
       muted: true,
     });
   }
@@ -121,7 +132,7 @@ export default async function DashboardPage() {
      with a blank id; that line is shown greyed, and left out of the count of
      custodians actually holding something. */
   const unassigned = (line: CustodianAUM) => line.custodian_id === "" && line.custodian === "Unassigned";
-  const custodianRows: ShareRow[] = data.aum_by_custodian.map((line) => ({
+  const custodianRows: ShareRow[] = aumByCustodian.map((line) => ({
     key: line.custodian_id || `name:${line.custodian}`,
     label: line.custodian,
     detail: `${formatNumber(line.portfolios)} ${line.portfolios === 1 ? "portfolio" : "portfolios"}`,
@@ -129,10 +140,9 @@ export default async function DashboardPage() {
     percent: line.percent,
     muted: unassigned(line),
   }));
-  const custodiansHolding = data.aum_by_custodian.filter((line) => !unassigned(line)).length;
+  const custodiansHolding = aumByCustodian.filter((line) => !unassigned(line)).length;
 
   /* ---- Profit trend ---- */
-  const trend = data.profit_trend;
   const hasProfit = trend.points.some((point) => point.amount !== 0);
   const currentMonth = trend.points[trend.points.length - 1];
 
@@ -256,7 +266,7 @@ export default async function DashboardPage() {
 
         <Card title="Custodians" action={<span className="muted">Where the assets are held</span>}>
           <div className="label">Custodians</div>
-          <div className="value !my-1">{formatNumber(data.custodian_count)}</div>
+          <div className="value !my-1">{formatNumber(custodianCount)}</div>
           <div className="muted mb-3">
             Active in the register · {formatNumber(custodiansHolding)} holding portfolios
           </div>
