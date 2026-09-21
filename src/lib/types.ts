@@ -123,11 +123,29 @@ export interface ClientBankAccount {
   is_primary: boolean;
 }
 
+/**
+ * The Part D documents checklist. An individual supplies a KRA PIN
+ * certificate and a copy of their ID or passport; a company or pension scheme
+ * its KRA PIN certificate, its CR12 and the ID of each director and
+ * beneficial owner. "Other" takes anything else, with a description.
+ */
+export type KycDocumentType =
+  | "KRA PIN Certificate"
+  | "National ID / Passport"
+  | "CR12"
+  | "Director / Beneficial Owner ID"
+  | "Other";
+
+/** One checklist item and the copy on file: an upload (`document`) or a link (`document_url`). */
 export interface KycDocumentChecklist {
   checklist_id: string;
   client_id: string;
-  document_type: string;
+  document_type: KycDocumentType | string;
+  /** Which director's ID, or what an Other document is. */
+  description?: string;
   document_url?: string;
+  document_id?: string | null;
+  document?: OrderDocument | null;
   is_verified: boolean;
   verified_by?: number | null;
   verified_at?: string | null;
@@ -222,7 +240,7 @@ export interface Custodian {
 /** A file in the document store, indexed against a business record. */
 export interface OrderDocument {
   id: string;
-  owner_type: "ORDER" | "PROPERTY" | string;
+  owner_type: "ORDER" | "PROPERTY" | "CLIENT" | string;
   owner_id: string;
   category: string;
   description?: string;

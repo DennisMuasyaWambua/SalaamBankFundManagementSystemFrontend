@@ -2,9 +2,18 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import { Field, FormError, FormGrid, Input, Select, Textarea } from "@/components/ui/form";
+import { FileDropZone, queueFile, type QueuedFile } from "@/components/ui/file-drop";
+import {
+  Field,
+  FormError,
+  FormGrid,
+  FormSuccess,
+  Input,
+  Select,
+  Textarea,
+} from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
-import { createClient } from "@/lib/api/clients";
+import { createClient, uploadKycDocument } from "@/lib/api/clients";
 import { PERMISSIONS } from "@/lib/api/endpoints";
 import { ApiError } from "@/lib/api/http";
 import { useAuth } from "@/lib/auth/auth-context";
@@ -14,6 +23,7 @@ import type {
   ClientType,
   InvestmentHorizon,
   InvestmentObjectiveName,
+  KycDocumentType,
   OnboardingStatus,
   RiskTolerance,
 } from "@/lib/types";
@@ -25,12 +35,27 @@ import type {
  * Only the client's name is mandatory — a form can be captured before every
  * blank is known and completed later — but approval (Part D) needs the Part B
  * and Part C signatures, which the API enforces as well.
+ *
+ * The Part D documents checklist is a drop zone per document: the client's
+ * KRA PIN certificate and ID, or a company's KRA PIN certificate, CR12 and
+ * one ID per director listed in Section 3. The profile is created first and
+ * the copies are then uploaded one by one, so a failed upload leaves the
+ * client saved and the file marked for a retry rather than losing the form.
  */
 
 const RISK_LEVELS: Array<{ value: RiskTolerance; label: string }> = [
-  { value: "Conservative", label: "Conservative — low risk, stable returns, minimal fluctuation" },
-  { value: "Moderate", label: "Moderate — balanced; some risk for potentially higher returns" },
-  { value: "Aggressive", label: "Aggressive — significant risk for substantial returns" },
+  {
+    value: "Conservative",
+    label: "Conservative — low risk, stable returns, minimal fluctuation",
+  },
+  {
+    value: "Moderate",
+    label: "Moderate — balanced; some risk for potentially higher returns",
+  },
+  {
+    value: "Aggressive",
+    label: "Aggressive — significant risk for substantial returns",
+  },
 ];
 
 const HORIZONS: Array<{ value: InvestmentHorizon; label: string }> = [
@@ -41,7 +66,10 @@ const HORIZONS: Array<{ value: InvestmentHorizon; label: string }> = [
 
 const OBJECTIVES: Array<{ value: InvestmentObjectiveName; label: string }> = [
   { value: "Capital Growth", label: "Capital growth" },
-  { value: "Income Generation", label: "Income generation (dividends, interest)" },
+  {
+    value: "Income Generation",
+    label: "Income generation (dividends, interest)",
+  },
   { value: "Capital Preservation", label: "Capital preservation" },
   { value: "Diversification", label: "Diversification" },
   { value: "Short-term Speculation", label: "Short-term speculation" },
@@ -94,6 +122,8 @@ const CLIENT_TYPES: Array<{
 ];
 
 type Owner = {
+  /** Client-side only: keeps the director's ID-upload slot with the director. */
+  uid: string;
   full_legal_name: string;
   nationality: string;
   kra_pin: string;
@@ -102,16 +132,74 @@ type Owner = {
   ownership_percentage: string;
 };
 
-const EMPTY_OWNER: Owner = {
+let ownerSeq = 0;
+const newOwner = (): Owner => ({
+  uid: `o${++ownerSeq}`,
   full_legal_name: "",
   nationality: "",
   kra_pin: "",
   id_passport_number: "",
   residential_address: "",
   ownership_percentage: "",
+});
+
+/**
+ * One drop zone of the documents checklist. Directors' ID slots are derived
+ * from the Section 3 rows, so adding a director adds a slot for their ID.
+ */
+type DocumentSlot = {
+  key: string;
+  type: KycDocumentType;
+  label: string;
+  hint?: string;
+  /** Sent as the item's description — the director's name for their ID. */
+  description?: string;
+  /** "Other" documents each carry their own description, typed per file. */
+  describeEach?: boolean;
 };
 
-const EMPTY_BANK = { bank_name: "", account_name: "", account_number: "", swift_bic_code: "" };
+function documentSlots(clientType: ClientType, owners: Owner[]): DocumentSlot[] {
+  if (clientType === "INDIVIDUAL") {
+    return [
+      { key: "kra", type: "KRA PIN Certificate", label: "KRA PIN certificate" },
+      {
+        key: "id",
+        type: "National ID / Passport",
+        label: "Copy of national ID / passport",
+        hint: "Front and back of the ID, or the passport's bio page.",
+      },
+      {
+        key: "other",
+        type: "Other",
+        label: "Other supporting documents",
+        describeEach: true,
+      },
+    ];
+  }
+  return [
+    { key: "kra", type: "KRA PIN Certificate", label: "KRA PIN certificate" },
+    { key: "cr12", type: "CR12", label: "CR12" },
+    ...owners.map((owner, index) => ({
+      key: `director:${owner.uid}`,
+      type: "Director / Beneficial Owner ID" as const,
+      label: `ID / passport — ${owner.full_legal_name.trim() || `director / owner ${index + 1}`}`,
+      description: owner.full_legal_name.trim() || `Director / owner ${index + 1}`,
+    })),
+    {
+      key: "other",
+      type: "Other",
+      label: "Other supporting documents",
+      describeEach: true,
+    },
+  ];
+}
+
+const EMPTY_BANK = {
+  bank_name: "",
+  account_name: "",
+  account_number: "",
+  swift_bic_code: "",
+};
 
 /** Every text blank on the form, keyed by the API field it lands on. */
 type TextFields = Omit<
@@ -178,15 +266,7 @@ function initialText(): Record<TextField, string> {
   };
 }
 
-function Section({
-  title,
-  note,
-  children,
-}: {
-  title: string;
-  note?: string;
-  children: ReactNode;
-}) {
+function Section({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
   return (
     <section className="mt-5 first:mt-0">
       <h3 className="card-title !mb-1">{title}</h3>
@@ -243,6 +323,13 @@ export function AddClientModal() {
   const [termsAccepted, setTermsAccepted] = useState(false);
   // Part D
   const [status, setStatus] = useState<OnboardingStatus>("PENDING");
+  // Part D documents checklist: queued copies per slot, and the description
+  // typed for each "Other" file.
+  const [queued, setQueued] = useState<Record<string, QueuedFile[]>>({});
+  const [descriptions, setDescriptions] = useState<Record<string, string>>({});
+  // Set once the profile is saved. From then on the form is read-only and
+  // the button retries whatever copies are still to upload.
+  const [createdId, setCreatedId] = useState<string | null>(null);
 
   // Shown disabled rather than hidden, so a read-only role can see the action
   // exists and why it is unavailable.
@@ -281,14 +368,97 @@ export function AddClientModal() {
     setSealAffixed(false);
     setTermsAccepted(false);
     setStatus("PENDING");
+    setQueued({});
+    setDescriptions({});
+    setCreatedId(null);
     setError(null);
   }
+
+  function close() {
+    setOpen(false);
+    if (createdId) {
+      // The profile exists whatever happened to the copies; show it.
+      reset();
+      router.refresh();
+    }
+  }
+
+  function addFiles(slotKey: string, files: File[]) {
+    setQueued((current) => ({
+      ...current,
+      [slotKey]: [...(current[slotKey] ?? []), ...files.map(queueFile)],
+    }));
+  }
+
+  function removeFile(slotKey: string, id: string) {
+    setQueued((current) => ({
+      ...current,
+      [slotKey]: (current[slotKey] ?? []).filter((item) => item.id !== id),
+    }));
+  }
+
+  function markFile(slotKey: string, id: string, patch: Partial<QueuedFile>) {
+    setQueued((current) => ({
+      ...current,
+      [slotKey]: (current[slotKey] ?? []).map((item) =>
+        item.id === id ? { ...item, ...patch } : item,
+      ),
+    }));
+  }
+
+  /** Sends every copy not yet uploaded, one at a time; returns how many failed. */
+  async function uploadQueued(clientId: string): Promise<number> {
+    let failures = 0;
+    for (const slot of documentSlots(clientType, owners)) {
+      for (const item of queued[slot.key] ?? []) {
+        if (item.status === "uploaded") continue;
+        const description = slot.describeEach ? descriptions[item.id]?.trim() : slot.description;
+        if (slot.describeEach && !description) {
+          failures += 1;
+          markFile(slot.key, item.id, {
+            status: "failed",
+            error: "Say what the document is",
+          });
+          continue;
+        }
+        markFile(slot.key, item.id, { status: "uploading", error: undefined });
+        try {
+          await uploadKycDocument(clientId, item.file, {
+            document_type: slot.type,
+            description,
+          });
+          markFile(slot.key, item.id, { status: "uploaded" });
+        } catch (cause) {
+          failures += 1;
+          markFile(slot.key, item.id, {
+            status: "failed",
+            error: cause instanceof ApiError ? cause.message : "Upload failed",
+          });
+        }
+      }
+    }
+    return failures;
+  }
+
+  const pendingUploads = Object.values(queued)
+    .flat()
+    .filter((item) => item.status !== "uploaded").length;
 
   function toggleObjective(name: InvestmentObjectiveName, on: boolean) {
     setObjectives((current) => {
       const next = new Set(current);
       if (on) next.add(name);
       else next.delete(name);
+      return next;
+    });
+  }
+
+  /** Drops the director and whatever was queued for their ID slot. */
+  function removeOwner(uid: string) {
+    setOwners((current) => current.filter((owner) => owner.uid !== uid));
+    setQueued((current) => {
+      const next = { ...current };
+      delete next[`director:${uid}`];
       return next;
     });
   }
@@ -345,7 +515,19 @@ export function AddClientModal() {
     setError(null);
     setPending(true);
     try {
-      await createClient(payload());
+      let clientId = createdId;
+      if (!clientId) {
+        const client = await createClient(payload());
+        clientId = client.client_id;
+        setCreatedId(clientId);
+      }
+      const failures = await uploadQueued(clientId);
+      if (failures > 0) {
+        setError(
+          `The client profile is saved, but ${failures} ${failures === 1 ? "copy" : "copies"} could not be uploaded. Fix the files marked Failed and retry, or close and file them later.`,
+        );
+        return;
+      }
       setOpen(false);
       reset();
       router.refresh();
@@ -356,6 +538,16 @@ export function AddClientModal() {
     }
   }
 
+  const buttonLabel = pending
+    ? createdId
+      ? "Uploading…"
+      : "Saving…"
+    : createdId
+      ? `Retry ${pendingUploads} upload${pendingUploads === 1 ? "" : "s"}`
+      : pendingUploads > 0
+        ? `Save and upload ${pendingUploads} ${pendingUploads === 1 ? "copy" : "copies"}`
+        : "Save onboarding form";
+
   return (
     <>
       <button type="button" className="btn-primary" onClick={() => setOpen(true)}>
@@ -364,414 +556,485 @@ export function AddClientModal() {
 
       <Modal
         open={open}
-        onClose={() => setOpen(false)}
+        onClose={close}
         title="Client Onboarding Form"
         description="Captured in one transaction. Only the client's name is required now; the rest can be completed as documents arrive."
         footer={
           <>
-            <button type="button" className="btn-secondary" onClick={() => setOpen(false)}>
-              Cancel
+            <button type="button" className="btn-secondary" onClick={close} disabled={pending}>
+              {createdId ? "Close" : "Cancel"}
             </button>
-            <button type="button" className="btn-primary" onClick={onSubmit} disabled={pending}>
-              {pending ? "Saving…" : "Save onboarding form"}
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={onSubmit}
+              disabled={pending || (createdId !== null && pendingUploads === 0)}
+            >
+              {buttonLabel}
             </button>
           </>
         }
       >
-        {/* ---- PART A: CLIENT INFORMATION ---- */}
-        <Section title="Section 1 · Client type">
-          <FormGrid>
-            <Field label="Client type" full>
-              <Select
-                value={clientType}
-                onChange={(event) => setClientType(event.target.value as ClientType)}
-              >
-                {CLIENT_TYPES.map((type) => (
-                  <option key={type.value} value={type.value}>
-                    {type.label}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-          </FormGrid>
-        </Section>
+        {createdId ? (
+          <FormSuccess message="Client profile saved. Only the documents checklist below can still change." />
+        ) : null}
 
-        {isIndividual ? (
-          <Section title="Section 2 · Individual client details">
+        {/* The profile cannot be edited here once saved; only the copies can
+            still be uploaded. A disabled fieldset greys every input in one go. */}
+        <fieldset disabled={createdId !== null} className="block border-0 p-0 m-0 min-w-0">
+          {/* ---- PART A: CLIENT INFORMATION ---- */}
+          <Section title="Section 1 · Client type">
             <FormGrid>
-              <Field label={typeFields.nameLabel} full>
-                <Input
-                  required
-                  placeholder={typeFields.namePlaceholder}
-                  {...field("full_legal_name")}
-                />
-              </Field>
-              <Field label="Date of birth">
-                <Input type="date" {...field("date_of_birth")} />
-              </Field>
-              <Field label="Nationality">
-                <Input {...field("nationality")} />
-              </Field>
-              <Field label="KRA PIN">
-                <Input {...field("kra_pin")} />
-              </Field>
-              <Field label={typeFields.registrationLabel}>
-                <Input {...field("id_passport_number")} />
-              </Field>
-              <Field label="Issuing authority & date" full>
-                <Input
-                  placeholder="e.g. Registrar of Persons, 2010-03-01"
-                  {...field("issuing_authority_and_date")}
-                />
-              </Field>
-              <Field label="Residential physical address" full>
-                <Input {...field("residential_address")} />
-              </Field>
-              <Field label="City">
-                <Input {...field("city")} />
-              </Field>
-              <Field label="County">
-                <Input {...field("county")} />
-              </Field>
-              <Field label="Mailing address (if different)" full>
-                <Input {...field("mailing_address")} />
-              </Field>
-              <Field label="Mailing city">
-                <Input {...field("mailing_city")} />
-              </Field>
-              <Field label="Postal code">
-                <Input {...field("mailing_postal_code")} />
-              </Field>
-              <Field label="Mobile number">
-                <Input type="tel" {...field("mobile_number")} />
-              </Field>
-              <Field label="Email address">
-                <Input type="email" {...field("email_address")} />
-              </Field>
-              <Field label="Occupation / profession">
-                <Input {...field("occupation")} />
-              </Field>
-              <Field label="Employer name (if applicable)">
-                <Input {...field("employer_name")} />
-              </Field>
-              <Field label="Source of funds" full hint="e.g. Salary, Business Income, Inheritance">
-                <Input {...field("source_of_funds")} />
+              <Field label="Client type" full>
+                <Select
+                  value={clientType}
+                  onChange={(event) => setClientType(event.target.value as ClientType)}
+                >
+                  {CLIENT_TYPES.map((type) => (
+                    <option key={type.value} value={type.value}>
+                      {type.label}
+                    </option>
+                  ))}
+                </Select>
               </Field>
             </FormGrid>
           </Section>
-        ) : (
-          <Section title="Section 3 · Corporate client details">
+
+          {isIndividual ? (
+            <Section title="Section 2 · Individual client details">
+              <FormGrid>
+                <Field label={typeFields.nameLabel} full>
+                  <Input
+                    required
+                    placeholder={typeFields.namePlaceholder}
+                    {...field("full_legal_name")}
+                  />
+                </Field>
+                <Field label="Date of birth">
+                  <Input type="date" {...field("date_of_birth")} />
+                </Field>
+                <Field label="Nationality">
+                  <Input {...field("nationality")} />
+                </Field>
+                <Field label="KRA PIN">
+                  <Input {...field("kra_pin")} />
+                </Field>
+                <Field label={typeFields.registrationLabel}>
+                  <Input {...field("id_passport_number")} />
+                </Field>
+                <Field label="Issuing authority & date" full>
+                  <Input
+                    placeholder="e.g. Registrar of Persons, 2010-03-01"
+                    {...field("issuing_authority_and_date")}
+                  />
+                </Field>
+                <Field label="Residential physical address" full>
+                  <Input {...field("residential_address")} />
+                </Field>
+                <Field label="City">
+                  <Input {...field("city")} />
+                </Field>
+                <Field label="County">
+                  <Input {...field("county")} />
+                </Field>
+                <Field label="Mailing address (if different)" full>
+                  <Input {...field("mailing_address")} />
+                </Field>
+                <Field label="Mailing city">
+                  <Input {...field("mailing_city")} />
+                </Field>
+                <Field label="Postal code">
+                  <Input {...field("mailing_postal_code")} />
+                </Field>
+                <Field label="Mobile number">
+                  <Input type="tel" {...field("mobile_number")} />
+                </Field>
+                <Field label="Email address">
+                  <Input type="email" {...field("email_address")} />
+                </Field>
+                <Field label="Occupation / profession">
+                  <Input {...field("occupation")} />
+                </Field>
+                <Field label="Employer name (if applicable)">
+                  <Input {...field("employer_name")} />
+                </Field>
+                <Field
+                  label="Source of funds"
+                  full
+                  hint="e.g. Salary, Business Income, Inheritance"
+                >
+                  <Input {...field("source_of_funds")} />
+                </Field>
+              </FormGrid>
+            </Section>
+          ) : (
+            <Section title="Section 3 · Corporate client details">
+              <FormGrid>
+                <Field label={typeFields.nameLabel} full>
+                  <Input
+                    required
+                    placeholder={typeFields.namePlaceholder}
+                    {...field("company_name")}
+                  />
+                </Field>
+                <Field label={typeFields.registrationLabel}>
+                  <Input {...field("registration_number")} />
+                </Field>
+                <Field label="KRA PIN">
+                  <Input {...field("kra_pin")} />
+                </Field>
+                <Field label="Date of incorporation">
+                  <Input type="date" {...field("date_of_incorporation")} />
+                </Field>
+                <Field label="Place of incorporation">
+                  <Input {...field("place_of_incorporation")} />
+                </Field>
+                <Field label="Registered office address" full>
+                  <Input {...field("registered_office_address")} />
+                </Field>
+                <Field label="City">
+                  <Input {...field("registered_office_city")} />
+                </Field>
+                <Field label="County">
+                  <Input {...field("registered_office_county")} />
+                </Field>
+                <Field label="Business physical address (if different)" full>
+                  <Input {...field("business_address")} />
+                </Field>
+                <Field label="Business city">
+                  <Input {...field("business_city")} />
+                </Field>
+                <Field label="Postal code">
+                  <Input {...field("business_postal_code")} />
+                </Field>
+                <Field label="Primary contact person name">
+                  <Input {...field("primary_contact_name")} />
+                </Field>
+                <Field label="Primary contact designation">
+                  <Input
+                    placeholder="e.g. Finance Director"
+                    {...field("primary_contact_designation")}
+                  />
+                </Field>
+                <Field label="Primary contact mobile number">
+                  <Input type="tel" {...field("primary_contact_mobile")} />
+                </Field>
+                <Field label="Primary contact email address">
+                  <Input type="email" {...field("primary_contact_email")} />
+                </Field>
+                <Field label="Nature of business / industry">
+                  <Input {...field("nature_of_business")} />
+                </Field>
+                <Field label="Source of funds">
+                  <Input {...field("source_of_funds")} />
+                </Field>
+              </FormGrid>
+
+              <div className="mt-4">
+                <div className="flex items-center justify-between mb-1">
+                  <span className="field-label !mb-0">Directors / beneficial owners</span>
+                  <button
+                    type="button"
+                    className="btn-secondary !py-1 !px-2 text-[11px]"
+                    onClick={() => setOwners((current) => [...current, newOwner()])}
+                  >
+                    ＋ Add director / owner
+                  </button>
+                </div>
+                {owners.length === 0 ? <p className="muted mt-1 mb-0">None listed yet.</p> : null}
+                {owners.map((owner, index) => (
+                  <div
+                    key={owner.uid}
+                    className="border border-[var(--color-line)] rounded-md p-3 mt-2"
+                  >
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="label">Director / owner {index + 1}</span>
+                      <button
+                        type="button"
+                        className="border-0 bg-transparent text-muted cursor-pointer text-[11px]"
+                        onClick={() => removeOwner(owner.uid)}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                    <FormGrid>
+                      <Field label="Full legal name" full>
+                        <Input
+                          value={owner.full_legal_name}
+                          onChange={(event) =>
+                            updateOwner(index, {
+                              full_legal_name: event.target.value,
+                            })
+                          }
+                        />
+                      </Field>
+                      <Field label="Nationality">
+                        <Input
+                          value={owner.nationality}
+                          onChange={(event) =>
+                            updateOwner(index, {
+                              nationality: event.target.value,
+                            })
+                          }
+                        />
+                      </Field>
+                      <Field label="KRA PIN">
+                        <Input
+                          value={owner.kra_pin}
+                          onChange={(event) => updateOwner(index, { kra_pin: event.target.value })}
+                        />
+                      </Field>
+                      <Field label="National ID / passport number">
+                        <Input
+                          value={owner.id_passport_number}
+                          onChange={(event) =>
+                            updateOwner(index, {
+                              id_passport_number: event.target.value,
+                            })
+                          }
+                        />
+                      </Field>
+                      <Field
+                        label="Percentage of ownership"
+                        hint="0 for a director who holds no shares."
+                      >
+                        <Input
+                          type="number"
+                          min="0"
+                          max="100"
+                          step="0.01"
+                          value={owner.ownership_percentage}
+                          onChange={(event) =>
+                            updateOwner(index, {
+                              ownership_percentage: event.target.value,
+                            })
+                          }
+                        />
+                      </Field>
+                      <Field label="Residential address" full>
+                        <Input
+                          value={owner.residential_address}
+                          onChange={(event) =>
+                            updateOwner(index, {
+                              residential_address: event.target.value,
+                            })
+                          }
+                        />
+                      </Field>
+                    </FormGrid>
+                  </div>
+                ))}
+              </div>
+            </Section>
+          )}
+
+          <Section
+            title="Bank account details for fund transfers"
+            note="For disbursements and withdrawals. Recorded as the client's primary account."
+          >
             <FormGrid>
-              <Field label={typeFields.nameLabel} full>
+              <Field label="Bank name">
                 <Input
-                  required
-                  placeholder={typeFields.namePlaceholder}
-                  {...field("company_name")}
+                  value={bank.bank_name}
+                  onChange={(event) => setBank({ ...bank, bank_name: event.target.value })}
                 />
               </Field>
-              <Field label={typeFields.registrationLabel}>
-                <Input {...field("registration_number")} />
+              <Field label="Account name">
+                <Input
+                  value={bank.account_name}
+                  onChange={(event) => setBank({ ...bank, account_name: event.target.value })}
+                />
               </Field>
-              <Field label="KRA PIN">
-                <Input {...field("kra_pin")} />
+              <Field label="Account number">
+                <Input
+                  value={bank.account_number}
+                  onChange={(event) => setBank({ ...bank, account_number: event.target.value })}
+                />
               </Field>
-              <Field label="Date of incorporation">
-                <Input type="date" {...field("date_of_incorporation")} />
-              </Field>
-              <Field label="Place of incorporation">
-                <Input {...field("place_of_incorporation")} />
-              </Field>
-              <Field label="Registered office address" full>
-                <Input {...field("registered_office_address")} />
-              </Field>
-              <Field label="City">
-                <Input {...field("registered_office_city")} />
-              </Field>
-              <Field label="County">
-                <Input {...field("registered_office_county")} />
-              </Field>
-              <Field label="Business physical address (if different)" full>
-                <Input {...field("business_address")} />
-              </Field>
-              <Field label="Business city">
-                <Input {...field("business_city")} />
-              </Field>
-              <Field label="Postal code">
-                <Input {...field("business_postal_code")} />
-              </Field>
-              <Field label="Primary contact person name">
-                <Input {...field("primary_contact_name")} />
-              </Field>
-              <Field label="Primary contact designation">
-                <Input placeholder="e.g. Finance Director" {...field("primary_contact_designation")} />
-              </Field>
-              <Field label="Primary contact mobile number">
-                <Input type="tel" {...field("primary_contact_mobile")} />
-              </Field>
-              <Field label="Primary contact email address">
-                <Input type="email" {...field("primary_contact_email")} />
-              </Field>
-              <Field label="Nature of business / industry">
-                <Input {...field("nature_of_business")} />
-              </Field>
-              <Field label="Source of funds">
-                <Input {...field("source_of_funds")} />
+              <Field label="SWIFT / BIC code" hint="For international transfers.">
+                <Input
+                  value={bank.swift_bic_code}
+                  onChange={(event) => setBank({ ...bank, swift_bic_code: event.target.value })}
+                />
               </Field>
             </FormGrid>
+          </Section>
 
-            <div className="mt-4">
-              <div className="flex items-center justify-between mb-1">
-                <span className="field-label !mb-0">Directors / beneficial owners</span>
-                <button
-                  type="button"
-                  className="btn-secondary !py-1 !px-2 text-[11px]"
-                  onClick={() => setOwners((current) => [...current, { ...EMPTY_OWNER }])}
+          <Section title="Section 4 · Investment objectives and risk profile">
+            <span className="field-label">Primary investment objectives (tick all that apply)</span>
+            <div className="grid grid-cols-1 sm:grid-cols-2">
+              {OBJECTIVES.map((objective) => (
+                <Checkbox
+                  key={objective.value}
+                  checked={objectives.has(objective.value)}
+                  onChange={(on) => toggleObjective(objective.value, on)}
                 >
-                  ＋ Add director / owner
-                </button>
-              </div>
-              {owners.length === 0 ? <p className="muted mt-1 mb-0">None listed yet.</p> : null}
-              {owners.map((owner, index) => (
-                <div key={index} className="border border-[var(--color-line)] rounded-md p-3 mt-2">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="label">Director / owner {index + 1}</span>
-                    <button
-                      type="button"
-                      className="border-0 bg-transparent text-muted cursor-pointer text-[11px]"
-                      onClick={() => setOwners((current) => current.filter((_, i) => i !== index))}
-                    >
-                      Remove
-                    </button>
-                  </div>
-                  <FormGrid>
-                    <Field label="Full legal name" full>
-                      <Input
-                        value={owner.full_legal_name}
-                        onChange={(event) =>
-                          updateOwner(index, { full_legal_name: event.target.value })
-                        }
-                      />
-                    </Field>
-                    <Field label="Nationality">
-                      <Input
-                        value={owner.nationality}
-                        onChange={(event) => updateOwner(index, { nationality: event.target.value })}
-                      />
-                    </Field>
-                    <Field label="KRA PIN">
-                      <Input
-                        value={owner.kra_pin}
-                        onChange={(event) => updateOwner(index, { kra_pin: event.target.value })}
-                      />
-                    </Field>
-                    <Field label="National ID / passport number">
-                      <Input
-                        value={owner.id_passport_number}
-                        onChange={(event) =>
-                          updateOwner(index, { id_passport_number: event.target.value })
-                        }
-                      />
-                    </Field>
-                    <Field
-                      label="Percentage of ownership"
-                      hint="0 for a director who holds no shares."
-                    >
-                      <Input
-                        type="number"
-                        min="0"
-                        max="100"
-                        step="0.01"
-                        value={owner.ownership_percentage}
-                        onChange={(event) =>
-                          updateOwner(index, { ownership_percentage: event.target.value })
-                        }
-                      />
-                    </Field>
-                    <Field label="Residential address" full>
-                      <Input
-                        value={owner.residential_address}
-                        onChange={(event) =>
-                          updateOwner(index, { residential_address: event.target.value })
-                        }
-                      />
-                    </Field>
-                  </FormGrid>
-                </div>
+                  {objective.label}
+                </Checkbox>
               ))}
             </div>
+            {objectives.has("Other") ? (
+              <div className="mt-1 mb-3">
+                <Field label="Other objective — please specify">
+                  <Input {...field("other_objective")} />
+                </Field>
+              </div>
+            ) : null}
+
+            <FormGrid>
+              <Field label="Investment horizon">
+                <Select
+                  value={horizon}
+                  onChange={(event) => setHorizon(event.target.value as InvestmentHorizon | "")}
+                >
+                  <option value="">Not stated</option>
+                  {HORIZONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Risk tolerance">
+                <Select
+                  value={risk}
+                  onChange={(event) => setRisk(event.target.value as RiskTolerance)}
+                >
+                  {RISK_LEVELS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Prior investment experience?" full>
+                <Select
+                  value={hasExperience ? "yes" : "no"}
+                  onChange={(event) => setHasExperience(event.target.value === "yes")}
+                >
+                  <option value="no">No</option>
+                  <option value="yes">Yes</option>
+                </Select>
+              </Field>
+              {hasExperience ? (
+                <Field label="If yes, please briefly describe" full>
+                  <Textarea rows={2} {...field("prior_investment_experience")} />
+                </Field>
+              ) : null}
+            </FormGrid>
           </Section>
-        )}
+
+          {/* ---- PART B: DECLARATIONS AND AUTHORIZATIONS ---- */}
+          <Section
+            title={`Part B · Declaration by ${isIndividual ? "the individual client" : "the authorised signatory"}`}
+            note="The client declares the information given is true, accurate and complete, and undertakes to inform the Bank promptly of any change."
+          >
+            <Checkbox checked={declarationAccepted} onChange={setDeclarationAccepted}>
+              The declaration has been signed.
+            </Checkbox>
+            {!isIndividual ? (
+              <>
+                <Checkbox checked={authorisedConfirmed} onChange={setAuthorisedConfirmed}>
+                  The signatory confirms they are duly authorised by the company to open this
+                  account and has provided the corporate resolutions and supporting documents
+                  required.
+                </Checkbox>
+                <Checkbox checked={sealAffixed} onChange={setSealAffixed}>
+                  Company seal / stamp affixed.
+                </Checkbox>
+              </>
+            ) : null}
+            <FormGrid>
+              <Field label="Name (print)">
+                <Input {...field("declaration_signatory_name")} />
+              </Field>
+              <Field label="Date signed">
+                <Input type="date" {...field("declaration_signed_on")} />
+              </Field>
+            </FormGrid>
+          </Section>
+
+          {/* ---- PART C: TERMS AND CONDITIONS OF SERVICE ---- */}
+          <Section
+            title="Part C · Terms and conditions of service"
+            note="By signing, the client acknowledges having read, understood and agreed to be bound by the Bank's terms and conditions."
+          >
+            <Checkbox checked={termsAccepted} onChange={setTermsAccepted}>
+              The terms and conditions have been signed.
+            </Checkbox>
+            <FormGrid>
+              <Field label="Name">
+                <Input {...field("terms_signatory_name")} />
+              </Field>
+              <Field label="Date signed">
+                <Input type="date" {...field("terms_signed_on")} />
+              </Field>
+            </FormGrid>
+          </Section>
+
+          {/* ---- PART D: BANK USE ONLY ---- */}
+          <Section title="Part D · Bank use only">
+            <FormGrid>
+              <Field label="Account officer" hint="Taken from your signed-in session.">
+                <Input value={user.name} readOnly />
+              </Field>
+              <Field label="Date received">
+                <Input type="date" {...field("date_received")} />
+              </Field>
+              <Field label="Remarks" full>
+                <Textarea rows={2} {...field("remarks")} />
+              </Field>
+              <Field
+                label="Decision"
+                full
+                hint="Approval needs the Part B and Part C signatures recorded above."
+              >
+                <Select
+                  value={status}
+                  onChange={(event) => setStatus(event.target.value as OnboardingStatus)}
+                >
+                  {STATUSES.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            </FormGrid>
+          </Section>
+        </fieldset>
 
         <Section
-          title="Bank account details for fund transfers"
-          note="For disbursements and withdrawals. Recorded as the client's primary account."
+          title="Part D · Documents checklist"
+          note={
+            isIndividual
+              ? "Drop a scanned copy of each document. They are filed against the client once the form is saved."
+              : "Drop a scanned copy of each document. Add a director or beneficial owner in Section 3 and a slot for their ID appears here."
+          }
         >
-          <FormGrid>
-            <Field label="Bank name">
-              <Input
-                value={bank.bank_name}
-                onChange={(event) => setBank({ ...bank, bank_name: event.target.value })}
+          <div className="grid grid-cols-1 gap-3">
+            {documentSlots(clientType, owners).map((slot) => (
+              <FileDropZone
+                key={slot.key}
+                label={slot.label}
+                hint={slot.hint}
+                files={queued[slot.key] ?? []}
+                onFiles={(files) => addFiles(slot.key, files)}
+                onRemove={(id) => removeFile(slot.key, id)}
+                descriptions={slot.describeEach ? descriptions : undefined}
+                onDescribe={
+                  slot.describeEach
+                    ? (id, text) =>
+                        setDescriptions((current) => ({
+                          ...current,
+                          [id]: text,
+                        }))
+                    : undefined
+                }
+                disabled={pending}
               />
-            </Field>
-            <Field label="Account name">
-              <Input
-                value={bank.account_name}
-                onChange={(event) => setBank({ ...bank, account_name: event.target.value })}
-              />
-            </Field>
-            <Field label="Account number">
-              <Input
-                value={bank.account_number}
-                onChange={(event) => setBank({ ...bank, account_number: event.target.value })}
-              />
-            </Field>
-            <Field label="SWIFT / BIC code" hint="For international transfers.">
-              <Input
-                value={bank.swift_bic_code}
-                onChange={(event) => setBank({ ...bank, swift_bic_code: event.target.value })}
-              />
-            </Field>
-          </FormGrid>
-        </Section>
-
-        <Section title="Section 4 · Investment objectives and risk profile">
-          <span className="field-label">Primary investment objectives (tick all that apply)</span>
-          <div className="grid grid-cols-1 sm:grid-cols-2">
-            {OBJECTIVES.map((objective) => (
-              <Checkbox
-                key={objective.value}
-                checked={objectives.has(objective.value)}
-                onChange={(on) => toggleObjective(objective.value, on)}
-              >
-                {objective.label}
-              </Checkbox>
             ))}
           </div>
-          {objectives.has("Other") ? (
-            <div className="mt-1 mb-3">
-              <Field label="Other objective — please specify">
-                <Input {...field("other_objective")} />
-              </Field>
-            </div>
-          ) : null}
-
-          <FormGrid>
-            <Field label="Investment horizon">
-              <Select
-                value={horizon}
-                onChange={(event) => setHorizon(event.target.value as InvestmentHorizon | "")}
-              >
-                <option value="">Not stated</option>
-                {HORIZONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <Field label="Risk tolerance">
-              <Select value={risk} onChange={(event) => setRisk(event.target.value as RiskTolerance)}>
-                {RISK_LEVELS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <Field label="Prior investment experience?" full>
-              <Select
-                value={hasExperience ? "yes" : "no"}
-                onChange={(event) => setHasExperience(event.target.value === "yes")}
-              >
-                <option value="no">No</option>
-                <option value="yes">Yes</option>
-              </Select>
-            </Field>
-            {hasExperience ? (
-              <Field label="If yes, please briefly describe" full>
-                <Textarea rows={2} {...field("prior_investment_experience")} />
-              </Field>
-            ) : null}
-          </FormGrid>
-        </Section>
-
-        {/* ---- PART B: DECLARATIONS AND AUTHORIZATIONS ---- */}
-        <Section
-          title={`Part B · Declaration by ${isIndividual ? "the individual client" : "the authorised signatory"}`}
-          note="The client declares the information given is true, accurate and complete, and undertakes to inform the Bank promptly of any change."
-        >
-          <Checkbox checked={declarationAccepted} onChange={setDeclarationAccepted}>
-            The declaration has been signed.
-          </Checkbox>
-          {!isIndividual ? (
-            <>
-              <Checkbox checked={authorisedConfirmed} onChange={setAuthorisedConfirmed}>
-                The signatory confirms they are duly authorised by the company to open this
-                account and has provided the corporate resolutions and supporting documents
-                required.
-              </Checkbox>
-              <Checkbox checked={sealAffixed} onChange={setSealAffixed}>
-                Company seal / stamp affixed.
-              </Checkbox>
-            </>
-          ) : null}
-          <FormGrid>
-            <Field label="Name (print)">
-              <Input {...field("declaration_signatory_name")} />
-            </Field>
-            <Field label="Date signed">
-              <Input type="date" {...field("declaration_signed_on")} />
-            </Field>
-          </FormGrid>
-        </Section>
-
-        {/* ---- PART C: TERMS AND CONDITIONS OF SERVICE ---- */}
-        <Section
-          title="Part C · Terms and conditions of service"
-          note="By signing, the client acknowledges having read, understood and agreed to be bound by the Bank's terms and conditions."
-        >
-          <Checkbox checked={termsAccepted} onChange={setTermsAccepted}>
-            The terms and conditions have been signed.
-          </Checkbox>
-          <FormGrid>
-            <Field label="Name">
-              <Input {...field("terms_signatory_name")} />
-            </Field>
-            <Field label="Date signed">
-              <Input type="date" {...field("terms_signed_on")} />
-            </Field>
-          </FormGrid>
-        </Section>
-
-        {/* ---- PART D: BANK USE ONLY ---- */}
-        <Section title="Part D · Bank use only">
-          <FormGrid>
-            <Field label="Account officer" hint="Taken from your signed-in session.">
-              <Input value={user.name} readOnly />
-            </Field>
-            <Field label="Date received">
-              <Input type="date" {...field("date_received")} />
-            </Field>
-            <Field label="Remarks" full>
-              <Textarea rows={2} {...field("remarks")} />
-            </Field>
-            <Field
-              label="Decision"
-              full
-              hint="Approval needs the Part B and Part C signatures recorded above."
-            >
-              <Select
-                value={status}
-                onChange={(event) => setStatus(event.target.value as OnboardingStatus)}
-              >
-                {STATUSES.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-          </FormGrid>
         </Section>
 
         <FormError message={error} />
