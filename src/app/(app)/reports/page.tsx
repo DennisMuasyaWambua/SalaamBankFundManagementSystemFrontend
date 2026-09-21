@@ -6,15 +6,19 @@ import { PageHeader } from "@/components/ui/page-header";
 
 export const metadata: Metadata = { title: "Reports | Salaam Fund Management" };
 
-/**
- * Each card names the export the service actually produces, so a generated
- * file always matches its label. `kind` maps to services.AvailableReports.
- */
-const REPORTS: Array<{ title: string; description: string; kind: string }> = [
+interface ReportItem {
+  title: string;
+  description: string;
+  kind: string;
+  signPath?: string;
+}
+
+const REPORTS: Array<ReportItem> = [
   {
     title: "Management Pack",
     description: "AUM, invested and cash totals, client and portfolio counts, allocation by asset class.",
     kind: "management-pack",
+    signPath: "/sign?document=management-pack",
   },
   {
     title: "Portfolio Statement",
@@ -50,6 +54,7 @@ const REPORTS: Array<{ title: string; description: string; kind: string }> = [
     title: "Approval Register",
     description: "Every approval with its stage, checker, approver and decision time.",
     kind: "approvals",
+    signPath: "/sign?document=approval-register",
   },
 ];
 
@@ -68,7 +73,16 @@ export default function ReportsPage() {
             key={report.kind}
             title={report.title}
             description={report.description}
-            action={<ReportLink kind={report.kind} label="Generate CSV" />}
+            action={
+              <div className="flex flex-col gap-2">
+                <ReportLink kind={report.kind} label="Generate CSV" />
+                {report.signPath && (
+                  <Link href={report.signPath} className="btn-secondary text-xs text-center no-underline inline-block">
+                    Authorize & Sign
+                  </Link>
+                )}
+              </div>
+            }
           />
         ))}
 
@@ -81,6 +95,7 @@ export default function ReportsPage() {
             </Link>
           }
         />
+
       </div>
 
       <p className="muted mt-4">
