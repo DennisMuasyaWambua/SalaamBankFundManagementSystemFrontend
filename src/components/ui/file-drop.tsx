@@ -49,6 +49,8 @@ export function FileDropZone({
   onRemove,
   descriptions,
   onDescribe,
+  expiries,
+  onExpire,
   multiple = true,
   disabled = false,
 }: {
@@ -60,6 +62,9 @@ export function FileDropZone({
   /** When given, each queued file gets a description input, keyed by file id. */
   descriptions?: Record<string, string>;
   onDescribe?: (id: string, description: string) => void;
+  /** When given, each queued file gets an expiry date input, keyed by file id. */
+  expiries?: Record<string, string>;
+  onExpire?: (id: string, date: string) => void;
   multiple?: boolean;
   disabled?: boolean;
 }) {
@@ -150,6 +155,18 @@ export function FileDropZone({
                 ) : (
                   <span className="flex-1" />
                 )}
+                {onExpire ? (
+                  <label className="flex items-center gap-1 shrink-0 muted">
+                    Expires
+                    <input
+                      type="date"
+                      className="input !py-1 !px-2 text-[11px] !w-auto"
+                      value={expiries?.[item.id] ?? ""}
+                      disabled={disabled || item.status === "uploaded"}
+                      onChange={(event) => onExpire(item.id, event.target.value)}
+                    />
+                  </label>
+                ) : null}
                 <span className="shrink-0" title={item.error}>
                   <Pill tone={status.tone}>
                     {item.error ? `${status.label} — ${item.error}` : status.label}

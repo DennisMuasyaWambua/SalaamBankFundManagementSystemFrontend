@@ -43,6 +43,14 @@ export interface User {
 export type ClientType = "INDIVIDUAL" | "CORPORATE" | "PENSION";
 /** Part D decision: ACTIVE is approved, REJECTED is declined. */
 export type OnboardingStatus = "PENDING" | "ACTIVE" | "SUSPENDED" | "REJECTED";
+/**
+ * NEW: onboarded through the system's form, approved only once the file
+ * scores 98% on the KYC checklist. HARD_COPY: a pre-existing client captured
+ * from a paper file — approved on paper before the system existed, so not
+ * gated, but monitored for what the file lacks.
+ */
+export type OnboardingSource = "NEW" | "HARD_COPY";
+export const KYC_APPROVAL_THRESHOLD = 98;
 export type RiskTolerance = "Conservative" | "Moderate" | "Aggressive";
 /** Section 4: under 1 year, 1–5 years, over 5 years. */
 export type InvestmentHorizon = "SHORT_TERM" | "MEDIUM_TERM" | "LONG_TERM";
@@ -146,6 +154,8 @@ export interface KycDocumentChecklist {
   document_url?: string;
   document_id?: string | null;
   document?: OrderDocument | null;
+  /** When the copy stops being current; null for one that does not expire. */
+  expires_at?: string | null;
   is_verified: boolean;
   verified_by?: number | null;
   verified_at?: string | null;
@@ -167,6 +177,9 @@ export interface ClientProfile {
   user_id?: number | null;
   portal_user?: User | null;
   client_type: ClientType | string;
+  onboarding_source?: OnboardingSource | string;
+  legacy_file_reference?: string;
+  original_onboarding_date?: string | null;
   // Section 4
   risk_tolerance: RiskTolerance | string;
   investment_horizon?: InvestmentHorizon | string;
@@ -354,6 +367,9 @@ export interface BeneficialOwnerPayload {
 export interface ClientFormPayload {
   // Section 1
   client_type?: ClientType;
+  onboarding_source?: OnboardingSource;
+  legacy_file_reference?: string;
+  original_onboarding_date?: string;
 
   // Section 2: individual client details
   full_legal_name?: string;
@@ -445,6 +461,100 @@ export interface ClientSummary extends ClientProfile {
   aum: number;
   documents_total: number;
   documents_verified: number;
+  /** KYC completeness, scored the way the approval gate scores it. */
+  kyc_score: number;
+  kyc_status: KycStatus | string;
+  kyc_missing: number;
+  kyc_expiring: number;
+  kyc_expired: number;
+  kyc_outstanding: string[];
+}
+
+/* ---- KYC completeness and monitoring ---- */
+
+export type KycStatus = "COMPLETE" | "INCOMPLETE" | "EXPIRED";
+export type KycRequirementStatus = "MET" | "MISSING" | "EXPIRING" | "EXPIRED";
+export type KycAlertKind = "MISSING" | "EXPIRING" | "EXPIRED";
+
+export interface KycRequirement {
+  key: string;
+  label: string;
+  kind: "FIELD" | "SIGNATURE" | "DOCUMENT" | string;
+  status: KycRequirementStatus | string;
+  /** For a document, the file that meets it. */
+  detail?: string;
+  expires_at?: string | null;
+  checklist_id?: string;
+}
+
+/** GET /api/clients/{id}/kyc — the file scored against the checklist. */
+export interface KycAssessment {
+  client_id: string;
+  client_name: string;
+  client_type: ClientType | string;
+  onboarding_source: OnboardingSource | string;
+  onboarding_status: OnboardingStatus | string;
+  account_officer_id: number;
+  score: number;
+  threshold: number;
+  meets_threshold: boolean;
+  status: KycStatus | string;
+  met: number;
+  total: number;
+  missing: number;
+  expiring: number;
+  expired: number;
+  outstanding: string[];
+  requirements: KycRequirement[];
+  assessed_on: string;
+}
+
+export interface KycAlert {
+  id: string;
+  client_id: string;
+  requirement_key: string;
+  requirement_label: string;
+  kind: KycAlertKind | string;
+  message: string;
+  account_officer_id: number;
+  notified_at?: string | null;
+  resolved_at?: string | null;
+  created_at: string;
+  updated_at?: string;
+}
+
+export interface ClientKyc extends KycAssessment {
+  alerts: KycAlert[];
+}
+
+/** GET /api/kyc/monitor — one row per client not declined. */
+export interface KycMonitorRow {
+  client_id: string;
+  client_name: string;
+  client_type: ClientType | string;
+  onboarding_source: OnboardingSource | string;
+  onboarding_status: OnboardingStatus | string;
+  legacy_file_reference: string;
+  account_officer_name: string;
+  score: number;
+  status: KycStatus | string;
+  met: number;
+  total: number;
+  missing: number;
+  expiring: number;
+  expired: number;
+  outstanding: string[];
+  open_alerts: number;
+  last_alert_at?: string | null;
+}
+
+/** POST /api/kyc/alerts/run */
+export interface KycSweepSummary {
+  ran_at: string;
+  clients_checked: number;
+  alerts_raised: number;
+  alerts_resolved: number;
+  emails_sent: number;
 }
 
 /** GET /api/portfolios */

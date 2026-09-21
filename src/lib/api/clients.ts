@@ -3,9 +3,13 @@ import { APP_ROUTES, BACKEND_ROUTES } from "./endpoints";
 import type {
   ClientBankAccount,
   ClientFormPayload,
+  ClientKyc,
   ClientProfile,
+  KycAlert,
   KycDocumentChecklist,
   KycDocumentType,
+  KycMonitorRow,
+  KycSweepSummary,
 } from "@/lib/types";
 
 /** POST /api/clients — the whole onboarding form in one call. */
@@ -52,12 +56,13 @@ export function listKycDocuments(clientID: string) {
 export function uploadKycDocument(
   clientID: string,
   file: File,
-  fields: { document_type: KycDocumentType; description?: string },
+  fields: { document_type: KycDocumentType; description?: string; expires_at?: string },
 ) {
   const form = new FormData();
   form.append("file", file, file.name);
   form.append("document_type", fields.document_type);
   if (fields.description) form.append("description", fields.description);
+  if (fields.expires_at) form.append("expires_at", fields.expires_at);
   return api.upload<KycDocumentChecklist>(
     APP_ROUTES.proxy(BACKEND_ROUTES.clients.documents(clientID)),
     form,
@@ -75,11 +80,51 @@ export function addDocument(
   );
 }
 
+/** PATCH /api/clients/{id}/documents/{checklistID} — correct expiry ("none" clears) or description. */
+export function updateKycDocument(
+  clientID: string,
+  checklistID: string,
+  payload: { description?: string; expires_at?: string },
+) {
+  return api.patch<KycDocumentChecklist>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.clients.document(clientID, checklistID)),
+    payload,
+  );
+}
+
 /** DELETE /api/clients/{id}/documents/{checklistID} — refused once verified. */
 export function deleteKycDocument(clientID: string, checklistID: string) {
   return api.delete<void>(
     APP_ROUTES.proxy(BACKEND_ROUTES.clients.document(clientID, checklistID)),
   );
+}
+
+/** GET /api/clients/{id}/kyc — the file scored against the checklist, with open alerts. */
+export function getClientKyc(clientID: string) {
+  return api.get<ClientKyc>(APP_ROUTES.proxy(BACKEND_ROUTES.clients.kyc(clientID)));
+}
+
+/** GET /api/kyc/monitor */
+export function getKycMonitor(filters: { source?: string; status?: string } = {}) {
+  const query = new URLSearchParams();
+  if (filters.source) query.set("source", filters.source);
+  if (filters.status) query.set("status", filters.status);
+  const suffix = query.toString() ? `?${query}` : "";
+  return api.get<KycMonitorRow[]>(APP_ROUTES.proxy(BACKEND_ROUTES.kyc.monitor) + suffix);
+}
+
+/** GET /api/kyc/alerts */
+export function listKycAlerts(filters: { client_id?: string; include_resolved?: boolean } = {}) {
+  const query = new URLSearchParams();
+  if (filters.client_id) query.set("client_id", filters.client_id);
+  if (filters.include_resolved) query.set("include_resolved", "true");
+  const suffix = query.toString() ? `?${query}` : "";
+  return api.get<KycAlert[]>(APP_ROUTES.proxy(BACKEND_ROUTES.kyc.alerts) + suffix);
+}
+
+/** POST /api/kyc/alerts/run — run the daily sweep now. */
+export function runKycSweep() {
+  return api.post<KycSweepSummary>(APP_ROUTES.proxy(BACKEND_ROUTES.kyc.runSweep));
 }
 
 export function verifyDocument(clientID: string, checklistID: string) {

@@ -28,9 +28,17 @@ export const BACKEND_ROUTES = {
       `/api/clients/${id}/documents/${checklistID}`, // clients:write (delete)
     documentDownload: (id: string, checklistID: string) =>
       `/api/clients/${id}/documents/${checklistID}/download`, // clients:read
+    documentPreview: (id: string, checklistID: string) =>
+      `/api/clients/${id}/documents/${checklistID}/preview`, // clients:read
     verifyDocument: (id: string, checklistID: string) =>
       `/api/clients/${id}/documents/${checklistID}/verify`, // clients:verify_kyc
     objectives: (id: string) => `/api/clients/${id}/objectives`, // clients:write
+    kyc: (id: string) => `/api/clients/${id}/kyc`, // clients:read
+  },
+  kyc: {
+    monitor: "/api/kyc/monitor", // clients:read
+    alerts: "/api/kyc/alerts", // clients:read
+    runSweep: "/api/kyc/alerts/run", // clients:verify_kyc
   },
   portfolios: {
     list: "/api/portfolios", // portfolios:read

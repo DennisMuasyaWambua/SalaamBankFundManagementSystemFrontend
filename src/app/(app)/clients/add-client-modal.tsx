@@ -13,7 +13,7 @@ import {
   Textarea,
 } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
-import { createClient, uploadKycDocument } from "@/lib/api/clients";
+import { createClient, updateClient, uploadKycDocument } from "@/lib/api/clients";
 import { PERMISSIONS } from "@/lib/api/endpoints";
 import { ApiError } from "@/lib/api/http";
 import { useAuth } from "@/lib/auth/auth-context";
@@ -24,9 +24,11 @@ import type {
   InvestmentHorizon,
   InvestmentObjectiveName,
   KycDocumentType,
+  OnboardingSource,
   OnboardingStatus,
   RiskTolerance,
 } from "@/lib/types";
+import { KYC_APPROVAL_THRESHOLD } from "@/lib/types";
 
 /*
  * The CLIENT ONBOARDING FORM, section by section. Section 1 picks the client
@@ -41,6 +43,13 @@ import type {
  * one ID per director listed in Section 3. The profile is created first and
  * the copies are then uploaded one by one, so a failed upload leaves the
  * client saved and the file marked for a retry rather than losing the form.
+ *
+ * Approval is gated: a new client is only approved once the file scores 98%
+ * on the KYC checklist, which the documents are part of. So when "Approved"
+ * is chosen the profile is saved pending, the copies uploaded, and the
+ * approval sent last; if the file falls short the client stays pending and
+ * the message says what is outstanding. A pre-existing client captured from
+ * a hard-copy file was approved on paper already and is not gated.
  */
 
 const RISK_LEVELS: Array<{ value: RiskTolerance; label: string }> = [
@@ -81,6 +90,19 @@ const STATUSES: Array<{ value: OnboardingStatus; label: string }> = [
   { value: "ACTIVE", label: "Approved" },
   { value: "REJECTED", label: "Declined" },
   { value: "SUSPENDED", label: "Suspended" },
+];
+
+const SOURCES: Array<{ value: OnboardingSource; label: string; hint: string }> = [
+  {
+    value: "NEW",
+    label: "New client",
+    hint: `Approved only once the file scores ${KYC_APPROVAL_THRESHOLD}% on the KYC checklist.`,
+  },
+  {
+    value: "HARD_COPY",
+    label: "Pre-existing client — from hard-copy file",
+    hint: "Already a client on paper. Not gated on KYC; monitoring flags what the file lacks.",
+  },
 ];
 
 /**
@@ -156,6 +178,8 @@ type DocumentSlot = {
   description?: string;
   /** "Other" documents each carry their own description, typed per file. */
   describeEach?: boolean;
+  /** The document runs out — an ID, a CR12 — so each file takes an expiry date. */
+  expires?: boolean;
 };
 
 function documentSlots(clientType: ClientType, owners: Owner[]): DocumentSlot[] {
@@ -166,7 +190,8 @@ function documentSlots(clientType: ClientType, owners: Owner[]): DocumentSlot[] 
         key: "id",
         type: "National ID / Passport",
         label: "Copy of national ID / passport",
-        hint: "Front and back of the ID, or the passport's bio page.",
+        hint: "Front and back of the ID, or the passport's bio page. Enter the expiry so monitoring can watch it.",
+        expires: true,
       },
       {
         key: "other",
@@ -178,12 +203,19 @@ function documentSlots(clientType: ClientType, owners: Owner[]): DocumentSlot[] 
   }
   return [
     { key: "kra", type: "KRA PIN Certificate", label: "KRA PIN certificate" },
-    { key: "cr12", type: "CR12", label: "CR12" },
+    {
+      key: "cr12",
+      type: "CR12",
+      label: "CR12",
+      hint: "Enter the date the CR12 is treated as stale so monitoring can flag it.",
+      expires: true,
+    },
     ...owners.map((owner, index) => ({
       key: `director:${owner.uid}`,
       type: "Director / Beneficial Owner ID" as const,
       label: `ID / passport — ${owner.full_legal_name.trim() || `director / owner ${index + 1}`}`,
       description: owner.full_legal_name.trim() || `Director / owner ${index + 1}`,
+      expires: true,
     })),
     {
       key: "other",
@@ -205,6 +237,7 @@ const EMPTY_BANK = {
 type TextFields = Omit<
   ClientFormPayload,
   | "client_type"
+  | "onboarding_source"
   | "beneficial_owners"
   | "bank_account"
   | "objectives"
@@ -263,6 +296,8 @@ function initialText(): Record<TextField, string> {
     terms_signed_on: "",
     date_received: today(),
     remarks: "",
+    legacy_file_reference: "",
+    original_onboarding_date: "",
   };
 }
 
@@ -307,6 +342,7 @@ export function AddClientModal() {
 
   // Section 1
   const [clientType, setClientType] = useState<ClientType>("INDIVIDUAL");
+  const [source, setSource] = useState<OnboardingSource>("NEW");
   // Every text blank of Sections 2–3 and Parts B–D
   const [text, setText] = useState<Record<TextField, string>>(initialText);
   const [owners, setOwners] = useState<Owner[]>([]);
@@ -327,6 +363,11 @@ export function AddClientModal() {
   // typed for each "Other" file.
   const [queued, setQueued] = useState<Record<string, QueuedFile[]>>({});
   const [descriptions, setDescriptions] = useState<Record<string, string>>({});
+  const [expiries, setExpiries] = useState<Record<string, string>>({});
+  // A new client chosen as "Approved" is saved pending, has its copies
+  // uploaded, and is approved last — so the approval is what remains once
+  // every copy is up.
+  const [approvalPending, setApprovalPending] = useState(false);
   // Set once the profile is saved. From then on the form is read-only and
   // the button retries whatever copies are still to upload.
   const [createdId, setCreatedId] = useState<string | null>(null);
@@ -370,6 +411,9 @@ export function AddClientModal() {
     setStatus("PENDING");
     setQueued({});
     setDescriptions({});
+    setExpiries({});
+    setSource("NEW");
+    setApprovalPending(false);
     setCreatedId(null);
     setError(null);
   }
@@ -426,6 +470,7 @@ export function AddClientModal() {
           await uploadKycDocument(clientId, item.file, {
             document_type: slot.type,
             description,
+            expires_at: slot.expires ? expiries[item.id] || undefined : undefined,
           });
           markFile(slot.key, item.id, { status: "uploaded" });
         } catch (cause) {
@@ -481,8 +526,13 @@ export function AddClientModal() {
       Object.values(owner).some((value) => value.trim()),
     );
 
+    // A new client cannot be approved before the copies are filed, so the
+    // approval is held back and sent after the uploads.
+    const holdApproval = source === "NEW" && status === "ACTIVE";
+
     return {
       client_type: clientType,
+      onboarding_source: source,
       ...filled,
       ...(isIndividual
         ? {}
@@ -507,7 +557,7 @@ export function AddClientModal() {
       has_prior_investment_experience: hasExperience,
       declaration_accepted: declarationAccepted,
       terms_accepted: termsAccepted,
-      onboarding_status: status,
+      onboarding_status: holdApproval ? "PENDING" : status,
     };
   }
 
@@ -516,10 +566,14 @@ export function AddClientModal() {
     setPending(true);
     try {
       let clientId = createdId;
+      let approveAfter = approvalPending;
       if (!clientId) {
-        const client = await createClient(payload());
+        const body = payload();
+        const client = await createClient(body);
         clientId = client.client_id;
         setCreatedId(clientId);
+        approveAfter = source === "NEW" && status === "ACTIVE";
+        setApprovalPending(approveAfter);
       }
       const failures = await uploadQueued(clientId);
       if (failures > 0) {
@@ -527,6 +581,20 @@ export function AddClientModal() {
           `The client profile is saved, but ${failures} ${failures === 1 ? "copy" : "copies"} could not be uploaded. Fix the files marked Failed and retry, or close and file them later.`,
         );
         return;
+      }
+      if (approveAfter) {
+        try {
+          await updateClient(clientId, { onboarding_status: "ACTIVE" });
+          setApprovalPending(false);
+        } catch (cause) {
+          // The file scores below the threshold: the client stays pending
+          // and the message says what is outstanding.
+          setError(
+            `${cause instanceof ApiError ? cause.message : "Approval was refused"}. The client is saved as pending — file what is outstanding from the client's page, then approve.`,
+          );
+          setApprovalPending(false);
+          return;
+        }
       }
       setOpen(false);
       reset();
@@ -543,7 +611,9 @@ export function AddClientModal() {
       ? "Uploading…"
       : "Saving…"
     : createdId
-      ? `Retry ${pendingUploads} upload${pendingUploads === 1 ? "" : "s"}`
+      ? pendingUploads > 0
+        ? `Retry ${pendingUploads} upload${pendingUploads === 1 ? "" : "s"}`
+        : "Approve"
       : pendingUploads > 0
         ? `Save and upload ${pendingUploads} ${pendingUploads === 1 ? "copy" : "copies"}`
         : "Save onboarding form";
@@ -568,7 +638,7 @@ export function AddClientModal() {
               type="button"
               className="btn-primary"
               onClick={onSubmit}
-              disabled={pending || (createdId !== null && pendingUploads === 0)}
+              disabled={pending || (createdId !== null && pendingUploads === 0 && !approvalPending)}
             >
               {buttonLabel}
             </button>
@@ -585,7 +655,7 @@ export function AddClientModal() {
           {/* ---- PART A: CLIENT INFORMATION ---- */}
           <Section title="Section 1 · Client type">
             <FormGrid>
-              <Field label="Client type" full>
+              <Field label="Client type">
                 <Select
                   value={clientType}
                   onChange={(event) => setClientType(event.target.value as ClientType)}
@@ -597,6 +667,34 @@ export function AddClientModal() {
                   ))}
                 </Select>
               </Field>
+              <Field
+                label="Onboarding"
+                hint={SOURCES.find((option) => option.value === source)?.hint}
+              >
+                <Select
+                  value={source}
+                  onChange={(event) => setSource(event.target.value as OnboardingSource)}
+                >
+                  {SOURCES.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              {source === "HARD_COPY" ? (
+                <>
+                  <Field label="Hard-copy file reference">
+                    <Input placeholder="e.g. HC-0042" {...field("legacy_file_reference")} />
+                  </Field>
+                  <Field
+                    label="Original onboarding date"
+                    hint="When the client was first onboarded on paper."
+                  >
+                    <Input type="date" {...field("original_onboarding_date")} />
+                  </Field>
+                </>
+              ) : null}
             </FormGrid>
           </Section>
 
@@ -987,7 +1085,11 @@ export function AddClientModal() {
               <Field
                 label="Decision"
                 full
-                hint="Approval needs the Part B and Part C signatures recorded above."
+                hint={
+                  source === "HARD_COPY"
+                    ? "Approval needs the Part B and Part C signatures recorded above. A hard-copy client is not gated on KYC."
+                    : `Approval needs the Part B and Part C signatures and a file scoring ${KYC_APPROVAL_THRESHOLD}% on the KYC checklist — it is sent once the copies below are uploaded.`
+                }
               >
                 <Select
                   value={status}
@@ -1029,6 +1131,12 @@ export function AddClientModal() {
                           ...current,
                           [id]: text,
                         }))
+                    : undefined
+                }
+                expiries={slot.expires ? expiries : undefined}
+                onExpire={
+                  slot.expires
+                    ? (id, date) => setExpiries((current) => ({ ...current, [id]: date }))
                     : undefined
                 }
                 disabled={pending}

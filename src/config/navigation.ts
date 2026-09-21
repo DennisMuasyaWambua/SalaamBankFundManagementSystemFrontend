@@ -58,6 +58,7 @@ export const NAVIGATION: NavSection[] = [
     items: [
       { label: "Shariah", href: "/shariah", icon: "☪", permission: PERMISSIONS.shariahReview },
       { label: "Risk & Limits", href: "/risk", icon: "⚖", permission: PERMISSIONS.riskRead },
+      { label: "KYC Monitoring", href: "/kyc", icon: "⚑", permission: PERMISSIONS.clientsRead },
       { label: "CMA / RBA Compliance", href: "/compliance", icon: "✓", permission: PERMISSIONS.complianceRead },
       { label: "Approvals", href: "/approvals", icon: "☑", permission: PERMISSIONS.approvalsRead },
       { label: "Audit Trail", href: "/audit", icon: "⌕", permission: PERMISSIONS.auditRead },
