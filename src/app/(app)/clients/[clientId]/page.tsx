@@ -4,13 +4,14 @@ import type { ReactNode } from "react";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
 import { ApiErrorPanel, DataSourceNote } from "@/components/ui/feedback";
 import { PageHeader } from "@/components/ui/page-header";
-import { Pill, StatusPill, type PillTone } from "@/components/ui/pill";
+import { Pill, StatusPill } from "@/components/ui/pill";
 import { BACKEND_ROUTES } from "@/lib/api/endpoints";
 import { getFromBackend } from "@/lib/api/server";
 import { clientDisplayName, formatDate } from "@/lib/format";
-import type { ClientKyc, ClientProfile, KycRequirement } from "@/lib/types";
+import type { ClientKyc, ClientProfile } from "@/lib/types";
 import { ClientDocuments } from "./client-documents";
 import { DecisionActions } from "./decision-actions";
+import { EditClientButton, KycPanel } from "./kyc-panel";
 
 export const metadata: Metadata = { title: "Client | Salaam Fund Management" };
 
@@ -55,6 +56,7 @@ export default async function ClientPage({ params }: { params: Promise<{ clientI
             <Link className="btn-secondary no-underline" href="/clients">
               ← All clients
             </Link>
+            <EditClientButton client={client} />
           </>
         }
       />
@@ -335,34 +337,7 @@ export default async function ClientPage({ params }: { params: Promise<{ clientI
       <div className="grid gap-3.5 grid-cols-1 lg:grid-cols-[1fr_1.35fr] mt-3.5">
         <Card title="KYC assessment">
           {assessment ? (
-            <>
-              <p className="muted mt-0 mb-3">
-                Scored {formatDate(assessment.assessed_on)}: {assessment.met} of {assessment.total}{" "}
-                requirements met ({assessment.score}%), {assessment.missing} missing,{" "}
-                {assessment.expiring} expiring, {assessment.expired} expired.{" "}
-                {hardCopy
-                  ? "A hard-copy client is not gated on this score."
-                  : `Approval needs ${assessment.threshold}%.`}
-              </p>
-              {(["DOCUMENT", "SIGNATURE", "FIELD"] as const).map((kind) => (
-                <div key={kind} className="mb-3">
-                  <div className="label mb-1">
-                    {kind === "DOCUMENT"
-                      ? "Documents"
-                      : kind === "SIGNATURE"
-                        ? "Signatures"
-                        : "Form fields"}
-                  </div>
-                  <ul className="list-none m-0 p-0">
-                    {assessment.requirements
-                      .filter((requirement) => requirement.kind === kind)
-                      .map((requirement) => (
-                        <RequirementLine key={requirement.key} requirement={requirement} />
-                      ))}
-                  </ul>
-                </div>
-              ))}
-            </>
+            <KycPanel client={client} assessment={assessment} />
           ) : (
             <ApiErrorPanel error={kyc.error ?? "The assessment could not be loaded"} />
           )}
@@ -377,35 +352,6 @@ export default async function ClientPage({ params }: { params: Promise<{ clientI
         </Card>
       </div>
     </>
-  );
-}
-
-const REQUIREMENT_TONES: Record<string, PillTone> = {
-  MET: "green",
-  EXPIRING: "amber",
-  MISSING: "amber",
-  EXPIRED: "red",
-};
-
-function RequirementLine({ requirement }: { requirement: KycRequirement }) {
-  return (
-    <li className="check-line">
-      <span aria-hidden>
-        {requirement.status === "MET" || requirement.status === "EXPIRING" ? "✓" : "⚠"}
-      </span>
-      <span>
-        {requirement.label}
-        {requirement.detail ? <span className="muted"> · {requirement.detail}</span> : null}
-        {requirement.expires_at ? (
-          <span className="muted"> · expires {formatDate(requirement.expires_at)}</span>
-        ) : null}
-      </span>
-      <span className="ml-auto">
-        <Pill tone={REQUIREMENT_TONES[requirement.status] ?? "grey"}>
-          {titleCase(requirement.status)}
-        </Pill>
-      </span>
-    </li>
   );
 }
 

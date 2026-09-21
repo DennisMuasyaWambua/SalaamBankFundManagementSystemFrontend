@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { FileDropZone, queueFile, type QueuedFile } from "@/components/ui/file-drop";
 import {
   Field,
@@ -13,13 +13,14 @@ import {
   Textarea,
 } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
-import { createClient, updateClient, uploadKycDocument } from "@/lib/api/clients";
+import { addBankAccount, createClient, updateClient, uploadKycDocument } from "@/lib/api/clients";
 import { PERMISSIONS } from "@/lib/api/endpoints";
 import { ApiError } from "@/lib/api/http";
 import { useAuth } from "@/lib/auth/auth-context";
 import type {
   BeneficialOwnerPayload,
   ClientFormPayload,
+  ClientProfile,
   ClientType,
   InvestmentHorizon,
   InvestmentObjectiveName,
@@ -50,6 +51,11 @@ import { KYC_APPROVAL_THRESHOLD } from "@/lib/types";
  * approval sent last; if the file falls short the client stays pending and
  * the message says what is outstanding. A pre-existing client captured from
  * a hard-copy file was approved on paper already and is not gated.
+ *
+ * The same form edits a client after onboarding (ClientFormModal in "edit"
+ * mode): it opens prefilled and saves only what changed, so a KYC field found
+ * missing — a mobile number, a source of funds, a signature — is added by
+ * opening the form at that field.
  */
 
 const RISK_LEVELS: Array<{ value: RiskTolerance; label: string }> = [
@@ -312,10 +318,12 @@ function Section({ title, note, children }: { title: string; note?: string; chil
 }
 
 function Checkbox({
+  id,
   checked,
   onChange,
   children,
 }: {
+  id?: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
   children: ReactNode;
@@ -323,6 +331,7 @@ function Checkbox({
   return (
     <label className="flex items-start gap-2 py-1 text-[11px] cursor-pointer">
       <input
+        id={id}
         type="checkbox"
         className="accent-gold mt-0.5"
         checked={checked}
@@ -333,44 +342,151 @@ function Checkbox({
   );
 }
 
-export function AddClientModal() {
-  const router = useRouter();
-  const { user, can } = useAuth();
-  const [open, setOpen] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
+/** What the form starts from: blank for a new client, the file for an existing one. */
+type FormState = {
+  clientType: ClientType;
+  source: OnboardingSource;
+  text: Record<TextField, string>;
+  owners: Owner[];
+  objectives: Set<InvestmentObjectiveName>;
+  horizon: InvestmentHorizon | "";
+  risk: RiskTolerance;
+  hasExperience: boolean;
+  declarationAccepted: boolean;
+  authorisedConfirmed: boolean;
+  sealAffixed: boolean;
+  termsAccepted: boolean;
+  status: OnboardingStatus;
+};
 
-  // Section 1
-  const [clientType, setClientType] = useState<ClientType>("INDIVIDUAL");
-  const [source, setSource] = useState<OnboardingSource>("NEW");
-  // Every text blank of Sections 2–3 and Parts B–D
-  const [text, setText] = useState<Record<TextField, string>>(initialText);
-  const [owners, setOwners] = useState<Owner[]>([]);
-  const [bank, setBank] = useState(EMPTY_BANK);
-  // Section 4
-  const [objectives, setObjectives] = useState<Set<InvestmentObjectiveName>>(new Set());
-  const [horizon, setHorizon] = useState<InvestmentHorizon | "">("");
-  const [risk, setRisk] = useState<RiskTolerance>("Moderate");
-  const [hasExperience, setHasExperience] = useState(false);
-  // Parts B and C
-  const [declarationAccepted, setDeclarationAccepted] = useState(false);
-  const [authorisedConfirmed, setAuthorisedConfirmed] = useState(false);
-  const [sealAffixed, setSealAffixed] = useState(false);
-  const [termsAccepted, setTermsAccepted] = useState(false);
-  // Part D
-  const [status, setStatus] = useState<OnboardingStatus>("PENDING");
-  // Part D documents checklist: queued copies per slot, and the description
-  // typed for each "Other" file.
-  const [queued, setQueued] = useState<Record<string, QueuedFile[]>>({});
-  const [descriptions, setDescriptions] = useState<Record<string, string>>({});
-  const [expiries, setExpiries] = useState<Record<string, string>>({});
-  // A new client chosen as "Approved" is saved pending, has its copies
-  // uploaded, and is approved last — so the approval is what remains once
-  // every copy is up.
-  const [approvalPending, setApprovalPending] = useState(false);
-  // Set once the profile is saved. From then on the form is read-only and
-  // the button retries whatever copies are still to upload.
-  const [createdId, setCreatedId] = useState<string | null>(null);
+function blankState(): FormState {
+  return {
+    clientType: "INDIVIDUAL",
+    source: "NEW",
+    text: initialText(),
+    owners: [],
+    objectives: new Set(),
+    horizon: "",
+    risk: "Moderate",
+    hasExperience: false,
+    declarationAccepted: false,
+    authorisedConfirmed: false,
+    sealAffixed: false,
+    termsAccepted: false,
+    status: "PENDING",
+  };
+}
+
+/** The form as the client's file has it, so an edit shows what is on record. */
+function stateFrom(client: ClientProfile): FormState {
+  const individual = client.individual_details;
+  const corporate = client.corporate_details;
+  const text = initialText();
+  const put = (key: TextField, value: string | null | undefined) => {
+    text[key] = value ?? "";
+  };
+  put("full_legal_name", individual?.full_legal_name);
+  put("date_of_birth", individual?.date_of_birth);
+  put("nationality", individual?.nationality);
+  put("id_passport_number", individual?.id_passport_number);
+  put("issuing_authority_and_date", individual?.issuing_authority_and_date);
+  put("residential_address", individual?.residential_address);
+  put("city", individual?.city);
+  put("county", individual?.county);
+  put("mailing_address", individual?.mailing_address);
+  put("mailing_city", individual?.mailing_city);
+  put("mailing_postal_code", individual?.mailing_postal_code);
+  put("mobile_number", individual?.mobile_number);
+  put("email_address", individual?.email_address);
+  put("occupation", individual?.occupation);
+  put("employer_name", individual?.employer_name);
+  put("company_name", corporate?.company_name);
+  put("registration_number", corporate?.registration_number);
+  put("date_of_incorporation", corporate?.date_of_incorporation);
+  put("place_of_incorporation", corporate?.place_of_incorporation);
+  put("registered_office_address", corporate?.registered_office_address);
+  put("registered_office_city", corporate?.registered_office_city);
+  put("registered_office_county", corporate?.registered_office_county);
+  put("business_address", corporate?.business_address);
+  put("business_city", corporate?.business_city);
+  put("business_postal_code", corporate?.business_postal_code);
+  put("primary_contact_name", corporate?.primary_contact_name);
+  put("primary_contact_designation", corporate?.primary_contact_designation);
+  put("primary_contact_mobile", corporate?.primary_contact_mobile);
+  put("primary_contact_email", corporate?.primary_contact_email);
+  put("nature_of_business", corporate?.nature_of_business);
+  put("kra_pin", individual?.kra_pin ?? corporate?.kra_pin);
+  put("source_of_funds", individual?.source_of_funds ?? corporate?.source_of_funds);
+  put(
+    "other_objective",
+    client.investment_goals?.find((goal) => goal.objective_name === "Other")?.details,
+  );
+  put("prior_investment_experience", client.prior_investment_experience);
+  put("declaration_signatory_name", client.declaration_signatory_name);
+  put("declaration_signed_on", client.declaration_signed_on);
+  put("terms_signatory_name", client.terms_signatory_name);
+  put("terms_signed_on", client.terms_signed_on);
+  put("date_received", client.date_received);
+  put("remarks", client.remarks);
+  put("legacy_file_reference", client.legacy_file_reference);
+  put("original_onboarding_date", client.original_onboarding_date);
+
+  const knownHorizons: string[] = HORIZONS.map((option) => option.value);
+  const knownRisks: string[] = RISK_LEVELS.map((option) => option.value);
+  return {
+    clientType: (client.client_type as ClientType) || "INDIVIDUAL",
+    source: client.onboarding_source === "HARD_COPY" ? "HARD_COPY" : "NEW",
+    text,
+    owners: (corporate?.beneficial_owners ?? []).map((owner) => ({
+      uid: owner.owner_id,
+      full_legal_name: owner.full_legal_name ?? "",
+      nationality: owner.nationality ?? "",
+      kra_pin: owner.kra_pin ?? "",
+      id_passport_number: owner.id_passport_number ?? "",
+      residential_address: owner.residential_address ?? "",
+      ownership_percentage:
+        owner.ownership_percentage === undefined || owner.ownership_percentage === null
+          ? ""
+          : String(owner.ownership_percentage),
+    })),
+    objectives: new Set(
+      (client.investment_goals ?? []).map((goal) => goal.objective_name as InvestmentObjectiveName),
+    ),
+    horizon: knownHorizons.includes(client.investment_horizon ?? "")
+      ? (client.investment_horizon as InvestmentHorizon)
+      : "",
+    risk: knownRisks.includes(client.risk_tolerance)
+      ? (client.risk_tolerance as RiskTolerance)
+      : "Moderate",
+    hasExperience: client.has_prior_investment_experience ?? false,
+    declarationAccepted: client.declaration_accepted ?? false,
+    authorisedConfirmed: client.authorised_signatory_confirmed ?? false,
+    sealAffixed: client.company_seal_affixed ?? false,
+    termsAccepted: client.terms_accepted ?? false,
+    status: (client.onboarding_status as OnboardingStatus) || "PENDING",
+  };
+}
+
+/**
+ * The element id a KYC requirement key opens the form at. Text fields are
+ * `field:<name>`; the few requirements that are not one blank map onto the
+ * control that satisfies them.
+ */
+export function focusTargetId(requirementKey: string): string {
+  const [, name = ""] = requirementKey.split(":");
+  const aliases: Record<string, string> = {
+    bank_account: "bank_name",
+    beneficial_owners: "owners",
+    declaration: "declaration_accepted",
+    terms: "terms_accepted",
+    authorised_signatory: "authorised_signatory_confirmed",
+  };
+  return `onboarding-${aliases[name] ?? name}`;
+}
+
+export function AddClientModal() {
+  const { can } = useAuth();
+  const [open, setOpen] = useState(false);
 
   // Shown disabled rather than hidden, so a read-only role can see the action
   // exists and why it is unavailable.
@@ -387,42 +503,103 @@ export function AddClientModal() {
     );
   }
 
+  return (
+    <>
+      <button type="button" className="btn-primary" onClick={() => setOpen(true)}>
+        ＋ Add Client
+      </button>
+      {/* Mounted only while open, so each onboarding starts from a blank form. */}
+      {open ? <ClientFormModal mode="create" onClose={() => setOpen(false)} /> : null}
+    </>
+  );
+}
+
+/**
+ * The onboarding form in a modal. In "create" mode it onboards a client;
+ * in "edit" mode it opens prefilled from `client` and saves what changed —
+ * optionally scrolled to the control named by a KYC requirement key.
+ */
+export function ClientFormModal({
+  mode,
+  client,
+  focus,
+  onClose,
+}: {
+  mode: "create" | "edit";
+  client?: ClientProfile;
+  focus?: string;
+  onClose: () => void;
+}) {
+  const router = useRouter();
+  const { user } = useAuth();
+  const editing = mode === "edit";
+  const [initial] = useState<FormState>(() =>
+    editing && client ? stateFrom(client) : blankState(),
+  );
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  // Section 1
+  const [clientType, setClientType] = useState<ClientType>(initial.clientType);
+  const [source, setSource] = useState<OnboardingSource>(initial.source);
+  // Every text blank of Sections 2–3 and Parts B–D
+  const [text, setText] = useState<Record<TextField, string>>(initial.text);
+  const [owners, setOwners] = useState<Owner[]>(initial.owners);
+  // Whether the directors list was touched: on an edit it is only replaced
+  // when it was, so untouched directors keep their ids (and their alerts).
+  const [ownersDirty, setOwnersDirty] = useState(false);
+  const [bank, setBank] = useState(EMPTY_BANK);
+  // Section 4
+  const [objectives, setObjectives] = useState<Set<InvestmentObjectiveName>>(initial.objectives);
+  const [horizon, setHorizon] = useState<InvestmentHorizon | "">(initial.horizon);
+  const [risk, setRisk] = useState<RiskTolerance>(initial.risk);
+  const [hasExperience, setHasExperience] = useState(initial.hasExperience);
+  // Parts B and C
+  const [declarationAccepted, setDeclarationAccepted] = useState(initial.declarationAccepted);
+  const [authorisedConfirmed, setAuthorisedConfirmed] = useState(initial.authorisedConfirmed);
+  const [sealAffixed, setSealAffixed] = useState(initial.sealAffixed);
+  const [termsAccepted, setTermsAccepted] = useState(initial.termsAccepted);
+  // Part D
+  const [status, setStatus] = useState<OnboardingStatus>(initial.status);
+  // Part D documents checklist: queued copies per slot, and the description
+  // typed for each "Other" file.
+  const [queued, setQueued] = useState<Record<string, QueuedFile[]>>({});
+  const [descriptions, setDescriptions] = useState<Record<string, string>>({});
+  const [expiries, setExpiries] = useState<Record<string, string>>({});
+  // A new client chosen as "Approved" is saved pending, has its copies
+  // uploaded, and is approved last — so the approval is what remains once
+  // every copy is up.
+  const [approvalPending, setApprovalPending] = useState(false);
+  // Set once the profile is saved. From then on the form is read-only and
+  // the button retries whatever copies are still to upload.
+  const [createdId, setCreatedId] = useState<string | null>(null);
+
+  // Opened at a particular field — the one a KYC requirement found missing.
+  useEffect(() => {
+    if (!focus) return;
+    const frame = requestAnimationFrame(() => {
+      const target = document.getElementById(focusTargetId(focus));
+      if (!target) return;
+      target.scrollIntoView({ block: "center" });
+      if (target instanceof HTMLElement) target.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focus]);
+
   const isIndividual = clientType === "INDIVIDUAL";
   const typeFields = CLIENT_TYPES.find((type) => type.value === clientType) ?? CLIENT_TYPES[0];
+  const existingBank = editing ? client?.bank_accounts?.[0] : undefined;
   const field = (name: TextField) => ({
+    id: `onboarding-${name}`,
     value: text[name],
     onChange: (event: { target: { value: string } }) =>
       setText((current) => ({ ...current, [name]: event.target.value })),
   });
 
-  function reset() {
-    setClientType("INDIVIDUAL");
-    setText(initialText());
-    setOwners([]);
-    setBank(EMPTY_BANK);
-    setObjectives(new Set());
-    setHorizon("");
-    setRisk("Moderate");
-    setHasExperience(false);
-    setDeclarationAccepted(false);
-    setAuthorisedConfirmed(false);
-    setSealAffixed(false);
-    setTermsAccepted(false);
-    setStatus("PENDING");
-    setQueued({});
-    setDescriptions({});
-    setExpiries({});
-    setSource("NEW");
-    setApprovalPending(false);
-    setCreatedId(null);
-    setError(null);
-  }
-
   function close() {
-    setOpen(false);
+    onClose();
     if (createdId) {
       // The profile exists whatever happened to the copies; show it.
-      reset();
       router.refresh();
     }
   }
@@ -500,6 +677,7 @@ export function AddClientModal() {
 
   /** Drops the director and whatever was queued for their ID slot. */
   function removeOwner(uid: string) {
+    setOwnersDirty(true);
     setOwners((current) => current.filter((owner) => owner.uid !== uid));
     setQueued((current) => {
       const next = { ...current };
@@ -509,6 +687,7 @@ export function AddClientModal() {
   }
 
   function updateOwner(index: number, patch: Partial<Owner>) {
+    setOwnersDirty(true);
     setOwners((current) =>
       current.map((owner, i) => (i === index ? { ...owner, ...patch } : owner)),
     );
@@ -561,9 +740,52 @@ export function AddClientModal() {
     };
   }
 
+  /**
+   * What an edit sends: the blanks as they stand (the API keeps what is on
+   * file for any left empty), the lists that were touched, and the decision
+   * only if it changed — re-sending "approved" would re-run the KYC gate on
+   * a client who was approved before a document lapsed.
+   */
+  function editPayload(): ClientFormPayload {
+    const body = payload();
+    delete body.bank_account;
+    if (!ownersDirty) delete body.beneficial_owners;
+    if (status === initial.status) {
+      delete body.onboarding_status;
+    } else {
+      body.onboarding_status = status;
+    }
+    return body;
+  }
+
+  async function saveEdit(clientId: string) {
+    await updateClient(clientId, editPayload());
+    if (!existingBank && Object.values(bank).some((value) => value.trim())) {
+      await addBankAccount(clientId, {
+        bank_name: bank.bank_name.trim(),
+        account_name: bank.account_name.trim(),
+        account_number: bank.account_number.trim(),
+        swift_bic_code: bank.swift_bic_code.trim() || undefined,
+        is_primary: true,
+      });
+    }
+  }
+
   async function onSubmit() {
     setError(null);
     setPending(true);
+    if (editing && client) {
+      try {
+        await saveEdit(client.client_id);
+        onClose();
+        router.refresh();
+      } catch (cause) {
+        setError(cause instanceof ApiError ? cause.message : "Could not save the changes");
+      } finally {
+        setPending(false);
+      }
+      return;
+    }
     try {
       let clientId = createdId;
       let approveAfter = approvalPending;
@@ -596,8 +818,7 @@ export function AddClientModal() {
           return;
         }
       }
-      setOpen(false);
-      reset();
+      onClose();
       router.refresh();
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : "Could not create the client profile");
@@ -606,29 +827,36 @@ export function AddClientModal() {
     }
   }
 
-  const buttonLabel = pending
-    ? createdId
-      ? "Uploading…"
-      : "Saving…"
-    : createdId
-      ? pendingUploads > 0
-        ? `Retry ${pendingUploads} upload${pendingUploads === 1 ? "" : "s"}`
-        : "Approve"
-      : pendingUploads > 0
-        ? `Save and upload ${pendingUploads} ${pendingUploads === 1 ? "copy" : "copies"}`
-        : "Save onboarding form";
+  const buttonLabel = editing
+    ? pending
+      ? "Saving…"
+      : "Save changes"
+    : pending
+      ? createdId
+        ? "Uploading…"
+        : "Saving…"
+      : createdId
+        ? pendingUploads > 0
+          ? `Retry ${pendingUploads} upload${pendingUploads === 1 ? "" : "s"}`
+          : "Approve"
+        : pendingUploads > 0
+          ? `Save and upload ${pendingUploads} ${pendingUploads === 1 ? "copy" : "copies"}`
+          : "Save onboarding form";
+
+  const clientName =
+    client?.individual_details?.full_legal_name || client?.corporate_details?.company_name || "";
 
   return (
     <>
-      <button type="button" className="btn-primary" onClick={() => setOpen(true)}>
-        ＋ Add Client
-      </button>
-
       <Modal
-        open={open}
+        open
         onClose={close}
-        title="Client Onboarding Form"
-        description="Captured in one transaction. Only the client's name is required now; the rest can be completed as documents arrive."
+        title={editing ? `Edit onboarding form — ${clientName}` : "Client Onboarding Form"}
+        description={
+          editing
+            ? "Fill in what the file is missing or correct what is on record. A blank left blank keeps its value; documents are filed from the client's page."
+            : "Captured in one transaction. Only the client's name is required now; the rest can be completed as documents arrive."
+        }
         footer={
           <>
             <button type="button" className="btn-secondary" onClick={close} disabled={pending}>
@@ -638,7 +866,10 @@ export function AddClientModal() {
               type="button"
               className="btn-primary"
               onClick={onSubmit}
-              disabled={pending || (createdId !== null && pendingUploads === 0 && !approvalPending)}
+              disabled={
+                pending ||
+                (!editing && createdId !== null && pendingUploads === 0 && !approvalPending)
+              }
             >
               {buttonLabel}
             </button>
@@ -655,9 +886,11 @@ export function AddClientModal() {
           {/* ---- PART A: CLIENT INFORMATION ---- */}
           <Section title="Section 1 · Client type">
             <FormGrid>
-              <Field label="Client type">
+              <Field label="Client type" hint={editing ? "Fixed once onboarded." : undefined}>
                 <Select
+                  id="onboarding-client_type"
                   value={clientType}
+                  disabled={editing}
                   onChange={(event) => setClientType(event.target.value as ClientType)}
                 >
                   {CLIENT_TYPES.map((type) => (
@@ -672,6 +905,7 @@ export function AddClientModal() {
                 hint={SOURCES.find((option) => option.value === source)?.hint}
               >
                 <Select
+                  id="onboarding-onboarding_source"
                   value={source}
                   onChange={(event) => setSource(event.target.value as OnboardingSource)}
                 >
@@ -828,13 +1062,16 @@ export function AddClientModal() {
                 </Field>
               </FormGrid>
 
-              <div className="mt-4">
+              <div className="mt-4" id="onboarding-owners" tabIndex={-1}>
                 <div className="flex items-center justify-between mb-1">
                   <span className="field-label !mb-0">Directors / beneficial owners</span>
                   <button
                     type="button"
                     className="btn-secondary !py-1 !px-2 text-[11px]"
-                    onClick={() => setOwners((current) => [...current, newOwner()])}
+                    onClick={() => {
+                      setOwnersDirty(true);
+                      setOwners((current) => [...current, newOwner()]);
+                    }}
                   >
                     ＋ Add director / owner
                   </button>
@@ -928,39 +1165,56 @@ export function AddClientModal() {
 
           <Section
             title="Bank account details for fund transfers"
-            note="For disbursements and withdrawals. Recorded as the client's primary account."
+            note={
+              existingBank
+                ? "On file. Bank accounts are amended through the bank-accounts route rather than this form."
+                : "For disbursements and withdrawals. Recorded as the client's primary account."
+            }
           >
-            <FormGrid>
-              <Field label="Bank name">
-                <Input
-                  value={bank.bank_name}
-                  onChange={(event) => setBank({ ...bank, bank_name: event.target.value })}
-                />
-              </Field>
-              <Field label="Account name">
-                <Input
-                  value={bank.account_name}
-                  onChange={(event) => setBank({ ...bank, account_name: event.target.value })}
-                />
-              </Field>
-              <Field label="Account number">
-                <Input
-                  value={bank.account_number}
-                  onChange={(event) => setBank({ ...bank, account_number: event.target.value })}
-                />
-              </Field>
-              <Field label="SWIFT / BIC code" hint="For international transfers.">
-                <Input
-                  value={bank.swift_bic_code}
-                  onChange={(event) => setBank({ ...bank, swift_bic_code: event.target.value })}
-                />
-              </Field>
-            </FormGrid>
+            {existingBank ? (
+              <p className="m-0 text-[12px]" id="onboarding-bank_name" tabIndex={-1}>
+                <strong>{existingBank.bank_name}</strong> · {existingBank.account_name || "—"} ·{" "}
+                {existingBank.account_number}
+                {existingBank.swift_bic_code ? ` · ${existingBank.swift_bic_code}` : ""}
+              </p>
+            ) : (
+              <FormGrid>
+                <Field label="Bank name">
+                  <Input
+                    id="onboarding-bank_name"
+                    value={bank.bank_name}
+                    onChange={(event) => setBank({ ...bank, bank_name: event.target.value })}
+                  />
+                </Field>
+                <Field label="Account name">
+                  <Input
+                    value={bank.account_name}
+                    onChange={(event) => setBank({ ...bank, account_name: event.target.value })}
+                  />
+                </Field>
+                <Field label="Account number">
+                  <Input
+                    value={bank.account_number}
+                    onChange={(event) => setBank({ ...bank, account_number: event.target.value })}
+                  />
+                </Field>
+                <Field label="SWIFT / BIC code" hint="For international transfers.">
+                  <Input
+                    value={bank.swift_bic_code}
+                    onChange={(event) => setBank({ ...bank, swift_bic_code: event.target.value })}
+                  />
+                </Field>
+              </FormGrid>
+            )}
           </Section>
 
           <Section title="Section 4 · Investment objectives and risk profile">
             <span className="field-label">Primary investment objectives (tick all that apply)</span>
-            <div className="grid grid-cols-1 sm:grid-cols-2">
+            <div
+              className="grid grid-cols-1 sm:grid-cols-2"
+              id="onboarding-objectives"
+              tabIndex={-1}
+            >
               {OBJECTIVES.map((objective) => (
                 <Checkbox
                   key={objective.value}
@@ -982,6 +1236,7 @@ export function AddClientModal() {
             <FormGrid>
               <Field label="Investment horizon">
                 <Select
+                  id="onboarding-investment_horizon"
                   value={horizon}
                   onChange={(event) => setHorizon(event.target.value as InvestmentHorizon | "")}
                 >
@@ -995,6 +1250,7 @@ export function AddClientModal() {
               </Field>
               <Field label="Risk tolerance">
                 <Select
+                  id="onboarding-risk_tolerance"
                   value={risk}
                   onChange={(event) => setRisk(event.target.value as RiskTolerance)}
                 >
@@ -1027,12 +1283,20 @@ export function AddClientModal() {
             title={`Part B · Declaration by ${isIndividual ? "the individual client" : "the authorised signatory"}`}
             note="The client declares the information given is true, accurate and complete, and undertakes to inform the Bank promptly of any change."
           >
-            <Checkbox checked={declarationAccepted} onChange={setDeclarationAccepted}>
+            <Checkbox
+              id="onboarding-declaration_accepted"
+              checked={declarationAccepted}
+              onChange={setDeclarationAccepted}
+            >
               The declaration has been signed.
             </Checkbox>
             {!isIndividual ? (
               <>
-                <Checkbox checked={authorisedConfirmed} onChange={setAuthorisedConfirmed}>
+                <Checkbox
+                  id="onboarding-authorised_signatory_confirmed"
+                  checked={authorisedConfirmed}
+                  onChange={setAuthorisedConfirmed}
+                >
                   The signatory confirms they are duly authorised by the company to open this
                   account and has provided the corporate resolutions and supporting documents
                   required.
@@ -1057,7 +1321,11 @@ export function AddClientModal() {
             title="Part C · Terms and conditions of service"
             note="By signing, the client acknowledges having read, understood and agreed to be bound by the Bank's terms and conditions."
           >
-            <Checkbox checked={termsAccepted} onChange={setTermsAccepted}>
+            <Checkbox
+              id="onboarding-terms_accepted"
+              checked={termsAccepted}
+              onChange={setTermsAccepted}
+            >
               The terms and conditions have been signed.
             </Checkbox>
             <FormGrid>
@@ -1073,8 +1341,18 @@ export function AddClientModal() {
           {/* ---- PART D: BANK USE ONLY ---- */}
           <Section title="Part D · Bank use only">
             <FormGrid>
-              <Field label="Account officer" hint="Taken from your signed-in session.">
-                <Input value={user.name} readOnly />
+              <Field
+                label="Account officer"
+                hint={
+                  editing
+                    ? "The officer who captured the form."
+                    : "Taken from your signed-in session."
+                }
+              >
+                <Input
+                  value={editing ? client?.account_officer?.name || "—" : user.name}
+                  readOnly
+                />
               </Field>
               <Field label="Date received">
                 <Input type="date" {...field("date_received")} />
@@ -1088,10 +1366,13 @@ export function AddClientModal() {
                 hint={
                   source === "HARD_COPY"
                     ? "Approval needs the Part B and Part C signatures recorded above. A hard-copy client is not gated on KYC."
-                    : `Approval needs the Part B and Part C signatures and a file scoring ${KYC_APPROVAL_THRESHOLD}% on the KYC checklist — it is sent once the copies below are uploaded.`
+                    : editing
+                      ? `Approval needs the Part B and Part C signatures and a file scoring ${KYC_APPROVAL_THRESHOLD}% on the KYC checklist.`
+                      : `Approval needs the Part B and Part C signatures and a file scoring ${KYC_APPROVAL_THRESHOLD}% on the KYC checklist — it is sent once the copies below are uploaded.`
                 }
               >
                 <Select
+                  id="onboarding-onboarding_status"
                   value={status}
                   onChange={(event) => setStatus(event.target.value as OnboardingStatus)}
                 >
@@ -1106,44 +1387,51 @@ export function AddClientModal() {
           </Section>
         </fieldset>
 
-        <Section
-          title="Part D · Documents checklist"
-          note={
-            isIndividual
-              ? "Drop a scanned copy of each document. They are filed against the client once the form is saved."
-              : "Drop a scanned copy of each document. Add a director or beneficial owner in Section 3 and a slot for their ID appears here."
-          }
-        >
-          <div className="grid grid-cols-1 gap-3">
-            {documentSlots(clientType, owners).map((slot) => (
-              <FileDropZone
-                key={slot.key}
-                label={slot.label}
-                hint={slot.hint}
-                files={queued[slot.key] ?? []}
-                onFiles={(files) => addFiles(slot.key, files)}
-                onRemove={(id) => removeFile(slot.key, id)}
-                descriptions={slot.describeEach ? descriptions : undefined}
-                onDescribe={
-                  slot.describeEach
-                    ? (id, text) =>
-                        setDescriptions((current) => ({
-                          ...current,
-                          [id]: text,
-                        }))
-                    : undefined
-                }
-                expiries={slot.expires ? expiries : undefined}
-                onExpire={
-                  slot.expires
-                    ? (id, date) => setExpiries((current) => ({ ...current, [id]: date }))
-                    : undefined
-                }
-                disabled={pending}
-              />
-            ))}
-          </div>
-        </Section>
+        {editing ? (
+          <p className="muted mt-5 mb-0">
+            Documents are filed, previewed and verified from the client&apos;s page, under Part D ·
+            Documents checklist.
+          </p>
+        ) : (
+          <Section
+            title="Part D · Documents checklist"
+            note={
+              isIndividual
+                ? "Drop a scanned copy of each document. They are filed against the client once the form is saved."
+                : "Drop a scanned copy of each document. Add a director or beneficial owner in Section 3 and a slot for their ID appears here."
+            }
+          >
+            <div className="grid grid-cols-1 gap-3">
+              {documentSlots(clientType, owners).map((slot) => (
+                <FileDropZone
+                  key={slot.key}
+                  label={slot.label}
+                  hint={slot.hint}
+                  files={queued[slot.key] ?? []}
+                  onFiles={(files) => addFiles(slot.key, files)}
+                  onRemove={(id) => removeFile(slot.key, id)}
+                  descriptions={slot.describeEach ? descriptions : undefined}
+                  onDescribe={
+                    slot.describeEach
+                      ? (id, text) =>
+                          setDescriptions((current) => ({
+                            ...current,
+                            [id]: text,
+                          }))
+                      : undefined
+                  }
+                  expiries={slot.expires ? expiries : undefined}
+                  onExpire={
+                    slot.expires
+                      ? (id, date) => setExpiries((current) => ({ ...current, [id]: date }))
+                      : undefined
+                  }
+                  disabled={pending}
+                />
+              ))}
+            </div>
+          </Section>
+        )}
 
         <FormError message={error} />
       </Modal>

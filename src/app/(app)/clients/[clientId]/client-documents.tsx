@@ -16,6 +16,7 @@ import { ApiError } from "@/lib/api/http";
 import { useAuth } from "@/lib/auth/auth-context";
 import { formatDate } from "@/lib/format";
 import type { ClientType, KycDocumentChecklist, KycDocumentType } from "@/lib/types";
+import { FILE_A_COPY_ANCHOR } from "./kyc-panel";
 
 /**
  * The Part D documents checklist on a client's page: every copy on file with
@@ -370,7 +371,7 @@ function UploadForm({
   }
 
   return (
-    <div className="mt-4 border-t border-line pt-4">
+    <div className="mt-4 border-t border-line pt-4 scroll-mt-4" id={FILE_A_COPY_ANCHOR}>
       <h4 className="m-0 mb-2 text-[13px] font-semibold">File a copy</h4>
       <FormGrid>
         <Field label="Document">
