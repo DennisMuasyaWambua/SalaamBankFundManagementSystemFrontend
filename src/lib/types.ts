@@ -41,25 +41,41 @@ export interface User {
  * registered name and `registration_number` its RBA registration number.
  */
 export type ClientType = "INDIVIDUAL" | "CORPORATE" | "PENSION";
+/** Part D decision: ACTIVE is approved, REJECTED is declined. */
 export type OnboardingStatus = "PENDING" | "ACTIVE" | "SUSPENDED" | "REJECTED";
 export type RiskTolerance = "Conservative" | "Moderate" | "Aggressive";
+/** Section 4: under 1 year, 1–5 years, over 5 years. */
+export type InvestmentHorizon = "SHORT_TERM" | "MEDIUM_TERM" | "LONG_TERM";
+/** The boxes under Section 4's "primary investment objectives". */
+export type InvestmentObjectiveName =
+  | "Capital Growth"
+  | "Income Generation"
+  | "Capital Preservation"
+  | "Diversification"
+  | "Short-term Speculation"
+  | "Other";
 
+/** Section 2 of the onboarding form. Identifiers are null until known. */
 export interface ClientIndividualDetail {
   detail_id: string;
   client_id: string;
   full_legal_name: string;
-  date_of_birth?: string;
+  date_of_birth?: string | null;
   nationality?: string;
-  kra_pin?: string;
-  id_passport_number?: string;
+  kra_pin?: string | null;
+  id_passport_number?: string | null;
   issuing_authority_and_date?: string;
   residential_address?: string;
   city?: string;
   county?: string;
+  mailing_address?: string;
+  mailing_city?: string;
+  mailing_postal_code?: string;
   mobile_number?: string;
   email_address?: string;
   occupation?: string;
   employer_name?: string;
+  source_of_funds?: string;
 }
 
 export interface CorporateBeneficialOwner {
@@ -73,19 +89,27 @@ export interface CorporateBeneficialOwner {
   ownership_percentage?: number;
 }
 
+/** Section 3 of the onboarding form; a pension scheme's disclosures live here too. */
 export interface ClientCorporateDetail {
   corporate_id: string;
   client_id: string;
   company_name: string;
-  registration_number?: string;
-  date_of_incorporation?: string;
+  registration_number?: string | null;
+  date_of_incorporation?: string | null;
   place_of_incorporation?: string;
-  kra_pin?: string;
+  kra_pin?: string | null;
   registered_office_address?: string;
+  registered_office_city?: string;
+  registered_office_county?: string;
+  business_address?: string;
+  business_city?: string;
+  business_postal_code?: string;
   primary_contact_name?: string;
+  primary_contact_designation?: string;
   primary_contact_mobile?: string;
   primary_contact_email?: string;
   nature_of_business?: string;
+  source_of_funds?: string;
   beneficial_owners?: CorporateBeneficialOwner[];
 }
 
@@ -111,18 +135,41 @@ export interface KycDocumentChecklist {
 
 export interface ClientInvestmentObjective {
   client_id: string;
-  objective_name: string;
+  objective_name: InvestmentObjectiveName | string;
+  /** The text behind "Other (please specify)". */
+  details?: string;
 }
 
+/**
+ * The onboarding record. Section 4 and Parts B–D live here; Sections 2 and 3
+ * are `individual_details` or `corporate_details`. Dates are `YYYY-MM-DD`.
+ */
 export interface ClientProfile {
   client_id: string;
   user_id?: number | null;
   portal_user?: User | null;
   client_type: ClientType | string;
-  onboarding_status: OnboardingStatus | string;
+  // Section 4
   risk_tolerance: RiskTolerance | string;
+  investment_horizon?: InvestmentHorizon | string;
+  has_prior_investment_experience?: boolean;
+  prior_investment_experience?: string;
+  // Part B
+  declaration_accepted?: boolean;
+  declaration_signatory_name?: string;
+  declaration_signed_on?: string | null;
+  authorised_signatory_confirmed?: boolean;
+  company_seal_affixed?: boolean;
+  // Part C
+  terms_accepted?: boolean;
+  terms_signatory_name?: string;
+  terms_signed_on?: string | null;
+  // Part D
   account_officer_id: number;
   account_officer?: User;
+  date_received?: string | null;
+  remarks?: string;
+  onboarding_status: OnboardingStatus | string;
   created_at?: string;
   updated_at?: string;
   individual_details?: ClientIndividualDetail | null;
@@ -271,20 +318,98 @@ export interface LoginResponse {
   permissions: string[];
 }
 
-export interface CreateClientPayload {
-  client_type: ClientType;
-  risk_tolerance: RiskTolerance;
-  onboarding_status: OnboardingStatus;
-  full_legal_name?: string;
+/** One row of the Section 3 directors / beneficial owners table. */
+export interface BeneficialOwnerPayload {
+  full_legal_name: string;
+  nationality?: string;
+  kra_pin?: string;
   id_passport_number?: string;
+  residential_address?: string;
+  ownership_percentage?: number;
+}
+
+/**
+ * The CLIENT ONBOARDING FORM as the API takes it — one field per blank, in
+ * the form's order. POST creates; PATCH takes the same shape and a field left
+ * out keeps its value on file. Dates are `YYYY-MM-DD`.
+ */
+export interface ClientFormPayload {
+  // Section 1
+  client_type?: ClientType;
+
+  // Section 2: individual client details
+  full_legal_name?: string;
   date_of_birth?: string;
   nationality?: string;
+  id_passport_number?: string;
+  issuing_authority_and_date?: string;
+  residential_address?: string;
+  city?: string;
+  county?: string;
+  mailing_address?: string;
+  mailing_city?: string;
+  mailing_postal_code?: string;
+  mobile_number?: string;
+  email_address?: string;
+  occupation?: string;
+  employer_name?: string;
+
+  // Section 3: corporate client details
   company_name?: string;
   registration_number?: string;
   date_of_incorporation?: string;
+  place_of_incorporation?: string;
+  registered_office_address?: string;
+  registered_office_city?: string;
+  registered_office_county?: string;
+  business_address?: string;
+  business_city?: string;
+  business_postal_code?: string;
+  primary_contact_name?: string;
+  primary_contact_designation?: string;
+  primary_contact_mobile?: string;
+  primary_contact_email?: string;
+  nature_of_business?: string;
+  beneficial_owners?: BeneficialOwnerPayload[];
+
+  // Both sections
   kra_pin?: string;
-  objectives?: string[];
+  source_of_funds?: string;
+  bank_account?: {
+    bank_name: string;
+    account_name?: string;
+    account_number: string;
+    swift_bic_code?: string;
+  };
+
+  // Section 4
+  objectives?: InvestmentObjectiveName[];
+  other_objective?: string;
+  investment_horizon?: InvestmentHorizon;
+  risk_tolerance?: RiskTolerance;
+  has_prior_investment_experience?: boolean;
+  prior_investment_experience?: string;
+
+  // Part B
+  declaration_accepted?: boolean;
+  declaration_signatory_name?: string;
+  declaration_signed_on?: string;
+  authorised_signatory_confirmed?: boolean;
+  company_seal_affixed?: boolean;
+
+  // Part C
+  terms_accepted?: boolean;
+  terms_signatory_name?: string;
+  terms_signed_on?: string;
+
+  // Part D
+  date_received?: string;
+  remarks?: string;
+  onboarding_status?: OnboardingStatus;
 }
+
+/** @deprecated Use ClientFormPayload — kept for callers of the old name. */
+export type CreateClientPayload = ClientFormPayload;
 
 /** Session as stored in the httpOnly cookie and exposed to the UI. */
 export interface Session {

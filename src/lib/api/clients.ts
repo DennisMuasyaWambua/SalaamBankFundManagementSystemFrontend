@@ -2,19 +2,18 @@ import { api } from "./http";
 import { APP_ROUTES, BACKEND_ROUTES } from "./endpoints";
 import type {
   ClientBankAccount,
+  ClientFormPayload,
   ClientProfile,
-  CreateClientPayload,
   KycDocumentChecklist,
 } from "@/lib/types";
 
-export function createClient(payload: CreateClientPayload) {
+/** POST /api/clients — the whole onboarding form in one call. */
+export function createClient(payload: ClientFormPayload & { client_type: ClientFormPayload["client_type"] }) {
   return api.post<ClientProfile>(APP_ROUTES.proxy(BACKEND_ROUTES.clients.create), payload);
 }
 
-export function updateClient(
-  clientID: string,
-  payload: { risk_tolerance?: string; onboarding_status?: string },
-) {
+/** PATCH /api/clients/{id} — same shape; fields left out keep their value. */
+export function updateClient(clientID: string, payload: ClientFormPayload) {
   return api.patch<ClientProfile>(
     APP_ROUTES.proxy(BACKEND_ROUTES.clients.update(clientID)),
     payload,
