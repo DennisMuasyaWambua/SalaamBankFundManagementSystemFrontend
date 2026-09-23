@@ -8,6 +8,15 @@ import { addHolding } from "@/lib/api/funds";
 import { ApiError } from "@/lib/api/http";
 import { listCustodians } from "@/lib/api/operations";
 import { formatMoney } from "@/lib/format";
+import {
+  CURRENCIES,
+  INSTRUMENTS,
+  amount,
+  figuresFor,
+  instrumentRule,
+  emptyLine,
+  type HoldingLine,
+} from "@/lib/funds/holding-maths";
 import type { AssetClass, Custodian, FundClient, FundValuation } from "@/lib/types";
 
 /**
@@ -24,33 +33,6 @@ import type { AssetClass, Custodian, FundClient, FundValuation } from "@/lib/typ
  * and of its class is only known once the whole valuation is in, so the report
  * computes them.
  */
-
-/** How a holding is quoted decides how its price and cost apply. */
-const INSTRUMENTS: Array<{
-  code: string;
-  label: string;
-  /** Quoted per 100 of nominal, earns a profit rate, and accrues profit. */
-  perHundred: boolean;
-  rateRequired: boolean;
-}> = [
-  { code: "CA", label: "Cash and call", perHundred: true, rateRequired: false },
-  { code: "FD", label: "Wakala fixed deposit", perHundred: true, rateRequired: true },
-  { code: "SK", label: "Sukuk", perHundred: true, rateRequired: true },
-  { code: "UT", label: "Unit trust", perHundred: false, rateRequired: false },
-  { code: "EQ", label: "Equity", perHundred: false, rateRequired: false },
-  { code: "PR", label: "Property", perHundred: false, rateRequired: false },
-];
-
-const CURRENCIES = ["KES", "USD", "GBP", "EUR"];
-
-function amount(value: string): number {
-  const parsed = Number(value.replace(/,/g, ""));
-  return Number.isFinite(parsed) ? parsed : 0;
-}
-
-function round2(value: number): number {
-  return Math.round(value * 100) / 100;
-}
 
 export function HoldingDialog({
   fundID,
@@ -71,30 +53,16 @@ export function HoldingDialog({
   onClose: () => void;
   onDone: (message: string) => void;
 }) {
-  const [clientID, setClientID] = useState("");
-  const [securityCode, setSecurityCode] = useState("");
-  const [securityName, setSecurityName] = useState("");
-  const [instrument, setInstrument] = useState("FD");
-  const [assetClassCode, setAssetClassCode] = useState(classes[0]?.code ?? "");
-  const [counterparty, setCounterparty] = useState("");
-  const [region, setRegion] = useState("DOMESTIC");
-  const [maturity, setMaturity] = useState("");
-  const [profitRate, setProfitRate] = useState("");
-  const [holding, setHolding] = useState("");
-  const [marketPrice, setMarketPrice] = useState("");
-  const [averageCost, setAverageCost] = useState("");
-  const [holdingCurrency, setHoldingCurrency] = useState(currency);
-  const [exchangeRate, setExchangeRate] = useState("1");
-
-  // The three computed columns. Empty means "follow the figures"; anything
-  // typed is an override and is sent as given.
-  const [marketValue, setMarketValue] = useState("");
-  const [bookValue, setBookValue] = useState("");
-  const [accruedProfit, setAccruedProfit] = useState("");
-
+  const [line, setLine] = useState<HoldingLine>(() =>
+    emptyLine("single", { assetClassCode: classes[0]?.code ?? "", currency }),
+  );
   const [custodians, setCustodians] = useState<Custodian[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  function patch(changes: Partial<HoldingLine>) {
+    setLine((current) => ({ ...current, ...changes }));
+  }
 
   useEffect(() => {
     listCustodians()
@@ -102,54 +70,42 @@ export function HoldingDialog({
       .catch(() => undefined);
   }, []);
 
-  const rule = INSTRUMENTS.find((row) => row.code === instrument);
-  const perHundred = rule?.perHundred ?? true;
+  const rule = instrumentRule(line.instrument);
+  const perHundred = rule.perHundred;
   const active = participants.filter((row) => !row.exited_on);
-
-  // What the figures imply, before any override.
-  const units = amount(holding);
-  const price = amount(marketPrice);
-  const cost = amount(averageCost);
-  const impliedMarket =
-    units !== 0 && price !== 0 ? round2(perHundred ? (units * price) / 100 : units * price) : 0;
-  const impliedBook = perHundred ? round2(units) : cost !== 0 ? round2(units * cost) : 0;
-  const impliedAccrued = perHundred && impliedMarket !== 0 ? round2(impliedMarket - impliedBook) : 0;
-
-  const shownMarket = marketValue === "" ? impliedMarket : amount(marketValue);
-  const shownBook = bookValue === "" ? impliedBook : amount(bookValue);
-  const shownAccrued = accruedProfit === "" ? impliedAccrued : amount(accruedProfit);
+  const figures = figuresFor(line);
 
   async function submit() {
     setError(null);
-    if (!securityCode.trim() || !securityName.trim()) {
+    if (!line.securityCode.trim() || !line.securityName.trim()) {
       return setError("A holding needs a security code and name");
     }
-    if (rule?.rateRequired && amount(profitRate) === 0) {
+    if (rule.rateRequired && amount(line.profitRate) === 0) {
       return setError(`A ${rule.label.toLowerCase()} must carry the profit rate it earns`);
     }
 
     setSaving(true);
     try {
       await addHolding(fundID, valuation.id, {
-        security_code: securityCode.trim(),
-        security_name: securityName.trim(),
-        instrument_type: instrument,
-        asset_class_code: assetClassCode,
-        client_id: clientID || undefined,
-        region,
-        maturity_date: maturity || undefined,
-        profit_rate_pct: perHundred ? amount(profitRate) : 0,
-        holding: units,
-        market_price: price,
-        market_value: shownMarket,
-        book_value: shownBook,
-        accrued_profit: perHundred ? shownAccrued : 0,
-        average_cost: cost,
-        currency: holdingCurrency,
-        exchange_rate: amount(exchangeRate) || undefined,
-        counterparty: counterparty.trim() || undefined,
+        security_code: line.securityCode.trim(),
+        security_name: line.securityName.trim(),
+        instrument_type: line.instrument,
+        asset_class_code: line.assetClassCode,
+        client_id: line.clientID || undefined,
+        region: line.region,
+        maturity_date: line.maturity || undefined,
+        profit_rate_pct: perHundred ? amount(line.profitRate) : 0,
+        holding: amount(line.holding),
+        market_price: amount(line.marketPrice),
+        market_value: figures.market,
+        book_value: figures.book,
+        accrued_profit: figures.accrued,
+        average_cost: amount(line.averageCost),
+        currency: line.currency,
+        exchange_rate: amount(line.exchangeRate) || undefined,
+        counterparty: line.custodian.trim() || undefined,
       });
-      onDone(`${securityCode.trim()} recorded against the valuation.`);
+      onDone(`${line.securityCode.trim()} recorded against the valuation.`);
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : "The holding could not be recorded");
       setSaving(false);
@@ -184,7 +140,7 @@ export function HoldingDialog({
               : "No clients admitted yet — the holding will be pooled."
           }
         >
-          <Select value={clientID} onChange={(event) => setClientID(event.target.value)}>
+          <Select value={line.clientID} onChange={(event) => patch({ clientID: event.target.value })}>
             <option value="">Pooled across the fund</option>
             {active.map((row) => (
               <option key={row.id} value={row.client_id}>
@@ -195,7 +151,7 @@ export function HoldingDialog({
         </Field>
 
         <Field label="Instrument type">
-          <Select value={instrument} onChange={(event) => setInstrument(event.target.value)}>
+          <Select value={line.instrument} onChange={(event) => patch({ instrument: event.target.value })}>
             {INSTRUMENTS.map((option) => (
               <option key={option.code} value={option.code}>
                 {option.label}
@@ -206,16 +162,16 @@ export function HoldingDialog({
 
         <Field label="Security code">
           <Input
-            value={securityCode}
-            onChange={(event) => setSecurityCode(event.target.value)}
+            value={line.securityCode}
+            onChange={(event) => patch({ securityCode: event.target.value })}
             placeholder="FDGA215B"
           />
         </Field>
 
         <Field label="Security name">
           <Input
-            value={securityName}
-            onChange={(event) => setSecurityName(event.target.value)}
+            value={line.securityName}
+            onChange={(event) => patch({ securityName: event.target.value })}
             placeholder="Gulf African wakala deposit"
           />
         </Field>
@@ -225,8 +181,8 @@ export function HoldingDialog({
           hint="From the investment universe; the fund must be permitted to hold it."
         >
           <Select
-            value={assetClassCode}
-            onChange={(event) => setAssetClassCode(event.target.value)}
+            value={line.assetClassCode}
+            onChange={(event) => patch({ assetClassCode: event.target.value })}
           >
             {classes.map((assetClass) => (
               <option key={assetClass.id} value={assetClass.code}>
@@ -242,8 +198,8 @@ export function HoldingDialog({
         >
           <Input
             list="custodian-register"
-            value={counterparty}
-            onChange={(event) => setCounterparty(event.target.value)}
+            value={line.custodian}
+            onChange={(event) => patch({ custodian: event.target.value })}
             placeholder="Gulf African Bank"
           />
           <datalist id="custodian-register">
@@ -254,14 +210,18 @@ export function HoldingDialog({
         </Field>
 
         <Field label="Region">
-          <Select value={region} onChange={(event) => setRegion(event.target.value)}>
+          <Select value={line.region} onChange={(event) => patch({ region: event.target.value })}>
             <option value="DOMESTIC">Domestic</option>
             <option value="GLOBAL">Global</option>
           </Select>
         </Field>
 
         <Field label="Maturity date" hint="On or after the valuation date.">
-          <Input type="date" value={maturity} onChange={(event) => setMaturity(event.target.value)} />
+          <Input
+            type="date"
+            value={line.maturity}
+            onChange={(event) => patch({ maturity: event.target.value })}
+          />
         </Field>
 
         <Field
@@ -276,9 +236,9 @@ export function HoldingDialog({
         >
           <Input
             inputMode="decimal"
-            value={profitRate}
+            value={line.profitRate}
             disabled={!perHundred}
-            onChange={(event) => setProfitRate(event.target.value)}
+            onChange={(event) => patch({ profitRate: event.target.value })}
           />
         </Field>
 
@@ -288,8 +248,8 @@ export function HoldingDialog({
         >
           <Input
             inputMode="decimal"
-            value={holding}
-            onChange={(event) => setHolding(event.target.value)}
+            value={line.holding}
+            onChange={(event) => patch({ holding: event.target.value })}
           />
         </Field>
 
@@ -299,23 +259,23 @@ export function HoldingDialog({
         >
           <Input
             inputMode="decimal"
-            value={marketPrice}
-            onChange={(event) => setMarketPrice(event.target.value)}
+            value={line.marketPrice}
+            onChange={(event) => patch({ marketPrice: event.target.value })}
           />
         </Field>
 
         <Field label="Average cost" hint={perHundred ? "Optional." : "Per unit; sets the book value."}>
           <Input
             inputMode="decimal"
-            value={averageCost}
-            onChange={(event) => setAverageCost(event.target.value)}
+            value={line.averageCost}
+            onChange={(event) => patch({ averageCost: event.target.value })}
           />
         </Field>
 
         <Field label="Currency">
           <Select
-            value={holdingCurrency}
-            onChange={(event) => setHoldingCurrency(event.target.value)}
+            value={line.currency}
+            onChange={(event) => patch({ currency: event.target.value })}
           >
             {CURRENCIES.map((option) => (
               <option key={option}>{option}</option>
@@ -326,15 +286,15 @@ export function HoldingDialog({
         <Field
           label="Exchange rate"
           hint={
-            holdingCurrency === currency
+            line.currency === currency
               ? `Same as the fund's ${currency}.`
-              : `Shillings per ${holdingCurrency}; the published rate is used when left at 1.`
+              : `Shillings per ${line.currency}; the published rate is used when left at 1.`
           }
         >
           <Input
             inputMode="decimal"
-            value={exchangeRate}
-            onChange={(event) => setExchangeRate(event.target.value)}
+            value={line.exchangeRate}
+            onChange={(event) => patch({ exchangeRate: event.target.value })}
           />
         </Field>
       </FormGrid>
@@ -349,28 +309,28 @@ export function HoldingDialog({
       <FormGrid>
         <Computed
           label="Market value"
-          value={marketValue}
-          implied={impliedMarket}
-          shown={shownMarket}
-          currency={holdingCurrency}
-          onChange={setMarketValue}
+          value={line.marketValue}
+          implied={figures.impliedMarket}
+          shown={figures.market}
+          currency={line.currency}
+          onChange={(value) => patch({ marketValue: value })}
         />
         <Computed
           label="Book value"
-          value={bookValue}
-          implied={impliedBook}
-          shown={shownBook}
-          currency={holdingCurrency}
-          onChange={setBookValue}
+          value={line.bookValue}
+          implied={figures.impliedBook}
+          shown={figures.book}
+          currency={line.currency}
+          onChange={(value) => patch({ bookValue: value })}
         />
         <Computed
           label="Accrued profit"
-          value={accruedProfit}
-          implied={impliedAccrued}
-          shown={shownAccrued}
-          currency={holdingCurrency}
+          value={line.accruedProfit}
+          implied={figures.impliedAccrued}
+          shown={figures.accrued}
+          currency={line.currency}
           disabled={!perHundred}
-          onChange={setAccruedProfit}
+          onChange={(value) => patch({ accruedProfit: value })}
         />
         <Field label="Share of the fund and of its class">
           <p className="muted m-0">
