@@ -91,7 +91,8 @@ of that is a security boundary — the Go routes enforce the same permissions re
 | Administration (users, roles, role assignment) | `/api/admin…` |
 | Accounting (all ten tabs) | `/api/accounting/…` |
 | Audit Trail | `GET /api/audit` |
-| Property, Sukuk, Fixed Deposits, Special Fund, Financing, Pipeline | tables are prototype figures; their **create** actions write real orders |
+| Property (register, tenants & leases, documents, rent collection, expenses, valuations) | `/api/property/…` |
+| Sukuk, Fixed Deposits, Special Fund, Financing, Pipeline | tables are prototype figures; their **create** actions write real orders |
 | Cash, Maturity, Shariah, Risk, Compliance | prototype tables from `src/lib/demo/` |
 
 Every screen states its source in the header, so nothing on a demo can be mistaken for a real
@@ -104,6 +105,25 @@ separate property, sukuk, placement or financing tables. So "Buy / Sell Sukuk", 
 "Add Property", "New Special Fund Investment", "New Financing" and "New Opportunity" are all the
 same `OrderCaptureModal`, parameterised by asset class and side, writing to `POST /api/orders`.
 Each one enters the maker-checker-approver queue like any other order.
+
+### The property module
+
+`/property` is one card driven by a lifecycle strip — Properties, Tenants &
+Leases, Documents, Rent Collection, Expenses, Valuations — with the actions
+each stage offers beside it. The module keeps no ledger of its own: a rent
+invoice is an accounting `Invoice` (kind "Rent") linked to its lease, a rent
+receipt is the same receive-payment posting the receivables tab uses, and an
+expense is a `Bill` linked to the property. Both post the moment they are
+saved, so they need `accounting:write`, while the register itself (property,
+tenant, lease, valuation, document) needs `portfolios:write`. Rent posts to
+1150 / 4000 and costs to 5100 / 2200 — those accounts must exist in the
+chart of accounts, and the modal says so.
+
+Amount fields on the property forms are `CalcInput`s (`components/ui`): type
+`52894.40/4` or `=1.5m*129.5` and the field works it out on Enter or blur,
+the way a spreadsheet cell does. The parser in `lib/calc.ts` handles numbers,
+`+ − × ÷ ^`, brackets, `%` and the `k`/`m`/`b` shorthands; nothing is ever
+passed to `eval`.
 
 ### The accounting hub
 
@@ -155,9 +175,11 @@ src/
     auth/callback/     OAuth landing route
   components/
     layout/            sidebar (permission-filtered), topbar
-    ui/                card, table, pill, modal, form, charts, workflow, toolbar
+    ui/                card, table, pill, modal, form, calc-input, charts, workflow, toolbar
     auth/              Google button
+    dashboard/         profit trend chart, AUM share tables
     investments/       order capture modal
+    property/          lifecycle workspace and the add property / tenant / lease / invoice / payment / expense / valuation / document forms
   lib/
     api/               http client, endpoint+permission list, server-side reads
     auth/              session cookie, user/permission context

@@ -49,16 +49,23 @@ const TABS = [
 
 type TabKey = (typeof TABS)[number]["key"];
 
+function isTabKey(value: string | undefined): value is TabKey {
+  return TABS.some((item) => item.key === value);
+}
+
 export function AccountingWorkspace({
   initialSummary,
   portfolios,
   accounts,
+  initialTab,
 }: {
   initialSummary: AccountingSummary | null;
   portfolios: PortfolioOption[];
   accounts: LedgerAccount[];
+  /** From ?tab=, so a link — the global search, say — can open one panel. */
+  initialTab?: string;
 }) {
-  const [tab, setTab] = useState<TabKey>("overview");
+  const [tab, setTab] = useState<TabKey>(isTabKey(initialTab) ? initialTab : "overview");
   const [summary, setSummary] = useState(initialSummary);
   const [modalOpen, setModalOpen] = useState(false);
   const [modalType, setModalType] = useState<TransactionType | undefined>();

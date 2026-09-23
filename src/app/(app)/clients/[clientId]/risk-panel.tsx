@@ -1,0 +1,293 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { Card } from "@/components/ui/card";
+import { Field, FormError, FormGrid, FormSuccess, Textarea } from "@/components/ui/form";
+import { Modal } from "@/components/ui/modal";
+import { Pill, type PillTone } from "@/components/ui/pill";
+import { PERMISSIONS } from "@/lib/api/endpoints";
+import { ApiError } from "@/lib/api/http";
+import { requestKycException, startScreening } from "@/lib/api/risk";
+import { useAuth } from "@/lib/auth/auth-context";
+import { formatDate, formatKsh } from "@/lib/format";
+import type { Eligibility } from "@/lib/types";
+
+/**
+ * Where this client stands against the portfolio gate, on the client's own
+ * file rather than in a risk queue — so whoever is looking at the file can see
+ * what is outstanding and act on it without leaving the screen.
+ */
+
+const RATING_TONES: Record<string, PillTone> = {
+  UNASSESSED: "grey",
+  LOW: "green",
+  MEDIUM: "amber",
+  HIGH: "red",
+  PROHIBITED: "red",
+};
+
+export function RiskPanel({
+  clientID,
+  eligibility,
+}: {
+  clientID: string;
+  eligibility: Eligibility | null;
+}) {
+  const router = useRouter();
+  const { can } = useAuth();
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [starting, setStarting] = useState(false);
+
+  if (!eligibility) {
+    return (
+      <Card title="Risk and eligibility">
+        <p className="muted">
+          The gate could not be read for this client. Your role may not grant `clients:read` on
+          the risk records.
+        </p>
+      </Card>
+    );
+  }
+
+  const canScreen = can(PERMISSIONS.complianceRiskScreen);
+  const canRequestException = can(PERMISSIONS.kycExceptionRequest);
+  const { kyc, compliance, financial } = eligibility;
+
+  async function beginScreening() {
+    setStarting(true);
+    try {
+      const view = await startScreening(clientID);
+      router.push(`/risk/compliance/${view.id}`);
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "A screening could not be started");
+      setStarting(false);
+    }
+  }
+
+  return (
+    <>
+      <Card
+        title="Risk and eligibility"
+        action={
+          <div className="flex gap-2 flex-wrap">
+            {compliance.screening_id ? (
+              <Link
+                className="btn-secondary no-underline"
+                href={`/risk/compliance/${compliance.screening_id}`}
+              >
+                Open the screening
+              </Link>
+            ) : canScreen ? (
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={beginScreening}
+                disabled={starting}
+              >
+                {starting ? "Starting…" : "Start a screening"}
+              </button>
+            ) : null}
+            {financial.assessment_id ? (
+              <Link
+                className="btn-secondary no-underline"
+                href={`/risk/financial/${financial.assessment_id}`}
+              >
+                Open the assessment
+              </Link>
+            ) : null}
+            {!eligibility.advisory && !kyc.met && canRequestException ? (
+              <button type="button" className="btn-secondary" onClick={() => setAsking(true)}>
+                Ask for an override
+              </button>
+            ) : null}
+          </div>
+        }
+      >
+        <FormError message={error} />
+        <FormSuccess message={message} />
+
+        <div className="flex items-center gap-2 flex-wrap mb-3">
+          <Pill tone={eligibility.eligible ? "green" : eligibility.advisory ? "blue" : "red"}>
+            {eligibility.state.replace(/_/g, " ")}
+          </Pill>
+          <Pill tone={RATING_TONES[eligibility.overall_risk_rating] ?? "grey"}>
+            Overall risk {eligibility.overall_risk_rating}
+          </Pill>
+          {eligibility.reason ? <span className="muted">{eligibility.reason}</span> : null}
+        </div>
+
+        {eligibility.advisory ? (
+          <p className="muted mt-0 mb-3">
+            A historical client. KYC was never a requirement for them, so these rows are shown for
+            information and none of them is enforced.
+          </p>
+        ) : null}
+
+        <ul className="list-none m-0 p-0 divide-y divide-line">
+          <Row
+            met={kyc.met}
+            advisory={eligibility.advisory}
+            title={`KYC ${kyc.score.toFixed(1)}% against a ${kyc.threshold}% threshold`}
+            detail={
+              kyc.outstanding.length
+                ? `Outstanding: ${kyc.outstanding.slice(0, 5).join(", ")}${kyc.outstanding.length > 5 ? ` and ${kyc.outstanding.length - 5} more` : ""}`
+                : "Nothing outstanding"
+            }
+          />
+          <Row
+            met={compliance.met}
+            advisory={eligibility.advisory}
+            title={`Compliance screening — ${compliance.state.replace(/_/g, " ").toLowerCase()}`}
+            detail={[
+              `Rating ${compliance.rating}`,
+              compliance.outcome ? `outcome ${compliance.outcome}` : null,
+              compliance.valid_until ? `valid to ${formatDate(compliance.valid_until)}` : null,
+              compliance.stale ? "directors changed since the case was run" : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          />
+          <Row
+            met={financial.met}
+            advisory={eligibility.advisory}
+            title={`Financial assessment — ${financial.state.replace(/_/g, " ").toLowerCase()}`}
+            detail={
+              financial.required
+                ? [
+                    `Rating ${financial.rating}`,
+                    financial.assessed_capacity
+                      ? `capacity ${formatKsh(financial.assessed_capacity)}`
+                      : null,
+                    financial.valid_until ? `valid to ${formatDate(financial.valid_until)}` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")
+                : "Not required at this placement size"
+            }
+          />
+        </ul>
+
+        {eligibility.kyc_exception ? (
+          <p className="muted mt-3 mb-0">
+            KYC override {eligibility.kyc_exception.status.toLowerCase()}
+            {eligibility.kyc_exception.expires_at
+              ? `, expires ${formatDate(eligibility.kyc_exception.expires_at)}`
+              : ""}
+            {eligibility.kyc_exception.justification
+              ? ` — ${eligibility.kyc_exception.justification}`
+              : ""}
+          </p>
+        ) : null}
+      </Card>
+
+      {asking ? (
+        <ExceptionDialog
+          clientID={clientID}
+          onClose={() => setAsking(false)}
+          onDone={(text) => {
+            setAsking(false);
+            setMessage(text);
+            setError(null);
+            router.refresh();
+          }}
+          onFailed={(text) => {
+            setError(text);
+            setMessage(null);
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function Row({
+  met,
+  advisory,
+  title,
+  detail,
+}: {
+  met: boolean;
+  advisory: boolean;
+  title: string;
+  detail: string;
+}) {
+  return (
+    <li className="py-2 flex items-start gap-2 flex-wrap">
+      <Pill tone={met ? "green" : advisory ? "grey" : "red"}>{met ? "Met" : "Outstanding"}</Pill>
+      <span className="font-semibold">{title}</span>
+      <span className="muted ml-auto">{detail}</span>
+    </li>
+  );
+}
+
+function ExceptionDialog({
+  clientID,
+  onClose,
+  onDone,
+  onFailed,
+}: {
+  clientID: string;
+  onClose: () => void;
+  onDone: (message: string) => void;
+  onFailed: (message: string) => void;
+}) {
+  const [justification, setJustification] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  async function submit() {
+    setSaving(true);
+    try {
+      const exception = await requestKycException(clientID, {
+        justification: justification.trim(),
+        risk_accepted: true,
+      });
+      onDone(
+        `Override requested and awaiting Compliance${
+          exception.expires_at ? `; it would run to ${formatDate(exception.expires_at)}` : ""
+        }.`,
+      );
+    } catch (cause) {
+      onFailed(cause instanceof ApiError ? cause.message : "The override could not be requested");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Ask for a KYC override"
+      description="A time-boxed override lets a client below the threshold be activated. Compliance approves it — never the person who asked — and whoever activates the portfolio acknowledges the risk that was accepted."
+      footer={
+        <>
+          <button type="button" className="btn-secondary" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="button" className="btn-primary" onClick={submit} disabled={saving}>
+            {saving ? "Sending…" : "Request the override"}
+          </button>
+        </>
+      }
+    >
+      <FormGrid>
+        <Field
+          label="Why this client should be activated anyway"
+          full
+          hint="What is missing, why it is outstanding, and when it is expected."
+        >
+          <Textarea
+            rows={4}
+            value={justification}
+            onChange={(event) => setJustification(event.target.value)}
+            placeholder="Certified ID copy is in transit from the branch; everything else is on file and verified."
+          />
+        </Field>
+      </FormGrid>
+    </Modal>
+  );
+}

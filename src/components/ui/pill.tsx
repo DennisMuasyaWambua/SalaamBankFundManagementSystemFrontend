@@ -7,10 +7,10 @@ export function Pill({ tone = "grey", children }: { tone?: PillTone; children: R
 }
 
 const TONE_BY_KEYWORD: Array<[RegExp, PillTone]> = [
-  [/^(active|complete|completed|approved|passed|pass|matched|current|within|normal|verified)$/i, "green"],
-  [/^(pending|pending_approval|review due|monitor|near limit|processing_review|suspended)$/i, "amber"],
-  [/^(overdue|rejected|breach|failed|exception|error)$/i, "red"],
-  [/^(processing|submitted|in progress|settlement|draft)$/i, "blue"],
+  [/^(active|complete|completed|approved|passed|pass|matched|current|within|normal|verified|paid)$/i, "green"],
+  [/^(pending|pending_approval|review due|monitor|near limit|processing_review|suspended|part paid)$/i, "amber"],
+  [/^(overdue|rejected|breach|failed|exception|error|expired)$/i, "red"],
+  [/^(processing|submitted|in progress|settlement|draft|upcoming)$/i, "blue"],
 ];
 
 /** Maps a backend status string onto the prototype's pill colours. */

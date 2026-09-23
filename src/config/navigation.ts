@@ -25,20 +25,43 @@ export const NAVIGATION: NavSection[] = [
     ],
   },
   {
-    title: "CLIENT & FUND SETUP",
+    // Taking a client on: the file, what it is screened against, and whether
+    // it stands up. These belong together because they are one piece of work.
+    title: "CLIENT SETUP",
     items: [
       { label: "Clients", href: "/clients", icon: "♙", permission: PERMISSIONS.clientsRead },
-      { label: "Funds / Portfolios", href: "/portfolios", icon: "◉", permission: PERMISSIONS.portfoliosRead },
-      { label: "IPS & Mandates", href: "/ips", icon: "▤", permission: PERMISSIONS.portfoliosRead },
+      {
+        label: "Compliance Risk",
+        href: "/risk/compliance",
+        icon: "⛨",
+        permission: PERMISSIONS.complianceRiskRead,
+      },
+      {
+        label: "Financial Risk",
+        href: "/risk/financial",
+        icon: "⌸",
+        permission: PERMISSIONS.financialRiskRead,
+      },
+      { label: "KYC Monitoring", href: "/kyc", icon: "⚑", permission: PERMISSIONS.clientsRead },
+      { label: "CMA / RBA Compliance", href: "/compliance", icon: "✓", permission: PERMISSIONS.complianceRead },
     ],
   },
   {
     title: "INVESTMENT MANAGEMENT",
     items: [
+      { label: "Funds", href: "/funds", icon: "◎", permission: PERMISSIONS.fundsRead },
+      { label: "Portfolios", href: "/portfolios", icon: "◉", permission: PERMISSIONS.portfoliosRead },
+      { label: "IPS & Mandates", href: "/ips", icon: "▤", permission: PERMISSIONS.ipsRead },
+      {
+        label: "Investment Universe",
+        href: "/asset-classes",
+        icon: "◫",
+        permission: PERMISSIONS.portfoliosRead,
+      },
       { label: "Investment Pipeline", href: "/pipeline", icon: "◇", permission: PERMISSIONS.ordersRead },
       { label: "Property", href: "/property", icon: "⌂", permission: PERMISSIONS.portfoliosRead },
       { label: "Sukuk", href: "/sukuk", icon: "◆", permission: PERMISSIONS.portfoliosRead },
-      { label: "Fixed Deposits", href: "/fixed-deposits", icon: "▣", permission: PERMISSIONS.portfoliosRead },
+      { label: "Wakala Fixed Deposits", href: "/fixed-deposits", icon: "▣", permission: PERMISSIONS.portfoliosRead },
       { label: "Special Fund", href: "/special-fund", icon: "●", permission: PERMISSIONS.portfoliosRead },
       { label: "Private Financing", href: "/financing", icon: "◈", permission: PERMISSIONS.portfoliosRead },
     ],
@@ -57,8 +80,14 @@ export const NAVIGATION: NavSection[] = [
     title: "CONTROL",
     items: [
       { label: "Shariah", href: "/shariah", icon: "☪", permission: PERMISSIONS.shariahReview },
-      { label: "Risk & Limits", href: "/risk", icon: "⚖", permission: PERMISSIONS.riskRead },
-      { label: "CMA / RBA Compliance", href: "/compliance", icon: "✓", permission: PERMISSIONS.complianceRead },
+      // The Board's own register of limits, rather than any one client's
+      // assessment against them.
+      {
+        label: "Risk Appetite",
+        href: "/risk",
+        icon: "⚖",
+        permission: PERMISSIONS.riskAppetiteRead,
+      },
       { label: "Approvals", href: "/approvals", icon: "☑", permission: PERMISSIONS.approvalsRead },
       { label: "Audit Trail", href: "/audit", icon: "⌕", permission: PERMISSIONS.auditRead },
     ],

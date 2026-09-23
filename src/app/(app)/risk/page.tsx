@@ -1,51 +1,53 @@
 import type { Metadata } from "next";
-import { Card } from "@/components/ui/card";
-import { ProgressBar } from "@/components/ui/charts";
-import { DataSourceNote } from "@/components/ui/feedback";
+import { ApiErrorPanel, DataSourceNote } from "@/components/ui/feedback";
 import { PageHeader } from "@/components/ui/page-header";
-import { StatusPill } from "@/components/ui/pill";
-import { DataTable, type Column } from "@/components/ui/table";
-import { RISK_LIMITS, type DemoRiskLimit } from "@/lib/demo/control";
+import { BACKEND_ROUTES } from "@/lib/api/endpoints";
+import { getFromBackend } from "@/lib/api/server";
+import type { RiskAppetiteVersion, RiskAppetiteView, RiskLimitStatus } from "@/lib/types";
+import { RiskAppetiteRegister } from "./risk-appetite-register";
 
-export const metadata: Metadata = { title: "Risk & Limits | Salaam Fund Management" };
+export const metadata: Metadata = { title: "Risk Appetite | Salaam Fund Management" };
 
-const columns: Column<DemoRiskLimit>[] = [
-  { header: "Risk Limit", cell: (row) => row.limitName },
-  { header: "Limit", cell: (row) => row.limit, align: "right" },
-  { header: "Current", cell: (row) => row.current, align: "right" },
-  {
-    header: "Utilisation",
-    cell: (row) => (
-      <div className="flex items-center gap-2 min-w-[140px]">
-        <div className="flex-1">
-          <ProgressBar value={row.utilisation} />
-        </div>
-        <span>{row.utilisation}%</span>
-      </div>
-    ),
-  },
-  { header: "Status", cell: (row) => <StatusPill status={row.status} /> },
-];
+/**
+ * The Board risk appetite register. Every threshold the platform enforces —
+ * the KYC gate, the screening validity window, the financial capacity ratios,
+ * the concentration and liquidity limits — is a row here rather than a
+ * constant in code, so the Board can move one without a release.
+ */
+export default async function RiskPage() {
+  const [current, dashboard, versions, draft] = await Promise.all([
+    getFromBackend<RiskAppetiteView>(BACKEND_ROUTES.riskAppetite.current),
+    getFromBackend<RiskLimitStatus[]>(BACKEND_ROUTES.riskAppetite.dashboard),
+    getFromBackend<RiskAppetiteVersion[]>(BACKEND_ROUTES.riskAppetite.versions),
+    getFromBackend<RiskAppetiteView>(`${BACKEND_ROUTES.riskAppetite.current}?version=draft`),
+  ]);
 
-export default function RiskPage() {
+  if (current.forbidden) {
+    return (
+      <>
+        <PageHeader
+          title="Risk Appetite"
+          description="The limits the Board sets and the platform enforces."
+        />
+        <ApiErrorPanel error={current.error} forbidden />
+      </>
+    );
+  }
+
   return (
     <>
       <PageHeader
-        title="Risk & Limits"
-        description="Automated pre-trade and post-trade monitoring against approved limits."
-        actions={
-          <>
-            <DataSourceNote endpoint="GET /api/risk/limits" />
-            <button type="button" className="btn-secondary" disabled>
-              Limit Report
-            </button>
-          </>
-        }
+        title="Risk Appetite"
+        description="The Risk Appetite Statement as data: every limit the platform reads, what it currently measures, and the versions behind it. Editing works on a draft — the published figures the gates read are never changed in place."
+        actions={<DataSourceNote live endpoint="GET /api/risk-appetite" />}
       />
-
-      <Card>
-        <DataTable columns={columns} rows={RISK_LIMITS} rowKey={(row) => row.limitName} />
-      </Card>
+      <ApiErrorPanel error={current.error ?? dashboard.error} />
+      <RiskAppetiteRegister
+        published={current.data}
+        measured={dashboard.data ?? []}
+        versions={versions.data ?? []}
+        openDraft={draft.data}
+      />
     </>
   );
 }

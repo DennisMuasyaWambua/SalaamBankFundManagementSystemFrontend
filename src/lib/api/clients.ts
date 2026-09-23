@@ -2,19 +2,23 @@ import { api } from "./http";
 import { APP_ROUTES, BACKEND_ROUTES } from "./endpoints";
 import type {
   ClientBankAccount,
+  ClientFormPayload,
+  ClientKyc,
   ClientProfile,
-  CreateClientPayload,
+  KycAlert,
   KycDocumentChecklist,
+  KycDocumentType,
+  KycMonitorRow,
+  KycSweepSummary,
 } from "@/lib/types";
 
-export function createClient(payload: CreateClientPayload) {
+/** POST /api/clients — the whole onboarding form in one call. */
+export function createClient(payload: ClientFormPayload & { client_type: ClientFormPayload["client_type"] }) {
   return api.post<ClientProfile>(APP_ROUTES.proxy(BACKEND_ROUTES.clients.create), payload);
 }
 
-export function updateClient(
-  clientID: string,
-  payload: { risk_tolerance?: string; onboarding_status?: string },
-) {
+/** PATCH /api/clients/{id} — same shape; fields left out keep their value. */
+export function updateClient(clientID: string, payload: ClientFormPayload) {
   return api.patch<ClientProfile>(
     APP_ROUTES.proxy(BACKEND_ROUTES.clients.update(clientID)),
     payload,
@@ -37,14 +41,90 @@ export function addBankAccount(
   );
 }
 
+/** GET /api/clients/{id}/documents — the Part D checklist with the copy on file. */
+export function listKycDocuments(clientID: string) {
+  return api.get<KycDocumentChecklist[]>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.clients.documents(clientID)),
+  );
+}
+
+/**
+ * POST /api/clients/{id}/documents (multipart) — files a copy of a checklist
+ * document. `description` names the director for a director's ID, or says
+ * what an "Other" document is.
+ */
+export function uploadKycDocument(
+  clientID: string,
+  file: File,
+  fields: { document_type: KycDocumentType; description?: string; expires_at?: string },
+) {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  form.append("document_type", fields.document_type);
+  if (fields.description) form.append("description", fields.description);
+  if (fields.expires_at) form.append("expires_at", fields.expires_at);
+  return api.upload<KycDocumentChecklist>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.clients.documents(clientID)),
+    form,
+  );
+}
+
+/** POST /api/clients/{id}/documents (JSON) — records a copy held elsewhere, by link. */
 export function addDocument(
   clientID: string,
-  payload: { document_type: string; document_url?: string },
+  payload: { document_type: KycDocumentType; description?: string; document_url?: string },
 ) {
   return api.post<KycDocumentChecklist>(
     APP_ROUTES.proxy(BACKEND_ROUTES.clients.documents(clientID)),
     payload,
   );
+}
+
+/** PATCH /api/clients/{id}/documents/{checklistID} — correct expiry ("none" clears) or description. */
+export function updateKycDocument(
+  clientID: string,
+  checklistID: string,
+  payload: { description?: string; expires_at?: string },
+) {
+  return api.patch<KycDocumentChecklist>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.clients.document(clientID, checklistID)),
+    payload,
+  );
+}
+
+/** DELETE /api/clients/{id}/documents/{checklistID} — refused once verified. */
+export function deleteKycDocument(clientID: string, checklistID: string) {
+  return api.delete<void>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.clients.document(clientID, checklistID)),
+  );
+}
+
+/** GET /api/clients/{id}/kyc — the file scored against the checklist, with open alerts. */
+export function getClientKyc(clientID: string) {
+  return api.get<ClientKyc>(APP_ROUTES.proxy(BACKEND_ROUTES.clients.kyc(clientID)));
+}
+
+/** GET /api/kyc/monitor */
+export function getKycMonitor(filters: { source?: string; status?: string } = {}) {
+  const query = new URLSearchParams();
+  if (filters.source) query.set("source", filters.source);
+  if (filters.status) query.set("status", filters.status);
+  const suffix = query.toString() ? `?${query}` : "";
+  return api.get<KycMonitorRow[]>(APP_ROUTES.proxy(BACKEND_ROUTES.kyc.monitor) + suffix);
+}
+
+/** GET /api/kyc/alerts */
+export function listKycAlerts(filters: { client_id?: string; include_resolved?: boolean } = {}) {
+  const query = new URLSearchParams();
+  if (filters.client_id) query.set("client_id", filters.client_id);
+  if (filters.include_resolved) query.set("include_resolved", "true");
+  const suffix = query.toString() ? `?${query}` : "";
+  return api.get<KycAlert[]>(APP_ROUTES.proxy(BACKEND_ROUTES.kyc.alerts) + suffix);
+}
+
+/** POST /api/kyc/alerts/run — run the daily sweep now. */
+export function runKycSweep() {
+  return api.post<KycSweepSummary>(APP_ROUTES.proxy(BACKEND_ROUTES.kyc.runSweep));
 }
 
 export function verifyDocument(clientID: string, checklistID: string) {

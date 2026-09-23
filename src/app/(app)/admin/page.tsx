@@ -8,21 +8,24 @@ import { BACKEND_ROUTES } from "@/lib/api/endpoints";
 import { getFromBackend } from "@/lib/api/server";
 import { formatDate } from "@/lib/format";
 import { ADMIN_CARDS } from "@/lib/demo/reporting";
-import type { Role, User } from "@/lib/types";
+import type { Permission, Role, User } from "@/lib/types";
+import { RolePermissionsEditor } from "./role-permissions";
 import { RoleSelect } from "./role-select";
+import { UserActions } from "./user-actions";
 
 export const metadata: Metadata = { title: "Administration | Salaam Fund Management" };
 
 export default async function AdminPage() {
-  const [users, roles] = await Promise.all([
+  const [users, roles, permissions] = await Promise.all([
     getFromBackend<User[]>(BACKEND_ROUTES.admin.users),
     getFromBackend<Role[]>(BACKEND_ROUTES.admin.roles),
+    getFromBackend<Permission[]>(BACKEND_ROUTES.admin.permissions),
   ]);
 
   if (users.forbidden) {
     return (
       <>
-        <PageHeader title="Administration" description="User and role management." />
+        <PageHeader title="Administration" description="User accounts and role management." />
         <ApiErrorPanel error={users.error} forbidden />
       </>
     );
@@ -36,12 +39,21 @@ export default async function AdminPage() {
     {
       header: "Sign-in",
       cell: (row) => (
-        <Pill tone={row.provider === "GOOGLE" ? "blue" : "grey"}>
-          {row.provider === "GOOGLE" ? "Google" : "Password"}
+        <Pill tone={row.provider === "MICROSOFT" ? "blue" : "grey"}>
+          {row.provider === "MICROSOFT" ? "Microsoft" : "Password"}
         </Pill>
       ),
     },
     { header: "Last seen", cell: (row) => formatDate(row.last_login_at) },
+    {
+      header: "Status",
+      cell: (row) =>
+        row.suspended_at ? (
+          <Pill tone="red">Suspended {formatDate(row.suspended_at)}</Pill>
+        ) : (
+          <Pill tone="green">Active</Pill>
+        ),
+    },
     {
       header: "Role",
       cell: (row) =>
@@ -51,17 +63,22 @@ export default async function AdminPage() {
           (row.role?.name ?? "—")
         ),
     },
+    { header: "Account", cell: (row) => <UserActions user={row} /> },
   ];
 
   return (
     <>
       <PageHeader
         title="Administration"
-        description="System configuration, roles, workflows, documents, integrations and data controls."
+        description="User accounts, roles, workflows, documents, integrations and data controls."
         actions={<DataSourceNote live endpoint="GET /api/admin/users" />}
       />
 
       <Card title="Users and roles" className="mb-3.5">
+        <p className="muted mt-0 mb-3">
+          Suspending an account locks it out on its next request and can be undone. Deleting is
+          permanent, and is refused for anyone the business records still refer to.
+        </p>
         <ApiErrorPanel error={users.error} />
         <DataTable
           columns={columns}
@@ -73,27 +90,15 @@ export default async function AdminPage() {
 
       {roles.data && roles.data.length > 0 ? (
         <Card title="Role permissions" className="mb-3.5">
-          <div className="grid gap-3 grid-cols-1 lg:grid-cols-2">
-            {roles.data.map((role) => (
-              <div key={role.id} className="border border-line rounded-lg p-3">
-                <div className="flex items-center justify-between mb-2">
-                  <b>{role.name}</b>
-                  <span className="muted">{role.permissions?.length ?? 0} permissions</span>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {(role.permissions ?? []).length === 0 ? (
-                    <span className="muted">No access granted</span>
-                  ) : (
-                    role.permissions?.map((permission) => (
-                      <Pill key={permission.id} tone="grey">
-                        {permission.name}
-                      </Pill>
-                    ))
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
+          <p className="muted mt-0 mb-3">
+            Tick or untick what a role may do and save. The change reaches everyone on that role
+            on their next request — no sign-out needed. ADMIN and DEFAULT USER are fixed.
+          </p>
+          <ApiErrorPanel error={permissions.error} />
+          <RolePermissionsEditor
+            roles={roles.data}
+            catalogue={permissions.data ?? catalogueFrom(roles.data)}
+          />
         </Card>
       ) : null}
 
@@ -113,4 +118,15 @@ export default async function AdminPage() {
       </div>
     </>
   );
+}
+
+/** Every permission any role holds — a stand-in if the catalogue call fails. */
+function catalogueFrom(roles: Role[]): Permission[] {
+  const seen = new Map<string, Permission>();
+  for (const role of roles) {
+    for (const permission of role.permissions ?? []) {
+      seen.set(permission.name, permission);
+    }
+  }
+  return Array.from(seen.values()).sort((a, b) => a.name.localeCompare(b.name));
 }
