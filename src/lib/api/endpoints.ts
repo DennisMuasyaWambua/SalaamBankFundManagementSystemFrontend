@@ -34,6 +34,11 @@ export const BACKEND_ROUTES = {
       `/api/clients/${id}/documents/${checklistID}/verify`, // clients:verify_kyc
     objectives: (id: string) => `/api/clients/${id}/objectives`, // clients:write
     kyc: (id: string) => `/api/clients/${id}/kyc`, // clients:read
+    /** The portfolio gate verdict, optionally against a placement amount. */
+    eligibility: (id: string, placement?: number) =>
+      placement && placement > 0
+        ? `/api/clients/${id}/eligibility?placement=${placement}`
+        : `/api/clients/${id}/eligibility`, // clients:read
   },
   kyc: {
     monitor: "/api/kyc/monitor", // clients:read
@@ -42,12 +47,103 @@ export const BACKEND_ROUTES = {
   },
   portfolios: {
     list: "/api/portfolios", // portfolios:read
+    /** The creation wizard in one call: client, mandate, allocation, activate. */
     create: "/api/portfolios", // portfolios:write
     detail: (id: string) => `/api/portfolios/${id}`, // portfolios:read
+    activate: (id: string) => `/api/portfolios/${id}/activate`, // portfolios:activate
+    status: (id: string) => `/api/portfolios/${id}/status`, // portfolios:write
+    assignments: (id: string) => `/api/portfolios/${id}/assignments`, // portfolios:assign
+    unassign: (id: string, userID: number) =>
+      `/api/portfolios/${id}/assignments/${userID}`, // portfolios:assign
+    allocations: (id: string) => `/api/portfolios/${id}/allocations`, // portfolios:read
+    saveAllocation: (id: string) => `/api/portfolios/${id}/allocations`, // portfolios:allocate
+    suggestAllocation: (id: string) => `/api/portfolios/${id}/allocations/suggest`, // portfolios:allocate
+    approveAllocation: (id: string, versionID: string) =>
+      `/api/portfolios/${id}/allocations/${versionID}/approve`, // portfolios:partial_approve
+    /** The numeric mandate that predates the IPS register. */
     ips: (id: string) => `/api/portfolios/${id}/ips`, // portfolios:write
   },
   ips: {
-    list: "/api/ips", // portfolios:read
+    list: "/api/ips", // ips:read
+    upload: "/api/ips", // ips:write (multipart)
+    mandates: "/api/ips/mandates", // portfolios:read
+    detail: (id: string) => `/api/ips/${id}`, // ips:read
+    rules: (id: string) => `/api/ips/${id}/rules`, // ips:write
+    publish: (id: string) => `/api/ips/${id}/publish`, // ips:publish
+    preview: (id: string) => `/api/ips/${id}/preview`, // ips:read
+    download: (id: string) => `/api/ips/${id}/download`, // ips:read
+  },
+  assetClasses: {
+    list: "/api/asset-classes", // portfolios:read
+    create: "/api/asset-classes", // asset_classes:write
+    update: (id: string) => `/api/asset-classes/${id}`, // asset_classes:write
+  },
+  /** The Board risk appetite register: the thresholds every gate reads. */
+  riskAppetite: {
+    current: "/api/risk-appetite", // risk_appetite:read
+    versions: "/api/risk-appetite/versions", // risk_appetite:read
+    dashboard: "/api/risk-appetite/dashboard", // risk_appetite:read
+    startDraft: "/api/risk-appetite/draft", // risk_appetite:write
+    updateLimit: (limitID: string) => `/api/risk-appetite/limits/${limitID}`, // risk_appetite:write
+    publish: (versionID: string) =>
+      `/api/risk-appetite/versions/${versionID}/publish`, // risk_appetite:publish
+    recordMeasurement: "/api/risk-appetite/measurements", // risk_appetite:write
+  },
+  risk: {
+    complianceQueue: "/api/risk/compliance-queue", // compliance_risk:read
+    financialQueue: "/api/risk/financial-queue", // financial_risk:read
+  },
+  /** Compliance risk: the screening run in the portal and recorded here. */
+  screenings: {
+    forClient: (clientID: string) => `/api/clients/${clientID}/screenings`, // compliance_risk:read
+    start: (clientID: string) => `/api/clients/${clientID}/screenings`, // compliance_risk:screen
+    detail: (id: string) => `/api/screenings/${id}`, // compliance_risk:read
+    findings: (id: string) => `/api/screenings/${id}/findings`, // compliance_risk:screen
+    complete: (id: string) => `/api/screenings/${id}/complete`, // compliance_risk:screen
+    decision: (id: string) => `/api/screenings/${id}/decision`, // compliance_risk:decide
+    evidence: (id: string) => `/api/screenings/${id}/evidence`, // compliance_risk:screen
+    evidenceDownload: (id: string, evidenceID: string) =>
+      `/api/screenings/${id}/evidence/${evidenceID}/download`, // compliance_risk:read
+  },
+  /** Financial risk: the books assessment prepared and then reviewed. */
+  financialRisk: {
+    forClient: (clientID: string) => `/api/clients/${clientID}/financial-risk`, // financial_risk:read
+    start: (clientID: string) => `/api/clients/${clientID}/financial-risk`, // financial_risk:assess
+    detail: (id: string) => `/api/financial-risk/${id}`, // financial_risk:read
+    figures: (id: string) => `/api/financial-risk/${id}/figures`, // financial_risk:assess
+    checks: (id: string) => `/api/financial-risk/${id}/checks`, // financial_risk:assess
+    submit: (id: string) => `/api/financial-risk/${id}/submit`, // financial_risk:assess
+    review: (id: string) => `/api/financial-risk/${id}/review`, // financial_risk:review
+  },
+  /** The KYC override a new client below the threshold needs. */
+  kycExceptions: {
+    list: "/api/kyc-exceptions", // clients:read
+    request: (clientID: string) => `/api/clients/${clientID}/kyc-exceptions`, // kyc:exception_request
+    approve: (id: string) => `/api/kyc-exceptions/${id}/approve`, // kyc:exception_approve
+    reject: (id: string) => `/api/kyc-exceptions/${id}/reject`, // kyc:exception_approve
+    acknowledge: (id: string) => `/api/kyc-exceptions/${id}/acknowledge`, // portfolios:activate
+  },
+  /** The funds themselves: participants, permitted classes, holdings. */
+  funds: {
+    list: "/api/funds", // funds:read
+    create: "/api/funds", // funds:write
+    detail: (id: string) => `/api/funds/${id}`, // funds:read
+    update: (id: string) => `/api/funds/${id}`, // funds:write
+    admitClient: (id: string) => `/api/funds/${id}/clients`, // funds:assign_clients
+    exitClient: (id: string, participationID: string) =>
+      `/api/funds/${id}/clients/${participationID}`, // funds:assign_clients
+    assetClasses: (id: string) => `/api/funds/${id}/asset-classes`, // funds:write
+    valuations: (id: string) => `/api/funds/${id}/valuations`, // funds:read / funds:holdings_write
+    holdings: (id: string, valuationID: string) =>
+      `/api/funds/${id}/valuations/${valuationID}/holdings`, // funds:holdings_write
+    importHoldings: (id: string, valuationID: string) =>
+      `/api/funds/${id}/valuations/${valuationID}/holdings/import`, // funds:holdings_write
+    deleteHolding: (id: string, valuationID: string, holdingID: string) =>
+      `/api/funds/${id}/valuations/${valuationID}/holdings/${holdingID}`, // funds:holdings_write
+    finalise: (id: string, valuationID: string) =>
+      `/api/funds/${id}/valuations/${valuationID}/finalise`, // funds:holdings_write
+    holdingsReport: (id: string) => `/api/funds/${id}/holdings`, // funds:read
+    holdingsCSV: (id: string) => `/api/funds/${id}/holdings.csv`, // funds:read
   },
   custodians: {
     list: "/api/custodians", // portfolios:read
@@ -156,6 +252,37 @@ export const PERMISSIONS = {
   accountingPost: "accounting:post",
   adminUsers: "admin:users",
   adminRoles: "admin:roles",
+
+  // The two risk assessments are owned by different people on purpose:
+  // Compliance screens the entity and decides on it, the Accountant prepares
+  // the books assessment and the Finance Manager reviews it.
+  complianceRiskRead: "compliance_risk:read",
+  complianceRiskScreen: "compliance_risk:screen",
+  complianceRiskDecide: "compliance_risk:decide",
+  financialRiskRead: "financial_risk:read",
+  financialRiskAssess: "financial_risk:assess",
+  financialRiskReview: "financial_risk:review",
+
+  kycExceptionRequest: "kyc:exception_request",
+  kycExceptionApprove: "kyc:exception_approve",
+
+  riskAppetiteRead: "risk_appetite:read",
+  riskAppetiteWrite: "risk_appetite:write",
+  riskAppetitePublish: "risk_appetite:publish",
+
+  ipsRead: "ips:read",
+  ipsWrite: "ips:write",
+  ipsPublish: "ips:publish",
+  assetClassesWrite: "asset_classes:write",
+  fundsRead: "funds:read",
+  fundsWrite: "funds:write",
+  fundsAssignClients: "funds:assign_clients",
+  fundsHoldingsWrite: "funds:holdings_write",
+  portfoliosActivate: "portfolios:activate",
+  portfoliosAllocate: "portfolios:allocate",
+  portfoliosAssign: "portfolios:assign",
+  portfoliosPartialApprove: "portfolios:partial_approve",
+  portfoliosLegacyImport: "portfolios:legacy_import",
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];

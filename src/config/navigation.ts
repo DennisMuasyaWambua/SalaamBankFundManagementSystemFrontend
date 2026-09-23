@@ -28,8 +28,15 @@ export const NAVIGATION: NavSection[] = [
     title: "CLIENT & FUND SETUP",
     items: [
       { label: "Clients", href: "/clients", icon: "♙", permission: PERMISSIONS.clientsRead },
-      { label: "Funds / Portfolios", href: "/portfolios", icon: "◉", permission: PERMISSIONS.portfoliosRead },
-      { label: "IPS & Mandates", href: "/ips", icon: "▤", permission: PERMISSIONS.portfoliosRead },
+      { label: "Funds", href: "/funds", icon: "◎", permission: PERMISSIONS.fundsRead },
+      { label: "Portfolios", href: "/portfolios", icon: "◉", permission: PERMISSIONS.portfoliosRead },
+      { label: "IPS & Mandates", href: "/ips", icon: "▤", permission: PERMISSIONS.ipsRead },
+      {
+        label: "Investment Universe",
+        href: "/asset-classes",
+        icon: "◫",
+        permission: PERMISSIONS.portfoliosRead,
+      },
     ],
   },
   {
@@ -57,7 +64,24 @@ export const NAVIGATION: NavSection[] = [
     title: "CONTROL",
     items: [
       { label: "Shariah", href: "/shariah", icon: "☪", permission: PERMISSIONS.shariahReview },
-      { label: "Risk & Limits", href: "/risk", icon: "⚖", permission: PERMISSIONS.riskRead },
+      {
+        label: "Risk Appetite",
+        href: "/risk",
+        icon: "⚖",
+        permission: PERMISSIONS.riskAppetiteRead,
+      },
+      {
+        label: "Compliance Risk",
+        href: "/risk/compliance",
+        icon: "⛨",
+        permission: PERMISSIONS.complianceRiskRead,
+      },
+      {
+        label: "Financial Risk",
+        href: "/risk/financial",
+        icon: "⌸",
+        permission: PERMISSIONS.financialRiskRead,
+      },
       { label: "KYC Monitoring", href: "/kyc", icon: "⚑", permission: PERMISSIONS.clientsRead },
       { label: "CMA / RBA Compliance", href: "/compliance", icon: "✓", permission: PERMISSIONS.complianceRead },
       { label: "Approvals", href: "/approvals", icon: "☑", permission: PERMISSIONS.approvalsRead },

@@ -7,23 +7,11 @@ import type {
   IPSMandate,
   Order,
   OrderDocument,
-  Portfolio,
   ReconciliationResult,
   Role,
   User,
   ValuationResult,
 } from "@/lib/types";
-
-export function createPortfolio(payload: {
-  client_id: string;
-  name: string;
-  mandate_type?: string;
-  custodian_id?: string;
-  aum?: number;
-  cash_balance?: number;
-}) {
-  return api.post<Portfolio>(APP_ROUTES.proxy(BACKEND_ROUTES.portfolios.create), payload);
-}
 
 export function listCustodians() {
   return api.get<Custodian[]>(APP_ROUTES.proxy(BACKEND_ROUTES.custodians.list));

@@ -283,6 +283,53 @@ export interface Portfolio {
   created_at?: string;
   ips?: IPSMandate;
   orders?: Order[];
+
+  /** What was placed, and in what currency, when the portfolio was opened. */
+  placement_amount?: number;
+  currency?: string;
+  fx_rate_at_creation?: number;
+  status?: PortfolioStatus | string;
+  /** A historical portfolio, captured as it stands and outside the KYC gate. */
+  is_legacy?: boolean;
+  legacy_reference?: string;
+  inception_date?: string | null;
+  fund_id?: string | null;
+  units?: number;
+  ips_document_id?: string | null;
+  /**
+   * The gate verdict as it stood at creation. Frozen on purpose: a later
+   * change to the register or the client file never rewrites what was decided.
+   */
+  kyc_score_at_creation?: number;
+  kyc_exception_id?: string | null;
+  screening_record_id?: string | null;
+  financial_risk_id?: string | null;
+  compliance_risk_rating_at_creation?: RiskRating | string;
+  financial_risk_rating_at_creation?: RiskRating | string;
+  overall_risk_rating_at_creation?: RiskRating | string;
+  risk_appetite_version_id?: string;
+  current_allocation_version_id?: string | null;
+  activated_by?: number | null;
+  activated_at?: string | null;
+  created_by?: number;
+  assignments?: PortfolioAssignment[];
+}
+
+export type PortfolioStatus =
+  | "DRAFT"
+  | "PENDING_ACTIVATION"
+  | "ACTIVE"
+  | "SUSPENDED"
+  | "CLOSED";
+
+export interface PortfolioAssignment {
+  id: string;
+  portfolio_id: string;
+  user_id: number;
+  user_name?: string;
+  role: string;
+  assigned_by?: number;
+  assigned_at?: string;
 }
 
 export type OrderSide = "BUY" | "SELL" | "PLACE";
@@ -1147,4 +1194,825 @@ export interface ExchangeRateSet {
   fetched_at: string | null;
   stale: boolean;
   rates: ExchangeRate[];
+}
+
+
+/* ---------------------------------------------------------------------------
+ * Risk, the investment universe and the funds.
+ *
+ * Mirrors internal/models/risk_and_funds.go and the service views that wrap
+ * it. Two risks are assessed separately and by different people — the
+ * compliance screening by the Risk & Compliance Officer, the books assessment
+ * by the Accountant and Finance Manager — and the overall rating is the worse
+ * of the two, never an average.
+ * ------------------------------------------------------------------------ */
+
+export type RiskRating = "UNASSESSED" | "LOW" | "MEDIUM" | "HIGH" | "PROHIBITED";
+
+/* ---- The Board risk appetite register ---- */
+
+export type RiskAppetiteStatus = "DRAFT" | "PUBLISHED" | "SUPERSEDED";
+export type LimitOperator = "LTE" | "GTE" | "EQ";
+export type MeasurementStatus = "WITHIN" | "EARLY_WARNING" | "BREACH";
+
+export interface RiskAppetiteLimit {
+  id: string;
+  version_id: string;
+  category: string;
+  /** The code a gate reads, e.g. KYC_COMPLETENESS_MIN. */
+  code: string;
+  name: string;
+  appetite_level?: string;
+  kind: "QUANTITATIVE" | "QUALITATIVE" | string;
+  operator?: LimitOperator | string;
+  value: number | null;
+  unit?: string;
+  basis?: string;
+  early_warning_value: number | null;
+  owner_role?: string;
+  monitoring_frequency?: string;
+  /** True where the platform blocks on this limit rather than only watching. */
+  enforced: boolean;
+  /** How far the limit may be moved without rewriting the statement. */
+  guard_min: number | null;
+  guard_max: number | null;
+  source_clause?: string;
+  notes?: string;
+  /** What reads this limit, shown beside the field. */
+  used_by?: string;
+}
+
+export interface RiskAppetiteVersion {
+  id: string;
+  version: number;
+  status: RiskAppetiteStatus | string;
+  overall_appetite?: string;
+  effective_from: string | null;
+  change_summary?: string;
+  /** A version cannot be published without the Board minute and its date. */
+  board_approval_ref?: string;
+  board_approved_on: string | null;
+  document_id?: string | null;
+  created_by?: number;
+  published_by?: number | null;
+  published_at?: string | null;
+  supersedes_id?: string | null;
+  created_at?: string;
+  updated_at?: string;
+  limits?: RiskAppetiteLimit[];
+}
+
+export interface RiskAppetiteCategory {
+  category: string;
+  appetite_level: string;
+  limits: RiskAppetiteLimit[];
+}
+
+export interface RiskAppetiteView extends RiskAppetiteVersion {
+  categories: RiskAppetiteCategory[];
+}
+
+export interface RiskMeasurement {
+  id: string;
+  limit_code: string;
+  as_of: string;
+  measured_value: number;
+  status: MeasurementStatus | string;
+  /** SYSTEM where the platform measured it, MANUAL where a person did. */
+  source?: string;
+  captured_by?: number | null;
+  note?: string;
+  created_at?: string;
+}
+
+export interface RiskLimitStatus extends RiskAppetiteLimit {
+  measured_value: number | null;
+  measured_on?: string;
+  status: MeasurementStatus | string;
+}
+
+export interface LimitUpdatePayload {
+  value?: number | null;
+  early_warning_value?: number | null;
+  appetite_level?: string;
+  monitoring_frequency?: string;
+  owner_role?: string;
+  notes?: string;
+}
+
+export interface PublishRiskAppetitePayload {
+  effective_from?: string;
+  change_summary?: string;
+  board_approval_ref: string;
+  board_approved_on: string;
+  overall_appetite?: string;
+}
+
+/* ---- Compliance risk: the portal screening, recorded here ---- */
+
+export type ScreeningStatus = "IN_PROGRESS" | "COMPLETED" | "FAILED";
+export type ScreeningOutcome = "GREEN" | "AMBER" | "RED" | "GREY";
+export type ScreeningDecision = "CLEARED" | "ESCALATED" | "DECLINED";
+export type ProviderReviewState = "OPEN" | "NEEDS_REVIEW" | "CLOSED";
+export type ScreeningState =
+  | "NONE"
+  | "IN_PROGRESS"
+  | "NEEDS_DECISION"
+  | "EXPIRING"
+  | "EXPIRED"
+  | "CURRENT"
+  | "BLOCKED"
+  | "STALE";
+
+export interface ScreeningSubject {
+  id: string;
+  screening_record_id: string;
+  subject_type: "CLIENT" | "DIRECTOR" | string;
+  owner_id?: string | null;
+  display_name: string;
+  portal_entity_id?: string;
+  outcome?: ScreeningOutcome | string;
+  score: number;
+  hits_sanctions: number;
+  hits_pep: number;
+  hits_adverse_media: number;
+  hits_watchlist: number;
+  note?: string;
+}
+
+export interface ScreeningEvidence {
+  id: string;
+  screening_record_id: string;
+  kind: "REPORT" | "SCREENSHOT" | string;
+  document_id: string;
+  file_name?: string;
+  uploaded_by?: number;
+  uploaded_at?: string;
+}
+
+export interface ScreeningRecord {
+  id: string;
+  client_id: string;
+  provider: "PORTAL" | "ZIGRAM_API" | string;
+  status: ScreeningStatus | string;
+  portal_project_id?: number | null;
+  portal_case_id?: string;
+  portal_entity_id?: string;
+  screened_on: string | null;
+  outcome?: ScreeningOutcome | string;
+  score: number;
+  provider_review_state?: ProviderReviewState | string;
+  summary?: string;
+  /** Comma-separated and derived: PEP, SANCTIONS_HIT, PORTAL_REVIEW_OPEN, … */
+  flags?: string;
+  hits_sanctions: number;
+  hits_pep: number;
+  hits_adverse_media: number;
+  hits_watchlist: number;
+  report_document_id?: string | null;
+  /** True once the directors changed after the case was run. */
+  stale: boolean;
+  recorded_by?: number;
+  started_at?: string;
+  completed_at?: string | null;
+  valid_until: string | null;
+  decision?: ScreeningDecision | string;
+  decided_by?: number | null;
+  decided_at?: string | null;
+  decision_note?: string;
+  superseded_by_id?: string | null;
+  risk_appetite_version_id?: string;
+  subjects?: ScreeningSubject[];
+  evidence?: ScreeningEvidence[];
+}
+
+/** What to key into the screening portal, one row per subject. */
+export interface ScreeningSubjectSheet {
+  subject_id: string;
+  subject_type: string;
+  entity_name: string;
+  /** Organization | Individual, as the portal names them. */
+  entity_type: string;
+  country: string;
+  nationality?: string;
+  identification_number?: string;
+  registration_number?: string;
+  tax_identification_number?: string;
+  date_of_birth?: string;
+  date_of_incorporation?: string;
+  client_reference: string;
+}
+
+export interface ScreeningView extends ScreeningRecord {
+  client_name: string;
+  subject_sheet: ScreeningSubjectSheet[];
+  portal_url: string;
+}
+
+export interface ScreeningSubjectFinding {
+  subject_id: string;
+  portal_entity_id?: string;
+  /** Red | Amber | Green | Grey, as the portal spells it. */
+  status: string;
+  score?: number;
+  hits_sanctions?: number;
+  hits_pep?: number;
+  hits_adverse_media?: number;
+  hits_watchlist?: number;
+  note?: string;
+}
+
+export interface ScreeningFindingsPayload {
+  portal_project_id?: number | null;
+  portal_case_id?: string;
+  portal_entity_id?: string;
+  screened_on?: string;
+  case_status?: string;
+  case_score?: number | null;
+  composite_application_status?: string;
+  subjects?: ScreeningSubjectFinding[];
+  summary?: string;
+}
+
+export interface ScreeningQueueRow {
+  client_id: string;
+  client_name: string;
+  client_type: string;
+  onboarding_source: string;
+  onboarding_status: string;
+  screening_id?: string;
+  status?: ScreeningStatus | string;
+  outcome?: ScreeningOutcome | string;
+  score: number;
+  decision?: ScreeningDecision | string;
+  provider_review_state?: string;
+  valid_until?: string;
+  stale: boolean;
+  state: ScreeningState | string;
+  compliance_risk_rating: RiskRating | string;
+  placement_total: number;
+}
+
+/* ---- Financial risk: the books-of-accounts assessment ---- */
+
+export type FinancialStatus = "DRAFT" | "SUBMITTED" | "REVIEWED" | "REJECTED";
+export type FinancialResult = "SATISFACTORY" | "QUALIFIED" | "UNSATISFACTORY";
+export type FinancialState =
+  | "NONE"
+  | "DRAFT"
+  | "AWAITING_REVIEW"
+  | "REJECTED"
+  | "EXCEEDED"
+  | "EXPIRING"
+  | "EXPIRED"
+  | "CURRENT"
+  | "BLOCKED";
+
+export interface FinancialCheck {
+  key: string;
+  label: string;
+  /** A single critical failure makes the file unsatisfactory. */
+  critical: boolean;
+  /** Decided from the figures rather than by hand. */
+  auto: boolean;
+  status: "PASS" | "FAIL" | "NA" | "" | string;
+  note?: string;
+  evidence_document_id?: string;
+}
+
+/** Each ratio against the limit the risk appetite register currently sets. */
+export interface FinancialRatios {
+  placement_to_turnover: number;
+  placement_to_turnover_max: number;
+  placement_to_liquid_assets: number;
+  placement_to_liquid_assets_max: number;
+  debt_to_equity: number;
+  debt_to_equity_max: number;
+  current_ratio: number;
+  current_ratio_min: number;
+  turnover_trend_pct: number;
+  assessed_capacity: number;
+}
+
+export interface FinancialRiskAssessment {
+  id: string;
+  client_id: string;
+  period_from: string | null;
+  period_to: string | null;
+  placement_amount_ref: number;
+  currency?: string;
+  turnover: number;
+  prior_year_turnover: number;
+  net_assets: number;
+  liquid_assets: number;
+  total_debt: number;
+  equity: number;
+  current_assets: number;
+  current_liabilities: number;
+  result?: FinancialResult | string;
+  rating: RiskRating | string;
+  status: FinancialStatus | string;
+  prepared_by?: number;
+  submitted_at?: string | null;
+  reviewed_by?: number | null;
+  reviewed_at?: string | null;
+  review_note?: string;
+  valid_until: string | null;
+  /** True once a placement outgrew the capacity this assessment allowed. */
+  exceeded: boolean;
+  superseded_by_id?: string | null;
+  risk_appetite_version_id?: string;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface FinancialRiskView extends FinancialRiskAssessment {
+  client_name: string;
+  checks: FinancialCheck[];
+  ratios: FinancialRatios;
+  reasons: string[];
+}
+
+export interface FinancialFiguresPayload {
+  turnover?: number | null;
+  prior_year_turnover?: number | null;
+  net_assets?: number | null;
+  liquid_assets?: number | null;
+  total_debt?: number | null;
+  equity?: number | null;
+  current_assets?: number | null;
+  current_liabilities?: number | null;
+  placement_amount_ref?: number | null;
+}
+
+export interface FinancialQueueRow {
+  client_id: string;
+  client_name: string;
+  client_type: string;
+  onboarding_source: string;
+  assessment_id?: string;
+  status?: FinancialStatus | string;
+  result?: FinancialResult | string;
+  financial_risk_rating: RiskRating | string;
+  valid_until?: string;
+  assessed_capacity: number;
+  placement_total: number;
+  exceeded: boolean;
+  state: FinancialState | string;
+}
+
+/* ---- The portfolio eligibility gate ---- */
+
+export interface EligibilityKyc {
+  score: number;
+  threshold: number;
+  status: string;
+  outstanding: string[];
+  met: boolean;
+}
+
+export interface EligibilityCompliance {
+  screening_id?: string;
+  outcome?: string;
+  score: number;
+  decision?: string;
+  provider_review_state?: string;
+  valid_until?: string;
+  stale: boolean;
+  rating: RiskRating | string;
+  state: ScreeningState | string;
+  met: boolean;
+}
+
+export interface EligibilityFinancial {
+  assessment_id?: string;
+  result?: string;
+  rating: RiskRating | string;
+  valid_until?: string;
+  assessed_capacity: number;
+  placement: number;
+  exceeded: boolean;
+  required: boolean;
+  state: FinancialState | string;
+  met: boolean;
+}
+
+export interface Eligibility {
+  client_id: string;
+  client_name: string;
+  client_type: string;
+  onboarding_source: string;
+  onboarding_status: string;
+  eligible: boolean;
+  state: string;
+  reason?: string;
+  code?: string;
+  /**
+   * True for a historical client: the rows are shown for information but
+   * nothing is enforced, because KYC was never a requirement for them.
+   */
+  advisory: boolean;
+  kyc: EligibilityKyc;
+  compliance: EligibilityCompliance;
+  financial: EligibilityFinancial;
+  overall_risk_rating: RiskRating | string;
+  kyc_exception?: KycException | null;
+  risk_appetite_version_id: string;
+}
+
+export type KycExceptionStatus = "PENDING" | "APPROVED" | "REJECTED" | "EXPIRED";
+
+export interface KycException {
+  id: string;
+  client_id: string;
+  client_name?: string;
+  kind: string;
+  kyc_score: number;
+  threshold: number;
+  outstanding?: string;
+  justification: string;
+  status: KycExceptionStatus | string;
+  requested_by?: number;
+  requested_at?: string;
+  approved_by?: number | null;
+  approved_at?: string | null;
+  approval_note?: string;
+  acknowledged_by?: number | null;
+  acknowledged_at?: string | null;
+  expires_at: string | null;
+  created_at?: string;
+}
+
+/* ---- The investment universe and the IPS register ---- */
+
+export interface AssetClass {
+  id: string;
+  code: string;
+  name: string;
+  description?: string;
+  shariah_note?: string;
+  min_allocation_pct: number;
+  max_allocation_pct: number;
+  strategic_target_pct: number;
+  /** Takes the remainder of a partial allocation. */
+  is_cash_like: boolean;
+  active: boolean;
+  sort_order: number;
+  created_by?: number;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface AssetClassPayload {
+  code?: string;
+  name?: string;
+  description?: string;
+  shariah_note?: string;
+  min_allocation_pct?: number;
+  max_allocation_pct?: number;
+  strategic_target_pct?: number;
+  is_cash_like?: boolean;
+  active?: boolean;
+  sort_order?: number;
+}
+
+export type IPSStatus = "DRAFT" | "PUBLISHED" | "RETIRED";
+
+export interface IPSAllocationRule {
+  id: string;
+  ips_document_id: string;
+  asset_class_id: string;
+  asset_class_code?: string;
+  asset_class_name?: string;
+  min_allocation_pct: number;
+  max_allocation_pct: number;
+  strategic_target_pct: number;
+}
+
+export interface IPSDocument {
+  id: string;
+  scope: "FIRM" | "PORTFOLIO" | string;
+  portfolio_id?: string | null;
+  title: string;
+  version: number;
+  status: IPSStatus | string;
+  effective_from: string | null;
+  change_summary?: string;
+  document_id?: string | null;
+  file_name?: string;
+  uploaded_by?: number;
+  published_by?: number | null;
+  published_at?: string | null;
+  supersedes_id?: string | null;
+  created_at?: string;
+  rules?: IPSAllocationRule[];
+}
+
+export interface IPSRulePayload {
+  asset_class_code: string;
+  min_allocation_pct: number;
+  max_allocation_pct: number;
+  strategic_target_pct: number;
+}
+
+/** The bands a fund is permitted, which take the same shape as an IPS rule. */
+export type FundClassPayload = IPSRulePayload;
+
+/* ---- Allocations ---- */
+
+export interface AllocationLineInput {
+  asset_class_code: string;
+  pct: number;
+}
+
+export interface AllocationPayload {
+  lines: AllocationLineInput[];
+  /** Leaves money uninvested, so a second person signs it off. */
+  is_partial?: boolean;
+  justification?: string;
+  effective_from?: string;
+}
+
+export interface AllocationViolation {
+  line: number;
+  asset_class_code?: string;
+  rule: "MIN" | "MAX" | "SUM" | "DUPLICATE" | "UNKNOWN_CLASS" | string;
+  limit: number;
+  actual: number;
+  message: string;
+}
+
+export interface PortfolioAllocation {
+  id: string;
+  allocation_version_id?: string;
+  asset_class_id: string;
+  asset_class_code?: string;
+  asset_class_name?: string;
+  target_pct: number;
+  amount: number;
+  rule_min: number;
+  rule_max: number;
+  rule_target: number;
+}
+
+export interface PortfolioAllocationVersion {
+  id: string;
+  portfolio_id: string;
+  version: number;
+  status: string;
+  is_partial: boolean;
+  justification?: string;
+  total_pct: number;
+  effective_from: string | null;
+  ips_document_id?: string | null;
+  created_by?: number;
+  approved_by?: number | null;
+  approved_at?: string | null;
+  created_at?: string;
+  allocations?: PortfolioAllocation[];
+}
+
+/* ---- Portfolio creation ---- */
+
+export interface NewPortfolioPayload {
+  client_id: string;
+  name: string;
+  mandate_type?: string;
+  placement_amount: number;
+  currency?: string;
+  custodian_id?: string;
+  custodian?: string;
+  manager_id?: number;
+  ips_document_id?: string;
+  fund_id?: string;
+  /** A legacy capture records what the firm already holds. */
+  inception_date?: string;
+  legacy_reference?: string;
+  assignments?: { user_id: number; role: string }[];
+  allocation?: AllocationPayload;
+  activate?: boolean;
+}
+
+export interface PortfolioResult extends Portfolio {
+  client_name: string;
+  eligibility: Eligibility | null;
+  allocation?: PortfolioAllocationVersion;
+  warnings: string[];
+}
+
+/* ---- Funds ---- */
+
+export type FundStatus = "DRAFT" | "ACTIVE" | "CLOSED" | string;
+
+export interface Fund {
+  id: string;
+  code: string;
+  name: string;
+  fund_type: string;
+  base_currency: string;
+  status: FundStatus;
+  inception_date: string | null;
+  custodian_id?: string | null;
+  custodian?: string;
+  manager_id?: number | null;
+  ips_document_id?: string | null;
+  shariah_compliant: boolean;
+  benchmark?: string;
+  /** Carried from the last final valuation. */
+  aum: number;
+  last_valuation_on: string | null;
+  created_by?: number;
+  closed_at?: string | null;
+  created_at?: string;
+  participants?: FundClient[];
+  asset_classes?: FundAssetClass[];
+}
+
+export interface FundPayload {
+  code?: string;
+  name?: string;
+  fund_type?: string;
+  base_currency?: string;
+  inception_date?: string;
+  custodian_id?: string;
+  custodian?: string;
+  manager_id?: number | null;
+  ips_document_id?: string;
+  shariah_compliant?: boolean;
+  benchmark?: string;
+  status?: string;
+}
+
+export interface FundClient {
+  id: string;
+  fund_id: string;
+  client_id: string;
+  client_name?: string;
+  portfolio_id?: string | null;
+  units: number;
+  /** Share of the fund, recomputed whenever a participant joins or exits. */
+  participation_pct: number;
+  joined_on: string | null;
+  exited_on: string | null;
+  status: string;
+  notes?: string;
+  admitted_by?: number;
+}
+
+export interface FundAssetClass {
+  id: string;
+  fund_id: string;
+  asset_class_id: string;
+  asset_class_code?: string;
+  asset_class_name?: string;
+  min_allocation_pct: number;
+  max_allocation_pct: number;
+  strategic_target_pct: number;
+}
+
+/** What a fund holds in a class against the band it is permitted. */
+export interface FundClassMixRow {
+  asset_class_id: string;
+  asset_class_code: string;
+  asset_class_name: string;
+  market_value: number;
+  pct: number;
+  min_allocation_pct: number;
+  max_allocation_pct: number;
+  strategic_target_pct: number;
+  within_band: boolean;
+}
+
+export interface FundValuation {
+  id: string;
+  fund_id: string;
+  valuation_date: string;
+  status: "DRAFT" | "FINAL" | string;
+  total_market_value: number;
+  total_book_value: number;
+  total_accrued_profit: number;
+  unsettled_creations_liquidations: number;
+  total_assets: number;
+  source?: string;
+  /** Class bands breached at finalisation, newline separated. */
+  warnings?: string;
+  prepared_by?: number;
+  finalised_by?: number | null;
+  finalised_at?: string | null;
+}
+
+export interface FundView extends Fund {
+  participant_count: number;
+  class_mix: FundClassMixRow[];
+  last_valuation?: FundValuation;
+}
+
+/**
+ * One line of the holdings report. A Shariah-compliant holding earns a profit
+ * rate, never interest, and the field names say so.
+ */
+export interface FundHolding {
+  id: string;
+  fund_valuation_id: string;
+  fund_id: string;
+  security_code: string;
+  security_name: string;
+  /** CA, FD, UT, SK, EQ, PR. */
+  instrument_type: string;
+  asset_class_id: string;
+  region: "DOMESTIC" | "GLOBAL" | string;
+  maturity_date: string | null;
+  profit_rate_pct: number;
+  holding: number;
+  market_price: number;
+  market_value: number;
+  book_value: number;
+  accrued_profit: number;
+  average_cost: number;
+  currency: string;
+  exchange_rate: number;
+  counterparty?: string;
+  notes?: string;
+}
+
+export interface HoldingPayload {
+  security_code: string;
+  security_name: string;
+  instrument_type: string;
+  asset_class_code: string;
+  region?: string;
+  maturity_date?: string;
+  profit_rate_pct?: number;
+  holding?: number;
+  market_price?: number;
+  market_value: number;
+  book_value?: number;
+  accrued_profit?: number;
+  average_cost?: number;
+  currency?: string;
+  exchange_rate?: number | null;
+  counterparty?: string;
+  notes?: string;
+}
+
+export interface HoldingRow extends FundHolding {
+  asset_class_code: string;
+  asset_class_name: string;
+  market_value_base: number;
+  /** Share of the whole fund. */
+  pct_of_market_value: number;
+  /** Share of its own asset class. */
+  pct_by_class: number;
+}
+
+export interface HoldingsClassBlock {
+  asset_class_code: string;
+  asset_class_name: string;
+  holdings: HoldingRow[];
+  market_value: number;
+  book_value: number;
+  accrued_profit: number;
+  pct_of_total: number;
+}
+
+export interface HoldingsRegionBlock {
+  region: string;
+  classes: HoldingsClassBlock[];
+  market_value: number;
+  book_value: number;
+  accrued_profit: number;
+  pct_of_total: number;
+}
+
+/** The report as the custodian extract prints it. */
+export interface FundHoldingsReport {
+  fund_id: string;
+  fund_code: string;
+  fund_name: string;
+  currency: string;
+  valuation_id: string;
+  valuation_date: string;
+  status: string;
+  regions: HoldingsRegionBlock[];
+  total_market_value: number;
+  total_book_value: number;
+  total_accrued_profit: number;
+  unsettled_creations_liquidations: number;
+  total_assets: number;
+  warnings: string[];
+  generated_at: string;
+}
+
+export interface ImportRowResult {
+  row: number;
+  status: "CREATED" | "ERROR" | string;
+  security_code?: string;
+  messages?: string[];
+}
+
+export interface ImportSummary {
+  dry_run: boolean;
+  created: number;
+  errors: number;
+  rows: ImportRowResult[];
 }

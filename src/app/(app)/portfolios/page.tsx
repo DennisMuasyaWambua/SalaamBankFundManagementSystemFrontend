@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
-import { CreatePortfolioModal } from "@/components/portfolios/create-portfolio-modal";
+import { NewPortfolioWizard } from "@/components/portfolios/new-portfolio-wizard";
 import { AddCustodianModal, CustodianRegister } from "@/components/portfolios/custodian-register";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
 import { ApiErrorPanel, DataSourceNote } from "@/components/ui/feedback";
 import { PageHeader } from "@/components/ui/page-header";
+import { Pill, StatusPill, type PillTone } from "@/components/ui/pill";
 import { DataTable, type Column } from "@/components/ui/table";
 import { BACKEND_ROUTES } from "@/lib/api/endpoints";
 import { getFromBackend } from "@/lib/api/server";
@@ -12,15 +13,46 @@ import type { Custodian, PortfolioSummary } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Portfolios | Salaam Fund Management" };
 
+const RATING_TONES: Record<string, PillTone> = {
+  UNASSESSED: "grey",
+  LOW: "green",
+  MEDIUM: "amber",
+  HIGH: "red",
+  PROHIBITED: "red",
+};
+
 const columns: Column<PortfolioSummary>[] = [
-  { header: "Portfolio", cell: (row) => row.name },
+  {
+    header: "Portfolio",
+    cell: (row) => (
+      <>
+        <span className="font-semibold">{row.name}</span>
+        {row.is_legacy ? (
+          <div className="muted">
+            Historical{row.legacy_reference ? ` · ${row.legacy_reference}` : ""}
+          </div>
+        ) : null}
+      </>
+    ),
+  },
   { header: "Client", cell: (row) => row.client_name || shortId(row.client_id) },
   { header: "Mandate", cell: (row) => row.mandate_type || "—" },
+  { header: "Status", cell: (row) => <StatusPill status={row.status ?? "DRAFT"} /> },
+  {
+    header: "Risk at opening",
+    cell: (row) => (
+      <Pill tone={RATING_TONES[row.overall_risk_rating_at_creation ?? ""] ?? "grey"}>
+        {row.overall_risk_rating_at_creation || "—"}
+      </Pill>
+    ),
+  },
+  { header: "Placed", cell: (row) => formatKsh(row.placement_amount ?? 0), align: "right" },
   { header: "AUM", cell: (row) => formatKsh(row.aum), align: "right" },
-  { header: "Cash", cell: (row) => formatKsh(row.cash_balance), align: "right" },
   { header: "Custodian", cell: (row) => row.custodian || "—" },
-  { header: "Manager", cell: (row) => row.manager_name || "—" },
-  { header: "IPS", cell: (row) => (row.ips?.id ? "Configured" : "Not set") },
+  {
+    header: "Allocation",
+    cell: (row) => (row.current_allocation_version_id ? "Set" : "Not set"),
+  },
 ];
 
 export default async function PortfoliosPage() {
@@ -40,7 +72,10 @@ export default async function PortfoliosPage() {
 
   const portfolios = data ?? [];
   const totalAum = portfolios.reduce((total, portfolio) => total + portfolio.aum, 0);
-  const withIps = portfolios.filter((portfolio) => portfolio.ips?.id).length;
+  const active = portfolios.filter((portfolio) => portfolio.status === "ACTIVE").length;
+  const pending = portfolios.filter(
+    (portfolio) => portfolio.status === "PENDING_ACTIVATION",
+  ).length;
   const register = custodians.data ?? [];
   const activeCustodians = register.filter((custodian) => custodian.active).length;
 
@@ -48,23 +83,24 @@ export default async function PortfoliosPage() {
     <>
       <PageHeader
         title="Funds / Portfolios"
-        description="Each client mandate is linked to a portfolio, IPS, custodian and investment limits."
+        description="Each client mandate is a portfolio: what was placed, the policy it is bound by, and the spread across the investment universe. A portfolio is only activated once the client clears the eligibility gate — or, for a historical client, captured as it already stands."
         actions={
           <>
             <DataSourceNote live endpoint="GET /api/portfolios" />
             <AddCustodianModal />
-            <CreatePortfolioModal />
+            <NewPortfolioWizard />
           </>
         }
       />
 
       <Grid cols={4}>
-        <KpiCard label="Active Portfolios" value={portfolios.length} />
+        <KpiCard label="Active portfolios" value={active} hint={`${portfolios.length} in total`} />
         <KpiCard label="Total AUM" value={formatKsh(totalAum)} />
         <KpiCard
-          label="IPS Coverage"
-          value={portfolios.length ? `${withIps}/${portfolios.length}` : "—"}
-          tone={portfolios.length && withIps === portfolios.length ? "positive" : "neutral"}
+          label="Awaiting activation"
+          value={pending}
+          tone={pending ? "negative" : "neutral"}
+          hint="Held back by the eligibility gate or by a reviewer"
         />
         <KpiCard
           label="Custodians"
