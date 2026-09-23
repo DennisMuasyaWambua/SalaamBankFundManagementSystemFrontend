@@ -10,17 +10,18 @@ import { Pill, StatusPill } from "@/components/ui/pill";
 import { DataTable, type Column } from "@/components/ui/table";
 import { PERMISSIONS } from "@/lib/api/endpoints";
 import {
-  addHolding,
   admitClientToFund,
   exitFundParticipation,
   finaliseValuation,
   fundHoldingsCSVURL,
+  fundHoldingsExcelURL,
   importHoldings,
   startValuation,
 } from "@/lib/api/funds";
 import { ApiError } from "@/lib/api/http";
 import { useAuth } from "@/lib/auth/auth-context";
 import { formatDate, formatMoney, formatNumber } from "@/lib/format";
+import { HoldingDialog } from "./holding-dialog";
 import type {
   AssetClass,
   ClientSummary,
@@ -39,15 +40,6 @@ import type {
  * edited — so the report for a past date always reads the same as it did on
  * the day it was signed off.
  */
-
-const INSTRUMENTS: Array<{ code: string; label: string; profitRate: "required" | "allowed" | "none" }> = [
-  { code: "CA", label: "Cash and call", profitRate: "allowed" },
-  { code: "FD", label: "Wakala fixed deposit", profitRate: "required" },
-  { code: "SK", label: "Sukuk", profitRate: "required" },
-  { code: "UT", label: "Unit trust", profitRate: "none" },
-  { code: "EQ", label: "Equity", profitRate: "none" },
-  { code: "PR", label: "Property", profitRate: "none" },
-];
 
 export function FundDetail({
   fund,
@@ -318,15 +310,16 @@ export function FundDetail({
       {adding ? (
         <HoldingDialog
           fundID={fund.id}
+          fundName={`${fund.code} — ${fund.name}`}
           valuation={adding}
           classes={classes}
+          participants={fund.participants}
           currency={currency}
           onClose={() => setAdding(null)}
           onDone={(text) => {
             setAdding(null);
             report_(text);
           }}
-          onFailed={(cause) => fail(cause, "The holding could not be recorded")}
         />
       ) : null}
     </>
@@ -510,189 +503,6 @@ function AdmitDialog({
   );
 }
 
-function HoldingDialog({
-  fundID,
-  valuation,
-  classes,
-  currency,
-  onClose,
-  onDone,
-  onFailed,
-}: {
-  fundID: string;
-  valuation: FundValuation;
-  classes: AssetClass[];
-  currency: string;
-  onClose: () => void;
-  onDone: (message: string) => void;
-  onFailed: (cause: unknown) => void;
-}) {
-  const [securityCode, setSecurityCode] = useState("");
-  const [securityName, setSecurityName] = useState("");
-  const [instrument, setInstrument] = useState("FD");
-  const [assetClassCode, setAssetClassCode] = useState(classes[0]?.code ?? "");
-  const [region, setRegion] = useState("DOMESTIC");
-  const [maturity, setMaturity] = useState("");
-  const [profitRate, setProfitRate] = useState("");
-  const [holding, setHolding] = useState("");
-  const [marketValue, setMarketValue] = useState("");
-  const [bookValue, setBookValue] = useState("");
-  const [accruedProfit, setAccruedProfit] = useState("");
-  const [counterparty, setCounterparty] = useState("");
-  const [holdingCurrency, setHoldingCurrency] = useState(currency);
-  const [saving, setSaving] = useState(false);
-
-  const rule = INSTRUMENTS.find((row) => row.code === instrument);
-  const earnsProfit = rule?.profitRate !== "none";
-
-  async function submit() {
-    setSaving(true);
-    try {
-      await addHolding(fundID, valuation.id, {
-        security_code: securityCode.trim(),
-        security_name: securityName.trim(),
-        instrument_type: instrument,
-        asset_class_code: assetClassCode,
-        region,
-        maturity_date: maturity || undefined,
-        profit_rate_pct: earnsProfit ? Number(profitRate) || 0 : 0,
-        holding: Number(holding) || 0,
-        market_value: Number(marketValue) || 0,
-        book_value: Number(bookValue) || 0,
-        accrued_profit: earnsProfit ? Number(accruedProfit) || 0 : 0,
-        currency: holdingCurrency,
-        counterparty: counterparty.trim() || undefined,
-      });
-      onDone(`${securityCode.trim()} recorded against the valuation.`);
-    } catch (cause) {
-      onFailed(cause);
-      setSaving(false);
-    }
-  }
-
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      title={`Add a holding as at ${formatDate(valuation.valuation_date)}`}
-      description="A fixed deposit or sukuk must carry the profit rate it earns. A unit trust, equity or property holding earns a return rather than a rate, so it carries neither a rate nor accrued profit."
-      footer={
-        <>
-          <button type="button" className="btn-secondary" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="button" className="btn-primary" onClick={submit} disabled={saving}>
-            {saving ? "Recording…" : "Record the holding"}
-          </button>
-        </>
-      }
-    >
-      <FormGrid>
-        <Field label="Security code">
-          <Input
-            value={securityCode}
-            onChange={(event) => setSecurityCode(event.target.value)}
-            placeholder="FDGA215B"
-          />
-        </Field>
-        <Field label="Security name">
-          <Input value={securityName} onChange={(event) => setSecurityName(event.target.value)} />
-        </Field>
-        <Field label="Instrument">
-          <Select value={instrument} onChange={(event) => setInstrument(event.target.value)}>
-            {INSTRUMENTS.map((option) => (
-              <option key={option.code} value={option.code}>
-                {option.label}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <Field label="Asset class">
-          <Select
-            value={assetClassCode}
-            onChange={(event) => setAssetClassCode(event.target.value)}
-          >
-            {classes.map((assetClass) => (
-              <option key={assetClass.id} value={assetClass.code}>
-                {assetClass.name}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <Field label="Region">
-          <Select value={region} onChange={(event) => setRegion(event.target.value)}>
-            <option value="DOMESTIC">Domestic</option>
-            <option value="GLOBAL">Global</option>
-          </Select>
-        </Field>
-        <Field label="Currency">
-          <Select
-            value={holdingCurrency}
-            onChange={(event) => setHoldingCurrency(event.target.value)}
-          >
-            <option>KES</option>
-            <option>USD</option>
-            <option>GBP</option>
-            <option>EUR</option>
-          </Select>
-        </Field>
-        <Field label="Maturity date" hint="Must fall on or after the valuation date.">
-          <Input type="date" value={maturity} onChange={(event) => setMaturity(event.target.value)} />
-        </Field>
-        <Field
-          label="Profit rate %"
-          hint={
-            rule?.profitRate === "required"
-              ? "Required for this instrument."
-              : rule?.profitRate === "none"
-                ? "Not applicable to this instrument."
-                : "Optional."
-          }
-        >
-          <Input
-            inputMode="decimal"
-            value={profitRate}
-            disabled={!earnsProfit}
-            onChange={(event) => setProfitRate(event.target.value)}
-          />
-        </Field>
-        <Field label="Holding" hint="Units or nominal.">
-          <Input inputMode="decimal" value={holding} onChange={(event) => setHolding(event.target.value)} />
-        </Field>
-        <Field label="Market value">
-          <Input
-            inputMode="decimal"
-            value={marketValue}
-            onChange={(event) => setMarketValue(event.target.value)}
-          />
-        </Field>
-        <Field label="Book value">
-          <Input
-            inputMode="decimal"
-            value={bookValue}
-            onChange={(event) => setBookValue(event.target.value)}
-          />
-        </Field>
-        <Field label="Accrued profit">
-          <Input
-            inputMode="decimal"
-            value={accruedProfit}
-            disabled={!earnsProfit}
-            onChange={(event) => setAccruedProfit(event.target.value)}
-          />
-        </Field>
-        <Field label="Counterparty" full hint="Feeds the single-counterparty concentration limit.">
-          <Input
-            value={counterparty}
-            onChange={(event) => setCounterparty(event.target.value)}
-            placeholder="Gulf African Bank"
-          />
-        </Field>
-      </FormGrid>
-    </Modal>
-  );
-}
-
 /** The holdings report, laid out the way the custodian extract prints it. */
 function HoldingsReport({ report }: { report: FundHoldingsReport }) {
   const money = (value: number) => formatMoney(value, report.currency);
@@ -701,12 +511,20 @@ function HoldingsReport({ report }: { report: FundHoldingsReport }) {
     <Card
       title={`Holdings as at ${formatDate(report.valuation_date)}`}
       action={
-        <Link
-          href={fundHoldingsCSVURL(report.fund_id, report.valuation_date)}
-          className="btn-secondary"
-        >
-          Download CSV
-        </Link>
+        <span className="flex gap-2">
+          <Link
+            href={fundHoldingsExcelURL(report.fund_id, report.valuation_date)}
+            className="btn-primary no-underline"
+          >
+            Export to Excel
+          </Link>
+          <Link
+            href={fundHoldingsCSVURL(report.fund_id, report.valuation_date)}
+            className="btn-secondary no-underline"
+          >
+            Download CSV
+          </Link>
+        </span>
       }
     >
       {report.warnings.length ? (

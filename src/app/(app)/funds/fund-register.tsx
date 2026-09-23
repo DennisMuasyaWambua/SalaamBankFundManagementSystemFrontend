@@ -158,6 +158,12 @@ function CreateFundDialog({
   const [ipsID, setIpsID] = useState("");
   const [benchmark, setBenchmark] = useState("");
   const [saving, setSaving] = useState(false);
+  // const [assetClass, setAssetClass] = useState("");
+  // const[custodianBank, setCustodianBank] = useState("")
+  // const[maturityDate, setMaturityDate] = useState("")
+  // const[profitPercentage, setProfitPercentage] = useState("")
+  // const[holding, setHolding] = useState("")
+  // const[marketPrice, setMarketPrice] = useState()
 
   async function submit() {
     setSaving(true);
@@ -197,9 +203,6 @@ function CreateFundDialog({
       }
     >
       <FormGrid>
-        <Field label="Code" hint="Short, e.g. TAUF.">
-          <Input value={code} onChange={(event) => setCode(event.target.value)} />
-        </Field>
         <Field label="Fund Name">
           <Input
             value={name}
@@ -207,6 +210,11 @@ function CreateFundDialog({
             placeholder="Taifa Umbrella Fund"
           />
         </Field>
+
+        <Field label="Code" hint="Short, e.g. TAUF.">
+          <Input value={code} onChange={(event) => setCode(event.target.value)} />
+        </Field>
+        
         <Field label="Type">
           <Select value={fundType} onChange={(event) => setFundType(event.target.value)}>
             {FUND_TYPES.map((option) => (

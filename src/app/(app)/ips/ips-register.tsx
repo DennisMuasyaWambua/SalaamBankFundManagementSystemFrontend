@@ -19,13 +19,25 @@ import {
 import { ApiError } from "@/lib/api/http";
 import { useAuth } from "@/lib/auth/auth-context";
 import { formatDate } from "@/lib/format";
-import type { AssetClass, IPSDocument, IPSRulePayload } from "@/lib/types";
+import type { AssetClass, FundView, IPSDocument, IPSRulePayload } from "@/lib/types";
 
 /**
  * The policy register. A draft can be edited freely; once published it is
  * what every new portfolio is validated against, and the version it replaces
  * is retired rather than deleted.
  */
+
+type IPSScope = "FIRM" | "FUND" | "PORTFOLIO";
+
+/** What a policy version bands, named rather than coded. */
+function scopeLabel(policy: IPSDocument, funds: FundView[]): string {
+  if (policy.scope === "FUND") {
+    const fund = funds.find((row) => row.id === policy.fund_id);
+    return fund ? `bands ${fund.code}` : "bands one fund";
+  }
+  if (policy.scope === "PORTFOLIO") return "bands one portfolio";
+  return "bands all asset classes";
+}
 
 const STATUS_TONES: Record<string, PillTone> = {
   DRAFT: "blue",
@@ -36,9 +48,11 @@ const STATUS_TONES: Record<string, PillTone> = {
 export function IPSRegister({
   policies,
   classes,
+  funds,
 }: {
   policies: IPSDocument[];
   classes: AssetClass[];
+  funds: FundView[];
 }) {
   const router = useRouter();
   const { can } = useAuth();
@@ -58,7 +72,7 @@ export function IPSRegister({
         <>
           <span className="font-semibold">{row.title}</span>
           <div className="muted">
-            v{row.version} · {row.scope === "FIRM" ? "firm-wide" : "one portfolio"}
+            v{row.version} · {scopeLabel(row, funds)}
           </div>
         </>
       ),
@@ -131,6 +145,7 @@ export function IPSRegister({
 
       {uploading ? (
         <UploadDialog
+          funds={funds}
           onClose={() => setUploading(false)}
           onDone={(text) => {
             setUploading(false);
@@ -184,17 +199,20 @@ export function IPSRegister({
 }
 
 function UploadDialog({
+  funds,
   onClose,
   onDone,
   onFailed,
 }: {
+  funds: FundView[];
   onClose: () => void;
   onDone: (message: string) => void;
   onFailed: (message: string) => void;
 }) {
   const [title, setTitle] = useState("");
-  const [scope, setScope] = useState<"FIRM" | "PORTFOLIO">("FIRM");
+  const [scope, setScope] = useState<IPSScope>("FIRM");
   const [portfolioID, setPortfolioID] = useState("");
+  const [fundID, setFundID] = useState(funds[0]?.id ?? "");
   const [summary, setSummary] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
@@ -202,11 +220,13 @@ function UploadDialog({
   async function submit() {
     if (!file) return onFailed("Choose the signed policy document");
     if (!title.trim()) return onFailed("Give the policy a title");
+    if (scope === "FUND" && !fundID) return onFailed("Choose the fund this policy bands");
     setSaving(true);
     try {
       const policy = await uploadIPS(file, {
         scope,
         portfolio_id: scope === "PORTFOLIO" ? portfolioID.trim() : undefined,
+        fund_id: scope === "FUND" ? fundID : undefined,
         title: title.trim(),
         change_summary: summary.trim() || undefined,
       });
@@ -243,15 +263,34 @@ function UploadDialog({
             placeholder="Investment Policy Statement 2026"
           />
         </Field>
-        <Field label="Scope">
-          <Select
-            value={scope}
-            onChange={(event) => setScope(event.target.value as "FIRM" | "PORTFOLIO")}
-          >
-            <option value="FIRM">Firm-wide</option>
+        <Field
+          label="What it bands"
+          hint={
+            scope === "FIRM"
+              ? "Every asset class in the investment universe."
+              : scope === "FUND"
+                ? "Publishing it puts its bands in force on that fund."
+                : "One portfolio's own allocation."
+          }
+        >
+          <Select value={scope} onChange={(event) => setScope(event.target.value as IPSScope)}>
+            <option value="FIRM">All asset classes</option>
+            <option value="FUND">One fund</option>
             <option value="PORTFOLIO">One portfolio</option>
           </Select>
         </Field>
+        {scope === "FUND" ? (
+          <Field label="Fund">
+            <Select value={fundID} onChange={(event) => setFundID(event.target.value)}>
+              {funds.length === 0 ? <option value="">No funds yet</option> : null}
+              {funds.map((fund) => (
+                <option key={fund.id} value={fund.id}>
+                  {fund.code} — {fund.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        ) : null}
         {scope === "PORTFOLIO" ? (
           <Field label="Portfolio id">
             <Input value={portfolioID} onChange={(event) => setPortfolioID(event.target.value)} />

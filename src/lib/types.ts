@@ -1706,8 +1706,10 @@ export interface IPSAllocationRule {
 
 export interface IPSDocument {
   id: string;
-  scope: "FIRM" | "PORTFOLIO" | string;
+  /** FIRM bands the whole investment universe; FUND bands one fund. */
+  scope: "FIRM" | "FUND" | "PORTFOLIO" | string;
   portfolio_id?: string | null;
+  fund_id?: string | null;
   title: string;
   version: number;
   status: IPSStatus | string;
@@ -1940,6 +1942,9 @@ export interface FundHolding {
   /** CA, FD, UT, SK, EQ, PR. */
   instrument_type: string;
   asset_class_id: string;
+  /** Set where the fund attributes holdings by client rather than pooling. */
+  client_id?: string | null;
+  client_name?: string;
   region: "DOMESTIC" | "GLOBAL" | string;
   maturity_date: string | null;
   profit_rate_pct: number;
@@ -1960,6 +1965,8 @@ export interface HoldingPayload {
   security_name: string;
   instrument_type: string;
   asset_class_code: string;
+  /** The participating client this line is held for; blank where pooled. */
+  client_id?: string;
   region?: string;
   maturity_date?: string;
   profit_rate_pct?: number;

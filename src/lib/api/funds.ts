@@ -81,13 +81,20 @@ export function getIPS(ipsID: string) {
  */
 export function uploadIPS(
   file: File,
-  fields: { scope: "FIRM" | "PORTFOLIO"; portfolio_id?: string; title: string; change_summary?: string },
+  fields: {
+    scope: "FIRM" | "FUND" | "PORTFOLIO";
+    portfolio_id?: string;
+    fund_id?: string;
+    title: string;
+    change_summary?: string;
+  },
 ) {
   const form = new FormData();
   form.append("file", file, file.name);
   form.append("scope", fields.scope);
   form.append("title", fields.title);
   if (fields.portfolio_id) form.append("portfolio_id", fields.portfolio_id);
+  if (fields.fund_id) form.append("fund_id", fields.fund_id);
   if (fields.change_summary) form.append("change_summary", fields.change_summary);
   return api.upload<IPSDocument>(APP_ROUTES.proxy(BACKEND_ROUTES.ips.upload), form);
 }
@@ -289,4 +296,14 @@ export function getFundHoldings(fundID: string, valuationDate?: string) {
 export function fundHoldingsCSVURL(fundID: string, valuationDate?: string) {
   const suffix = valuationDate ? `?valuation_date=${encodeURIComponent(valuationDate)}` : "";
   return APP_ROUTES.proxy(BACKEND_ROUTES.funds.holdingsCSV(fundID)) + suffix;
+}
+
+/**
+ * The report as a workbook: the same region, class and security grouping with
+ * its subtotals, written as numbers rather than text so the sheet can be
+ * summed and charted.
+ */
+export function fundHoldingsExcelURL(fundID: string, valuationDate?: string) {
+  const suffix = valuationDate ? `?valuation_date=${encodeURIComponent(valuationDate)}` : "";
+  return APP_ROUTES.proxy(BACKEND_ROUTES.funds.holdingsExcel(fundID)) + suffix;
 }

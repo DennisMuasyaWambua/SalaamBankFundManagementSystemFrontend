@@ -144,6 +144,7 @@ export const BACKEND_ROUTES = {
       `/api/funds/${id}/valuations/${valuationID}/finalise`, // funds:holdings_write
     holdingsReport: (id: string) => `/api/funds/${id}/holdings`, // funds:read
     holdingsCSV: (id: string) => `/api/funds/${id}/holdings.csv`, // funds:read
+    holdingsExcel: (id: string) => `/api/funds/${id}/holdings.xlsx`, // funds:read
   },
   custodians: {
     list: "/api/custodians", // portfolios:read

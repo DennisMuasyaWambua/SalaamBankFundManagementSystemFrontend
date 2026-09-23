@@ -7,7 +7,7 @@ import { DataTable, type Column } from "@/components/ui/table";
 import { BACKEND_ROUTES } from "@/lib/api/endpoints";
 import { getFromBackend } from "@/lib/api/server";
 import { formatDate, formatPercent, shortId } from "@/lib/format";
-import type { AssetClassRegister, IPSDocument, IPSMandate } from "@/lib/types";
+import type { AssetClassRegister, FundView, IPSDocument, IPSMandate } from "@/lib/types";
 import { IPSRegister } from "./ips-register";
 
 export const metadata: Metadata = { title: "IPS & Mandates | Salaam Fund Management" };
@@ -19,10 +19,11 @@ export const metadata: Metadata = { title: "IPS & Mandates | Salaam Fund Managem
  * never silently rewrites an existing allocation.
  */
 export default async function IpsPage() {
-  const [policies, classes, mandates] = await Promise.all([
+  const [policies, classes, mandates, funds] = await Promise.all([
     getFromBackend<IPSDocument[]>(BACKEND_ROUTES.ips.list),
     getFromBackend<AssetClassRegister>(BACKEND_ROUTES.assetClasses.list),
     getFromBackend<IPSMandate[]>(BACKEND_ROUTES.ips.mandates),
+    getFromBackend<FundView[]>(BACKEND_ROUTES.funds.list),
   ]);
 
   if (policies.forbidden) {
@@ -38,7 +39,7 @@ export default async function IpsPage() {
     <>
       <PageHeader
         title="IPS & Mandates"
-        description="A policy is filed as a document, given its allocation bands, and published. Publishing is restricted to Admin, the CEO and the Finance Manager, and whoever uploaded a version may not be the one who publishes it."
+        description="A policy bands either the whole investment universe or one fund. It is filed as a document, given its bands, and published — publishing a fund-scoped policy is what puts its bands in force on that fund. Publishing is restricted to Admin, the CEO and the Finance Manager, and whoever uploaded a version may not be the one who publishes it."
         actions={<DataSourceNote live endpoint="GET /api/ips" />}
       />
 
@@ -46,6 +47,7 @@ export default async function IpsPage() {
       <IPSRegister
         policies={policies.data ?? []}
         classes={classes.data?.asset_classes ?? []}
+        funds={funds.data ?? []}
       />
 
       <Card
