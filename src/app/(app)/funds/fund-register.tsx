@@ -200,7 +200,7 @@ function CreateFundDialog({
         <Field label="Code" hint="Short, e.g. TAUF.">
           <Input value={code} onChange={(event) => setCode(event.target.value)} />
         </Field>
-        <Field label="Name">
+        <Field label="Fund Name">
           <Input
             value={name}
             onChange={(event) => setName(event.target.value)}
