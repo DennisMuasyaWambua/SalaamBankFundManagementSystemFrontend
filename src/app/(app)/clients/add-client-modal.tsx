@@ -809,10 +809,11 @@ export function ClientFormModal({
           await updateClient(clientId, { onboarding_status: "ACTIVE" });
           setApprovalPending(false);
         } catch (cause) {
-          // The file scores below the threshold: the client stays pending
-          // and the message says what is outstanding.
+          // The file scores below the threshold, or the client has not been
+          // screened and cleared: either way they stay pending and the
+          // message says which.
           setError(
-            `${cause instanceof ApiError ? cause.message : "Approval was refused"}. The client is saved as pending — file what is outstanding from the client's page, then approve.`,
+            `${cause instanceof ApiError ? cause.message : "Approval was refused"} The client is saved as pending — clear what is outstanding from their page, then approve.`,
           );
           setApprovalPending(false);
           return;
@@ -1365,10 +1366,10 @@ export function ClientFormModal({
                 full
                 hint={
                   source === "HARD_COPY"
-                    ? "Approval needs the Part B and Part C signatures recorded above. A hard-copy client is not gated on KYC."
+                    ? "Approval needs the Part B and Part C signatures recorded above. A hard-copy client is gated on neither KYC nor screening."
                     : editing
-                      ? `Approval needs the Part B and Part C signatures and a file scoring ${KYC_APPROVAL_THRESHOLD}% on the KYC checklist.`
-                      : `Approval needs the Part B and Part C signatures and a file scoring ${KYC_APPROVAL_THRESHOLD}% on the KYC checklist — it is sent once the copies below are uploaded.`
+                      ? `Approval needs the Part B and Part C signatures, a file scoring ${KYC_APPROVAL_THRESHOLD}% on the KYC checklist, and a cleared compliance screening.`
+                      : `A new client is saved as pending: approval also needs a file scoring ${KYC_APPROVAL_THRESHOLD}% and a cleared compliance screening, which is run from their page once Part C is signed.`
                 }
               >
                 <Select

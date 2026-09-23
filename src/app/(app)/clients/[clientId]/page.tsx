@@ -334,7 +334,11 @@ export default async function ClientPage({ params }: { params: Promise<{ clientI
               ]}
             />
             <div className="mt-3">
-              <DecisionActions client={client} kyc={assessment} />
+              <DecisionActions
+                client={client}
+                kyc={assessment}
+                eligibility={eligibility.data}
+              />
             </div>
           </Card>
         </div>
