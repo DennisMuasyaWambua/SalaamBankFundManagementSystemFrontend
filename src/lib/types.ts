@@ -1974,7 +1974,11 @@ export interface HoldingPayload {
   profit_rate_pct?: number;
   holding?: number;
   market_price?: number;
-  market_value: number;
+  /**
+   * Left out, it is derived from the price or the nominal. Sent as 0 it means
+   * the holding is worth nothing, which a written-down asset really is.
+   */
+  market_value?: number;
   book_value?: number;
   accrued_profit?: number;
   average_cost?: number;

@@ -117,7 +117,9 @@ export function NewFundModal() {
         setLines((current) =>
           current.length
             ? current
-            : [emptyLine(newLineID(), { assetClassCode: rows[0]?.code ?? "", currency })],
+            : [1, 2, 3].map(() =>
+                emptyLine(newLineID(), { assetClassCode: rows[0]?.code ?? "", currency }),
+              ),
         );
       })
       .catch(() => setError("Could not load the investment universe"));
@@ -250,9 +252,12 @@ export function NewFundModal() {
             profit_rate_pct: rule.perHundred ? amount(line.profitRate) : 0,
             holding: amount(line.holding),
             market_price: amount(line.marketPrice),
-            market_value: figures.market,
-            book_value: figures.book,
-            accrued_profit: figures.accrued,
+            // Sent only where a figure was typed over the arithmetic: the
+            // server derives the rest the same way, and a market value of
+            // nought means a holding written down to nothing.
+            market_value: line.marketValue.trim() === "" ? undefined : figures.market,
+            book_value: line.bookValue.trim() === "" ? undefined : figures.book,
+            accrued_profit: line.accruedProfit.trim() === "" ? undefined : figures.accrued,
             average_cost: amount(line.averageCost),
             currency: line.currency,
             exchange_rate: amount(line.exchangeRate) || undefined,
@@ -308,14 +313,16 @@ export function NewFundModal() {
         onClose={() => setOpen(false)}
         size="wide"
         title="New fund"
-        description="The scheme and what it holds, in one pass. A deposit or sukuk is quoted per 100 of nominal and carries the profit rate it earns; a unit trust, equity or property holding is quoted per unit and earns a return rather than a rate."
+        description="The scheme and every security on its statement, in one pass. A deposit or sukuk is quoted per 100 of nominal and carries the profit rate it earns; a cash account or certificate of deposit is not priced at all and is worth what was put in plus what it earned; a unit trust, equity or property holding is quoted per unit and earns a return rather than a rate."
         footer={
           <>
             <button type="button" className="btn-secondary" onClick={() => setOpen(false)}>
               Close
             </button>
             <button type="button" className="btn-primary" onClick={submit} disabled={saving}>
-              {saving ? "Saving…" : `Create the fund and ${kept.length} holding${kept.length === 1 ? "" : "s"}`}
+              {saving
+                ? "Saving…"
+                : `Create the fund and ${kept.length} securit${kept.length === 1 ? "y" : "ies"}`}
             </button>
           </>
         }
@@ -439,14 +446,21 @@ export function NewFundModal() {
           </Field>
         </FormGrid>
 
-        <div className="flex items-baseline justify-between gap-3 mt-5 mb-1">
-          <h4 className="font-semibold m-0">Holdings</h4>
-          <span className="muted">
-            Market value, book value and accrued profit follow the figures — type over any of them
-            to match the statement. Key the statement&apos;s own % Mkt Val too: it is checked
-            against the computed share once every line is in.
-          </span>
+        <div className="flex items-center justify-between gap-3 flex-wrap mt-5 mb-1">
+          <h4 className="font-semibold m-0">
+            Securities{kept.length ? ` — ${kept.length} on this statement` : ""}
+          </h4>
+          <button type="button" className="btn-primary" onClick={addLine}>
+            ＋ Add a security
+          </button>
         </div>
+        <p className="muted mt-0 mb-2">
+          A fund holds as many securities as its statement lists — settlement accounts,
+          certificates of deposit, fixed deposits at several banks, unit trusts — across both
+          regions. Add a row for each. Market value, book value and accrued profit follow the
+          figures; type over any of them to match the statement, and key its own % Mkt Val so the
+          two can be compared once every line is in.
+        </p>
 
         <div className="overflow-x-auto">
           <table className="table">
@@ -673,7 +687,7 @@ export function NewFundModal() {
               })}
               <tr>
                 <td colSpan={9} className="font-semibold">
-                  Total — {kept.length} holding{kept.length === 1 ? "" : "s"} in {currency}
+                  Total — {kept.length} securit{kept.length === 1 ? "y" : "ies"} in {currency}
                 </td>
                 <td className="text-right font-semibold">{formatMoney(totals.market, currency)}</td>
                 <td className="text-right font-semibold">{formatMoney(totals.book, currency)}</td>
@@ -698,7 +712,7 @@ export function NewFundModal() {
 
         <div className="flex gap-2 items-center flex-wrap mt-3">
           <button type="button" className="btn-secondary" onClick={addLine}>
-            ＋ Add a line
+            ＋ Add a security
           </button>
           <Select
             aria-label="Finalise the valuation"
