@@ -103,6 +103,8 @@ export function HoldingDialog({
         average_cost: amount(line.averageCost),
         currency: line.currency,
         exchange_rate: amount(line.exchangeRate) || undefined,
+        stated_pct_of_market_value:
+          line.statedPct.trim() === "" ? undefined : amount(line.statedPct),
         counterparty: line.custodian.trim() || undefined,
       });
       onDone(`${line.securityCode.trim()} recorded against the valuation.`);
@@ -332,11 +334,15 @@ export function HoldingDialog({
           disabled={!perHundred}
           onChange={(value) => patch({ accruedProfit: value })}
         />
-        <Field label="Share of the fund and of its class">
-          <p className="muted m-0">
-            Worked out when the valuation is finalised — a line&apos;s share is only known once
-            every holding is in.
-          </p>
+        <Field
+          label="% Mkt Val"
+          hint="What the statement prints as this line's share of the fund. The report works out its own share from the market values, and shows both."
+        >
+          <Input
+            inputMode="decimal"
+            value={line.statedPct}
+            onChange={(event) => patch({ statedPct: event.target.value })}
+          />
         </Field>
       </FormGrid>
     </Modal>

@@ -1956,6 +1956,8 @@ export interface FundHolding {
   average_cost: number;
   currency: string;
   exchange_rate: number;
+  /** What the statement printed; the report computes its own share too. */
+  stated_pct_of_market_value?: number | null;
   counterparty?: string;
   notes?: string;
 }
@@ -1978,6 +1980,8 @@ export interface HoldingPayload {
   average_cost?: number;
   currency?: string;
   exchange_rate?: number | null;
+  /** The share of the fund the statement prints against this line. */
+  stated_pct_of_market_value?: number | null;
   counterparty?: string;
   notes?: string;
 }

@@ -70,6 +70,13 @@ export interface HoldingLine {
   marketValue: string;
   bookValue: string;
   accruedProfit: string;
+  /**
+   * The share of the fund the statement prints against this line, keyed as
+   * given. Unlike the three above it is not an override of a computation: a
+   * line's computed share only means anything once every line is in, so while
+   * a statement is half-typed the stated figure is the only true one.
+   */
+  statedPct: string;
 }
 
 export function emptyLine(id: string, defaults: Partial<HoldingLine> = {}): HoldingLine {
@@ -92,6 +99,7 @@ export function emptyLine(id: string, defaults: Partial<HoldingLine> = {}): Hold
     marketValue: "",
     bookValue: "",
     accruedProfit: "",
+    statedPct: "",
     ...defaults,
   };
 }
@@ -188,6 +196,17 @@ export function sharesFor(lines: HoldingLine[]): Map<string, { ofTotal: number; 
   return shares;
 }
 
+/**
+ * Where a stated share and the computed one disagree by more than rounding.
+ * Only meaningful once every line is in — until then the computed share is
+ * measured against a total that is still growing.
+ */
+export function statedShareGap(line: HoldingLine, computed: number): number | null {
+  if (line.statedPct.trim() === "") return null;
+  const gap = amount(line.statedPct) - computed;
+  return Math.abs(gap) > 0.05 ? round2(gap) : null;
+}
+
 /** What is wrong with a line, in the words the API would use. */
 export function lineProblem(line: HoldingLine): string | null {
   const rule = instrumentRule(line.instrument);
@@ -198,6 +217,10 @@ export function lineProblem(line: HoldingLine): string | null {
     return `is a ${rule.label.toLowerCase()} and needs the profit rate it earns`;
   }
   if (amount(line.holding) === 0) return "needs a holding";
+  const stated = amount(line.statedPct);
+  if (line.statedPct.trim() !== "" && (stated < 0 || stated > 100)) {
+    return "has a share of the fund outside 0 to 100 percent";
+  }
   return null;
 }
 

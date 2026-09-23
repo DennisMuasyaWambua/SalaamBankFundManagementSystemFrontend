@@ -28,6 +28,7 @@ import {
   lineProblem,
   lineTouched,
   sharesFor,
+  statedShareGap,
   type HoldingLine,
 } from "@/lib/funds/holding-maths";
 import type { AssetClass, ClientSummary, Custodian, IPSDocument } from "@/lib/types";
@@ -40,9 +41,12 @@ import type { AssetClass, ClientSummary, Custodian, IPSDocument } from "@/lib/ty
  * start-valuation step and a holding-at-a-time dialog made five screens of
  * one job, so the whole statement is entered here.
  *
- * Because every line is present at once, the two percentage columns can be
- * shown as they are typed — a line's share of the fund and of its own asset
- * class need the whole statement to be knowable at all.
+ * A line's share of the fund and of its class need the whole statement to be
+ * knowable at all, which is why they can be shown here and not in a dialog
+ * that adds one holding to a valuation already made. The statement prints its
+ * own % Mkt Val, so that column is keyed rather than computed, and the two are
+ * shown side by side: where they disagree by more than rounding, a holding or
+ * a price is usually wrong.
  */
 
 const FUND_TYPES = [
@@ -151,6 +155,13 @@ export function NewFundModal() {
     { market: 0, book: 0, accrued: 0 },
   );
 
+  // What the statement's own share column adds up to. A figure short of 100
+  // usually means a line has not been keyed yet.
+  const statedLines = kept.filter((line) => line.statedPct.trim() !== "");
+  const statedTotal = statedLines.length
+    ? Math.round(statedLines.reduce((sum, line) => sum + amount(line.statedPct), 0) * 100) / 100
+    : null;
+
   function patch(id: string, changes: Partial<HoldingLine>) {
     setLines((rows) => rows.map((row) => (row.id === id ? { ...row, ...changes } : row)));
   }
@@ -245,6 +256,8 @@ export function NewFundModal() {
             average_cost: amount(line.averageCost),
             currency: line.currency,
             exchange_rate: amount(line.exchangeRate) || undefined,
+            stated_pct_of_market_value:
+              line.statedPct.trim() === "" ? undefined : amount(line.statedPct),
             counterparty: line.custodian.trim() || undefined,
           });
           saved += 1;
@@ -430,7 +443,8 @@ export function NewFundModal() {
           <h4 className="font-semibold m-0">Holdings</h4>
           <span className="muted">
             Market value, book value and accrued profit follow the figures — type over any of them
-            to match the statement.
+            to match the statement. Key the statement&apos;s own % Mkt Val too: it is checked
+            against the computed share once every line is in.
           </span>
         </div>
 
@@ -455,6 +469,7 @@ export function NewFundModal() {
                 <th className="text-right">Exch rate</th>
                 <th className="text-right">% Mkt Val</th>
                 <th className="text-right">% by class</th>
+                <th className="text-right">Computed</th>
                 <th />
               </tr>
             </thead>
@@ -463,6 +478,7 @@ export function NewFundModal() {
                 const figures = figuresFor(line);
                 const rule = instrumentRule(line.instrument);
                 const share = shares.get(line.id);
+                const gap = share ? statedShareGap(line, share.ofTotal) : null;
                 return (
                   <tr key={line.id}>
                     <td>
@@ -619,8 +635,27 @@ export function NewFundModal() {
                         onChange={(event) => patch(line.id, { exchangeRate: event.target.value })}
                       />
                     </td>
-                    <td className="text-right">{share ? `${share.ofTotal.toFixed(2)}%` : "—"}</td>
+                    <td className="text-right">
+                      <Input
+                        inputMode="decimal"
+                        aria-label="Share of the fund"
+                        value={line.statedPct}
+                        placeholder={share ? share.ofTotal.toFixed(2) : ""}
+                        onChange={(event) => patch(line.id, { statedPct: event.target.value })}
+                      />
+                    </td>
                     <td className="text-right">{share ? `${share.ofClass.toFixed(2)}%` : "—"}</td>
+                    <td className="text-right">
+                      {share ? (
+                        gap !== null ? (
+                          <Pill tone="amber">{`${share.ofTotal.toFixed(2)}% (${gap > 0 ? "+" : ""}${gap.toFixed(2)})`}</Pill>
+                        ) : (
+                          <span className="muted">{share.ofTotal.toFixed(2)}%</span>
+                        )
+                      ) : (
+                        "—"
+                      )}
+                    </td>
                     <td className="text-right">
                       {lines.length > 1 ? (
                         <button
@@ -644,8 +679,12 @@ export function NewFundModal() {
                 <td className="text-right font-semibold">{formatMoney(totals.book, currency)}</td>
                 <td className="text-right font-semibold">{formatMoney(totals.accrued, currency)}</td>
                 <td colSpan={3} />
+                <td className="text-right font-semibold">
+                  {statedTotal === null ? "—" : `${statedTotal.toFixed(2)}%`}
+                </td>
+                <td />
                 <td className="text-right font-semibold">{kept.length ? "100.00%" : "—"}</td>
-                <td colSpan={2} />
+                <td />
               </tr>
             </tbody>
           </table>
