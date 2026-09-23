@@ -304,11 +304,12 @@ export interface Portfolio {
   kyc_exception_id?: string | null;
   screening_record_id?: string | null;
   financial_risk_id?: string | null;
-  compliance_risk_rating_at_creation?: RiskRating | string;
-  financial_risk_rating_at_creation?: RiskRating | string;
-  overall_risk_rating_at_creation?: RiskRating | string;
+  compliance_risk_at_creation?: RiskRating | string;
+  financial_risk_at_creation?: RiskRating | string;
+  overall_risk_at_creation?: RiskRating | string;
   risk_appetite_version_id?: string;
-  current_allocation_version_id?: string | null;
+  /** The version number of the allocation in force; 0 where none is set. */
+  current_allocation_version?: number;
   activated_by?: number | null;
   activated_at?: string | null;
   created_by?: number;
@@ -322,11 +323,11 @@ export type PortfolioStatus =
   | "SUSPENDED"
   | "CLOSED";
 
+/** Keyed by portfolio and user together; it carries no id of its own. */
 export interface PortfolioAssignment {
-  id: string;
   portfolio_id: string;
   user_id: number;
-  user_name?: string;
+  user?: User;
   role: string;
   assigned_by?: number;
   assigned_at?: string;
@@ -1345,9 +1346,10 @@ export interface ScreeningEvidence {
   screening_record_id: string;
   kind: "REPORT" | "SCREENSHOT" | string;
   document_id: string;
-  file_name?: string;
+  document?: OrderDocument;
+  label?: string;
   uploaded_by?: number;
-  uploaded_at?: string;
+  created_at?: string;
 }
 
 export interface ScreeningRecord {
@@ -1625,21 +1627,19 @@ export type KycExceptionStatus = "PENDING" | "APPROVED" | "REJECTED" | "EXPIRED"
 export interface KycException {
   id: string;
   client_id: string;
-  client_name?: string;
   kind: string;
-  kyc_score: number;
-  threshold: number;
-  outstanding?: string;
+  kyc_score_at_request: number;
   justification: string;
+  risk_accepted: boolean;
   status: KycExceptionStatus | string;
   requested_by?: number;
   requested_at?: string;
   approved_by?: number | null;
   approved_at?: string | null;
-  approval_note?: string;
   acknowledged_by?: number | null;
   acknowledged_at?: string | null;
   expires_at: string | null;
+  rejection_reason?: string;
   created_at?: string;
 }
 
@@ -1663,6 +1663,22 @@ export interface AssetClass {
   updated_at?: string;
 }
 
+/** Whether the bands admit an allocation that reaches exactly 100%. */
+export interface AssetClassFeasibility {
+  sum_min: number;
+  sum_target: number;
+  sum_max: number;
+  feasible: boolean;
+  warning?: string;
+  error?: string;
+}
+
+/** GET /api/asset-classes returns the universe with its feasibility. */
+export interface AssetClassRegister {
+  asset_classes: AssetClass[];
+  feasibility: AssetClassFeasibility;
+}
+
 export interface AssetClassPayload {
   code?: string;
   name?: string;
@@ -1682,8 +1698,7 @@ export interface IPSAllocationRule {
   id: string;
   ips_document_id: string;
   asset_class_id: string;
-  asset_class_code?: string;
-  asset_class_name?: string;
+  asset_class?: AssetClass;
   min_allocation_pct: number;
   max_allocation_pct: number;
   strategic_target_pct: number;
@@ -1699,7 +1714,9 @@ export interface IPSDocument {
   effective_from: string | null;
   change_summary?: string;
   document_id?: string | null;
-  file_name?: string;
+  document?: OrderDocument;
+  preview_document_id?: string | null;
+  sha256?: string;
   uploaded_by?: number;
   published_by?: number | null;
   published_at?: string | null;
@@ -1746,13 +1763,14 @@ export interface PortfolioAllocation {
   id: string;
   allocation_version_id?: string;
   asset_class_id: string;
-  asset_class_code?: string;
-  asset_class_name?: string;
+  asset_class?: AssetClass;
   target_pct: number;
   amount: number;
+  /** The band this line was judged against, copied in so history stands. */
   rule_min: number;
   rule_max: number;
   rule_target: number;
+  created_at?: string;
 }
 
 export interface PortfolioAllocationVersion {
@@ -1763,13 +1781,14 @@ export interface PortfolioAllocationVersion {
   is_partial: boolean;
   justification?: string;
   total_pct: number;
+  /** Breaches recorded rather than refused, as on a legacy capture. */
+  warnings?: string;
   effective_from: string | null;
-  ips_document_id?: string | null;
   created_by?: number;
   approved_by?: number | null;
   approved_at?: string | null;
   created_at?: string;
-  allocations?: PortfolioAllocation[];
+  lines?: PortfolioAllocation[];
 }
 
 /* ---- Portfolio creation ---- */
@@ -1824,7 +1843,7 @@ export interface Fund {
   created_by?: number;
   closed_at?: string | null;
   created_at?: string;
-  participants?: FundClient[];
+  participants: FundClient[];
   asset_classes?: FundAssetClass[];
 }
 
@@ -1853,21 +1872,22 @@ export interface FundClient {
   /** Share of the fund, recomputed whenever a participant joins or exits. */
   participation_pct: number;
   joined_on: string | null;
+  /** A participation is open until this is set; there is no status field. */
   exited_on: string | null;
-  status: string;
   notes?: string;
-  admitted_by?: number;
+  assigned_by?: number;
 }
 
 export interface FundAssetClass {
   id: string;
   fund_id: string;
   asset_class_id: string;
-  asset_class_code?: string;
-  asset_class_name?: string;
+  asset_class?: AssetClass;
   min_allocation_pct: number;
   max_allocation_pct: number;
   strategic_target_pct: number;
+  /** Where the band came from: the firm universe, or a policy version. */
+  source?: string;
 }
 
 /** What a fund holds in a class against the band it is permitted. */

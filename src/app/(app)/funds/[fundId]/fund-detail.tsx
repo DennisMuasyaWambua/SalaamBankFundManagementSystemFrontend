@@ -94,12 +94,20 @@ export function FundDetail({
       cell: (row) => `${row.participation_pct.toFixed(2)}%`,
     },
     { header: "Joined", cell: (row) => formatDate(row.joined_on) },
-    { header: "Status", cell: (row) => <StatusPill status={row.status} /> },
+    {
+      header: "Status",
+      cell: (row) =>
+        row.exited_on ? (
+          <Pill tone="grey">{`Exited ${formatDate(row.exited_on)}`}</Pill>
+        ) : (
+          <Pill tone="green">Active</Pill>
+        ),
+    },
     {
       header: "",
       align: "right",
       cell: (row) =>
-        canAssign && row.status === "ACTIVE" ? (
+        canAssign && !row.exited_on ? (
           <button
             type="button"
             className="btn-secondary"
@@ -245,7 +253,7 @@ export function FundDetail({
       >
         <DataTable
           columns={participantColumns}
-          rows={fund.participants ?? []}
+          rows={fund.participants}
           rowKey={(row) => row.id}
           empty="No clients admitted yet."
         />

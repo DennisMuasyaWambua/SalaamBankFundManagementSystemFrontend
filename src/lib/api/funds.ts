@@ -5,6 +5,7 @@ import type {
   AllocationPayload,
   AssetClass,
   AssetClassPayload,
+  AssetClassRegister,
   Fund,
   FundHoldingsReport,
   FundPayload,
@@ -33,10 +34,15 @@ import type {
 
 /* ---- The firm investment universe ---- */
 
-/** GET /api/asset-classes?include_inactive= */
+/**
+ * GET /api/asset-classes?include_inactive=
+ *
+ * Answers with the universe *and* its feasibility, because whether the bands
+ * can reach 100% is a property of the set rather than of any one class.
+ */
 export function listAssetClasses(includeInactive = false) {
   const suffix = includeInactive ? "?include_inactive=true" : "";
-  return api.get<AssetClass[]>(APP_ROUTES.proxy(BACKEND_ROUTES.assetClasses.list) + suffix);
+  return api.get<AssetClassRegister>(APP_ROUTES.proxy(BACKEND_ROUTES.assetClasses.list) + suffix);
 }
 
 /** POST /api/asset-classes */
@@ -146,10 +152,11 @@ export function saveAllocation(portfolioID: string, payload: AllocationPayload) 
 }
 
 /** POST /api/portfolios/{id}/allocations/suggest — targets balanced to 100 %. */
-export function suggestAllocation(portfolioID: string) {
-  return api.post<AllocationLineInput[]>(
+export async function suggestAllocation(portfolioID: string) {
+  const answer = await api.post<{ lines: AllocationLineInput[] }>(
     APP_ROUTES.proxy(BACKEND_ROUTES.portfolios.suggestAllocation(portfolioID)),
   );
+  return answer.lines ?? [];
 }
 
 /** POST /api/portfolios/{id}/allocations/{versionID}/approve — partial sign-off. */

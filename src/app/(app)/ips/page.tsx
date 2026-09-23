@@ -7,7 +7,7 @@ import { DataTable, type Column } from "@/components/ui/table";
 import { BACKEND_ROUTES } from "@/lib/api/endpoints";
 import { getFromBackend } from "@/lib/api/server";
 import { formatDate, formatPercent, shortId } from "@/lib/format";
-import type { AssetClass, IPSDocument, IPSMandate } from "@/lib/types";
+import type { AssetClassRegister, IPSDocument, IPSMandate } from "@/lib/types";
 import { IPSRegister } from "./ips-register";
 
 export const metadata: Metadata = { title: "IPS & Mandates | Salaam Fund Management" };
@@ -21,7 +21,7 @@ export const metadata: Metadata = { title: "IPS & Mandates | Salaam Fund Managem
 export default async function IpsPage() {
   const [policies, classes, mandates] = await Promise.all([
     getFromBackend<IPSDocument[]>(BACKEND_ROUTES.ips.list),
-    getFromBackend<AssetClass[]>(BACKEND_ROUTES.assetClasses.list),
+    getFromBackend<AssetClassRegister>(BACKEND_ROUTES.assetClasses.list),
     getFromBackend<IPSMandate[]>(BACKEND_ROUTES.ips.mandates),
   ]);
 
@@ -43,7 +43,10 @@ export default async function IpsPage() {
       />
 
       <ApiErrorPanel error={policies.error} />
-      <IPSRegister policies={policies.data ?? []} classes={classes.data ?? []} />
+      <IPSRegister
+        policies={policies.data ?? []}
+        classes={classes.data?.asset_classes ?? []}
+      />
 
       <Card
         title="Per-portfolio numeric mandates"

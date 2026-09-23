@@ -11,14 +11,20 @@ import { PERMISSIONS } from "@/lib/api/endpoints";
 import { createAssetClass, updateAssetClass } from "@/lib/api/funds";
 import { ApiError } from "@/lib/api/http";
 import { useAuth } from "@/lib/auth/auth-context";
-import type { AssetClass, AssetClassPayload } from "@/lib/types";
+import type { AssetClass, AssetClassFeasibility, AssetClassPayload } from "@/lib/types";
 
 /**
  * The universe, with its feasibility shown at the foot: the minima must be
  * reachable and the maxima must leave room for 100%, or no allocation can
  * ever be valid.
  */
-export function AssetClassRegister({ classes }: { classes: AssetClass[] }) {
+export function AssetClassRegister({
+  classes,
+  feasibility,
+}: {
+  classes: AssetClass[];
+  feasibility: AssetClassFeasibility | null;
+}) {
   const router = useRouter();
   const { can } = useAuth();
   const [editing, setEditing] = useState<AssetClass | "new" | null>(null);
@@ -28,17 +34,9 @@ export function AssetClassRegister({ classes }: { classes: AssetClass[] }) {
   const canWrite = can(PERMISSIONS.assetClassesWrite);
   const active = useMemo(() => classes.filter((row) => row.active), [classes]);
 
-  const feasibility = useMemo(() => {
-    const sumMin = active.reduce((sum, row) => sum + row.min_allocation_pct, 0);
-    const sumMax = active.reduce((sum, row) => sum + row.max_allocation_pct, 0);
-    const sumTarget = active.reduce((sum, row) => sum + row.strategic_target_pct, 0);
-    return {
-      sumMin: Math.round(sumMin * 100) / 100,
-      sumMax: Math.round(sumMax * 100) / 100,
-      sumTarget: Math.round(sumTarget * 100) / 100,
-      feasible: sumMin <= 100 && sumMax >= 100,
-    };
-  }, [active]);
+  // The feasibility figures come from the service, which is the same check it
+  // applies when refusing a change, so the footer cannot disagree with it.
+  const totals = feasibility ?? { sum_min: 0, sum_target: 0, sum_max: 0, feasible: true };
 
   const columns: Column<AssetClass>[] = [
     {
@@ -79,20 +77,20 @@ export function AssetClassRegister({ classes }: { classes: AssetClass[] }) {
         <KpiCard label="Classes in use" value={active.length} hint={`${classes.length} in total`} />
         <KpiCard
           label="Minima total"
-          value={`${feasibility.sumMin}%`}
-          tone={feasibility.sumMin > 100 ? "negative" : "neutral"}
+          value={`${totals.sum_min}%`}
+          tone={totals.sum_min > 100 ? "negative" : "neutral"}
           hint="Must be at most 100%"
         />
         <KpiCard
           label="Maxima total"
-          value={`${feasibility.sumMax}%`}
-          tone={feasibility.sumMax < 100 ? "negative" : "neutral"}
+          value={`${totals.sum_max}%`}
+          tone={totals.sum_max < 100 ? "negative" : "neutral"}
           hint="Must be at least 100%"
         />
         <KpiCard
           label="Targets total"
-          value={`${feasibility.sumTarget}%`}
-          tone={Math.abs(feasibility.sumTarget - 100) > 0.01 ? "neutral" : "positive"}
+          value={`${totals.sum_target}%`}
+          tone={Math.abs(totals.sum_target - 100) > 0.01 ? "neutral" : "positive"}
           hint="A suggestion balances these to exactly 100%"
         />
       </Grid>
@@ -110,10 +108,10 @@ export function AssetClassRegister({ classes }: { classes: AssetClass[] }) {
           ) : null
         }
       >
-        {!feasibility.feasible ? (
+        {!totals.feasible ? (
           <p className="text-[11px] text-negative bg-[#fde7e7] border border-[#f3cccc] rounded-md px-3 py-2 mb-3">
-            These bands cannot be balanced to 100%. Widen a maximum or lower a minimum, or no
-            allocation will ever validate.
+            {feasibility?.error ??
+              "These bands cannot be balanced to 100%. Widen a maximum or lower a minimum, or no allocation will ever validate."}
           </p>
         ) : null}
         <DataTable

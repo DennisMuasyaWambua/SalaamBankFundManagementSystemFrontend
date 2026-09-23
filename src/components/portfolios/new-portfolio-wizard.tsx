@@ -93,10 +93,11 @@ export function NewPortfolioWizard() {
       .then((rows) => setCustodians((rows ?? []).filter((custodian) => custodian.active)))
       .catch(() => setError("Could not load the custodian register"));
     listAssetClasses()
-      .then((rows) => {
-        setClasses(rows ?? []);
+      .then((register) => {
+        const rows = register?.asset_classes ?? [];
+        setClasses(rows);
         setLines(
-          (rows ?? []).map((row) => ({
+          rows.map((row) => ({
             asset_class_code: row.code,
             pct: row.strategic_target_pct,
           })),

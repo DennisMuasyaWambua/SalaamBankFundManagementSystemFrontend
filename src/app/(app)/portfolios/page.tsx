@@ -41,8 +41,8 @@ const columns: Column<PortfolioSummary>[] = [
   {
     header: "Risk at opening",
     cell: (row) => (
-      <Pill tone={RATING_TONES[row.overall_risk_rating_at_creation ?? ""] ?? "grey"}>
-        {row.overall_risk_rating_at_creation || "—"}
+      <Pill tone={RATING_TONES[row.overall_risk_at_creation ?? ""] ?? "grey"}>
+        {row.overall_risk_at_creation || "—"}
       </Pill>
     ),
   },
@@ -51,7 +51,8 @@ const columns: Column<PortfolioSummary>[] = [
   { header: "Custodian", cell: (row) => row.custodian || "—" },
   {
     header: "Allocation",
-    cell: (row) => (row.current_allocation_version_id ? "Set" : "Not set"),
+    cell: (row) =>
+      row.current_allocation_version ? `v${row.current_allocation_version}` : "Not set",
   },
 ];
 
@@ -64,7 +65,7 @@ export default async function PortfoliosPage() {
   if (forbidden) {
     return (
       <>
-        <PageHeader title="Funds / Portfolios" description="Portfolio register." />
+        <PageHeader title="Portfolios" description="Portfolio register." />
         <ApiErrorPanel error={error} forbidden />
       </>
     );
@@ -82,7 +83,7 @@ export default async function PortfoliosPage() {
   return (
     <>
       <PageHeader
-        title="Funds / Portfolios"
+        title="Portfolios"
         description="Each client mandate is a portfolio: what was placed, the policy it is bound by, and the spread across the investment universe. A portfolio is only activated once the client clears the eligibility gate — or, for a historical client, captured as it already stands."
         actions={
           <>

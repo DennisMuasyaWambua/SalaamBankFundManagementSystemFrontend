@@ -4,7 +4,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { BACKEND_ROUTES } from "@/lib/api/endpoints";
 import { getFromBackend } from "@/lib/api/server";
 import type {
-  AssetClass,
+  AssetClassRegister,
   ClientSummary,
   FundHoldingsReport,
   FundValuation,
@@ -20,7 +20,7 @@ export default async function FundPage({ params }: { params: Promise<{ fundId: s
     getFromBackend<FundView>(BACKEND_ROUTES.funds.detail(fundId)),
     getFromBackend<FundValuation[]>(BACKEND_ROUTES.funds.valuations(fundId)),
     getFromBackend<FundHoldingsReport>(BACKEND_ROUTES.funds.holdingsReport(fundId)),
-    getFromBackend<AssetClass[]>(BACKEND_ROUTES.assetClasses.list),
+    getFromBackend<AssetClassRegister>(BACKEND_ROUTES.assetClasses.list),
     getFromBackend<ClientSummary[]>(BACKEND_ROUTES.clients.list),
   ]);
 
@@ -45,7 +45,7 @@ export default async function FundPage({ params }: { params: Promise<{ fundId: s
         fund={fund.data}
         valuations={valuations.data ?? []}
         report={report.data}
-        classes={classes.data ?? []}
+        classes={classes.data?.asset_classes ?? []}
         clients={clients.data ?? []}
       />
     </>

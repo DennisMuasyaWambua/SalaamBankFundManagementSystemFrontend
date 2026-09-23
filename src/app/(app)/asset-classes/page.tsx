@@ -3,7 +3,7 @@ import { ApiErrorPanel, DataSourceNote } from "@/components/ui/feedback";
 import { PageHeader } from "@/components/ui/page-header";
 import { BACKEND_ROUTES } from "@/lib/api/endpoints";
 import { getFromBackend } from "@/lib/api/server";
-import type { AssetClass } from "@/lib/types";
+import type { AssetClassRegister as AssetClassRegisterResponse } from "@/lib/types";
 import { AssetClassRegister } from "./asset-class-register";
 
 export const metadata: Metadata = { title: "Investment Universe | Salaam Fund Management" };
@@ -14,7 +14,7 @@ export const metadata: Metadata = { title: "Investment Universe | Salaam Fund Ma
  * a fund's permitted classes, an allocation — starts from this list.
  */
 export default async function AssetClassesPage() {
-  const classes = await getFromBackend<AssetClass[]>(
+  const classes = await getFromBackend<AssetClassRegisterResponse>(
     `${BACKEND_ROUTES.assetClasses.list}?include_inactive=true`,
   );
 
@@ -38,7 +38,10 @@ export default async function AssetClassesPage() {
         actions={<DataSourceNote live endpoint="GET /api/asset-classes" />}
       />
       <ApiErrorPanel error={classes.error} />
-      <AssetClassRegister classes={classes.data ?? []} />
+      <AssetClassRegister
+        classes={classes.data?.asset_classes ?? []}
+        feasibility={classes.data?.feasibility ?? null}
+      />
     </>
   );
 }

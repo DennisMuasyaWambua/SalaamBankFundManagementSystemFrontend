@@ -188,9 +188,9 @@ export function ScreeningDetail({ screening }: { screening: ScreeningView }) {
               <li key={item.id} className="flex items-center gap-2 py-1">
                 <Pill tone={item.kind === "REPORT" ? "green" : "grey"}>{item.kind}</Pill>
                 <Link href={screeningEvidenceURL(screening.id, item.id)} target="_blank">
-                  {item.file_name || "Download"}
+                  {item.document?.file_name || item.label || "Download"}
                 </Link>
-                <span className="muted">{formatDate(item.uploaded_at)}</span>
+                <span className="muted">{formatDate(item.created_at)}</span>
               </li>
             ))}
           </ul>
