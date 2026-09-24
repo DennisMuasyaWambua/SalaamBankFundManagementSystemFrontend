@@ -5,7 +5,11 @@ import { PageHeader } from "@/components/ui/page-header";
 import { BACKEND_ROUTES } from "@/lib/api/endpoints";
 import { getFromBackend } from "@/lib/api/server";
 import { shortId } from "@/lib/format";
-import type { AllocationSlice, PortfolioSummary } from "@/lib/types";
+import type {
+  AllocationSlice,
+  PortfolioAllocationBreakdowns,
+  PortfolioSummary,
+} from "@/lib/types";
 import { PortfolioDetail } from "./portfolio-detail";
 
 export const metadata: Metadata = { title: "Portfolio | Salaam Fund Management" };
@@ -16,9 +20,13 @@ export default async function PortfolioPage({
   params: Promise<{ portfolioId: string }>;
 }) {
   const { portfolioId } = await params;
-  const [portfolio, breakdown] = await Promise.all([
+  // The book-wide breakdown comes along only for its class list: the colours
+  // are assigned across every portfolio, so a class keeps the hue it had on the
+  // card this screen was opened from.
+  const [portfolio, breakdown, book] = await Promise.all([
     getFromBackend<PortfolioSummary>(BACKEND_ROUTES.portfolios.detail(portfolioId)),
     getFromBackend<AllocationSlice[]>(BACKEND_ROUTES.portfolios.allocationBreakdown(portfolioId)),
+    getFromBackend<PortfolioAllocationBreakdowns>(BACKEND_ROUTES.portfolios.allAllocationBreakdown),
   ]);
 
   if (!portfolio.data) {
@@ -55,7 +63,11 @@ export default async function PortfolioPage({
         }
       />
       <ApiErrorPanel error={portfolio.error} />
-      <PortfolioDetail portfolio={data} breakdown={breakdown.data ?? []} />
+      <PortfolioDetail
+        portfolio={data}
+        breakdown={breakdown.data ?? []}
+        book={book.data ?? { [data.id]: breakdown.data ?? [] }}
+      />
     </>
   );
 }

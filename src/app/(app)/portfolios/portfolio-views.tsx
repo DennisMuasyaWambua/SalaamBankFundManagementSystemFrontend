@@ -1,8 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { AllocationBreakdown } from "@/components/portfolios/allocation-breakdown";
+import { useMemo, useState } from "react";
+import { AllocationBreakdown, buildClassColors } from "@/components/portfolios/allocation-breakdown";
 import { Card } from "@/components/ui/card";
 import { ApiErrorPanel } from "@/components/ui/feedback";
 import { Pill, StatusPill, type PillTone } from "@/components/ui/pill";
@@ -72,6 +72,9 @@ export function PortfolioViews({
   const router = useRouter();
   const [view, setView] = useState<ViewMode>("table");
   const openDetail = (row: PortfolioSummary) => router.push(`/portfolios/${row.id}`);
+  // Assigned once across the whole book, so a class is the same colour on every
+  // card and on the detail screen the card opens.
+  const classColors = useMemo(() => buildClassColors(breakdowns), [breakdowns]);
 
   return (
     <Card className="mt-3.5" action={<ViewToggle view={view} onChange={setView} />}>
@@ -85,7 +88,12 @@ export function PortfolioViews({
           onRowClick={openDetail}
         />
       ) : (
-        <PortfolioCardGrid portfolios={portfolios} breakdowns={breakdowns} onOpen={openDetail} />
+        <PortfolioCardGrid
+          portfolios={portfolios}
+          breakdowns={breakdowns}
+          classColors={classColors}
+          onOpen={openDetail}
+        />
       )}
     </Card>
   );
@@ -119,10 +127,12 @@ function ViewToggle({ view, onChange }: { view: ViewMode; onChange: (view: ViewM
 function PortfolioCardGrid({
   portfolios,
   breakdowns,
+  classColors,
   onOpen,
 }: {
   portfolios: PortfolioSummary[];
   breakdowns: PortfolioAllocationBreakdowns;
+  classColors: Record<string, string>;
   onOpen: (row: PortfolioSummary) => void;
 }) {
   if (portfolios.length === 0) {
@@ -139,7 +149,7 @@ function PortfolioCardGrid({
         <button
           key={row.id}
           type="button"
-          className="card !p-4 text-left cursor-pointer transition-shadow hover:shadow-md"
+          className="card !p-4 flex flex-col items-stretch text-left cursor-pointer transition-shadow hover:shadow-md"
           onClick={() => onOpen(row)}
         >
           <div className="flex items-start justify-between gap-2 mb-1">
@@ -154,7 +164,12 @@ function PortfolioCardGrid({
             <span>·</span>
             <span className="font-semibold">{formatKsh(row.aum)} AUM</span>
           </div>
-          <AllocationBreakdown slices={breakdowns[row.id] ?? []} aum={row.aum} compact />
+          <AllocationBreakdown
+            slices={breakdowns[row.id] ?? []}
+            aum={row.aum}
+            colors={classColors}
+            compact
+          />
         </button>
       ))}
     </div>

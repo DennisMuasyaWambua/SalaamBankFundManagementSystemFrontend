@@ -2,7 +2,10 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { AllocationBreakdown } from "@/components/portfolios/allocation-breakdown";
+import {
+  AllocationBreakdown,
+  buildClassColors,
+} from "@/components/portfolios/allocation-breakdown";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
 import { FormError, FormSuccess } from "@/components/ui/form";
 import { Pill, StatusPill, type PillTone } from "@/components/ui/pill";
@@ -11,7 +14,11 @@ import { activatePortfolio } from "@/lib/api/funds";
 import { ApiError } from "@/lib/api/http";
 import { useAuth } from "@/lib/auth/auth-context";
 import { formatDate, formatKsh, shortId } from "@/lib/format";
-import type { AllocationSlice, PortfolioSummary } from "@/lib/types";
+import type {
+  AllocationSlice,
+  PortfolioAllocationBreakdowns,
+  PortfolioSummary,
+} from "@/lib/types";
 
 const RATING_TONES: Record<string, PillTone> = {
   UNASSESSED: "grey",
@@ -27,9 +34,12 @@ const NOT_ACTIVATABLE = new Set(["ACTIVE", "CLOSED"]);
 export function PortfolioDetail({
   portfolio,
   breakdown,
+  book,
 }: {
   portfolio: PortfolioSummary;
   breakdown: AllocationSlice[];
+  /** Every portfolio's mix, for the book-wide asset class colouring. */
+  book: PortfolioAllocationBreakdowns;
 }) {
   const router = useRouter();
   const { can } = useAuth();
@@ -117,7 +127,11 @@ export function PortfolioDetail({
 
           <div>
             <div className="label mb-2">Asset class mix</div>
-            <AllocationBreakdown slices={breakdown} aum={portfolio.aum} />
+            <AllocationBreakdown
+              slices={breakdown}
+              aum={portfolio.aum}
+              colors={buildClassColors(book)}
+            />
           </div>
         </Grid>
       </Card>
