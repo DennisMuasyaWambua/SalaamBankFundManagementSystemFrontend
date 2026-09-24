@@ -1,0 +1,61 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { ApiErrorPanel, DataSourceNote } from "@/components/ui/feedback";
+import { PageHeader } from "@/components/ui/page-header";
+import { BACKEND_ROUTES } from "@/lib/api/endpoints";
+import { getFromBackend } from "@/lib/api/server";
+import { shortId } from "@/lib/format";
+import type { AllocationSlice, PortfolioSummary } from "@/lib/types";
+import { PortfolioDetail } from "./portfolio-detail";
+
+export const metadata: Metadata = { title: "Portfolio | Salaam Fund Management" };
+
+export default async function PortfolioPage({
+  params,
+}: {
+  params: Promise<{ portfolioId: string }>;
+}) {
+  const { portfolioId } = await params;
+  const [portfolio, breakdown] = await Promise.all([
+    getFromBackend<PortfolioSummary>(BACKEND_ROUTES.portfolios.detail(portfolioId)),
+    getFromBackend<AllocationSlice[]>(BACKEND_ROUTES.portfolios.allocationBreakdown(portfolioId)),
+  ]);
+
+  if (!portfolio.data) {
+    return (
+      <>
+        <PageHeader
+          title="Portfolio"
+          description="A single client mandate: what was placed, the policy it is bound by, and the spread across the investment universe."
+          actions={
+            <Link className="btn-secondary no-underline" href="/portfolios">
+              ← All portfolios
+            </Link>
+          }
+        />
+        <ApiErrorPanel error={portfolio.error} forbidden={portfolio.forbidden} />
+      </>
+    );
+  }
+
+  const data = portfolio.data;
+
+  return (
+    <>
+      <PageHeader
+        title={data.name}
+        description={`${data.client_name || shortId(data.client_id)} · ${data.mandate_type || "No mandate set"}`}
+        actions={
+          <>
+            <DataSourceNote live endpoint={`GET /api/portfolios/${portfolioId}`} />
+            <Link className="btn-secondary no-underline" href="/portfolios">
+              ← All portfolios
+            </Link>
+          </>
+        }
+      />
+      <ApiErrorPanel error={portfolio.error} />
+      <PortfolioDetail portfolio={data} breakdown={breakdown.data ?? []} />
+    </>
+  );
+}

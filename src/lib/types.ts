@@ -630,6 +630,14 @@ export interface AllocationSlice {
   percent?: number;
 }
 
+/**
+ * GET /api/portfolios/allocation-breakdown — every portfolio's asset-class
+ * mix from its approved orders, keyed by portfolio id. What the card view's
+ * per-portfolio donuts read from; GET .../{id}/allocation-breakdown is the
+ * same shape for a single portfolio.
+ */
+export type PortfolioAllocationBreakdowns = Record<string, AllocationSlice[]>;
+
 /** Ledger AUM held with one custodian; `custodian_id` is blank for "Unassigned". */
 export interface CustodianAUM {
   custodian_id: string;

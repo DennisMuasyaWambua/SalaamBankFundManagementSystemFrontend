@@ -4,62 +4,19 @@ import { AddCustodianModal, CustodianRegister } from "@/components/portfolios/cu
 import { Card, Grid, KpiCard } from "@/components/ui/card";
 import { ApiErrorPanel, DataSourceNote } from "@/components/ui/feedback";
 import { PageHeader } from "@/components/ui/page-header";
-import { Pill, StatusPill, type PillTone } from "@/components/ui/pill";
-import { DataTable, type Column } from "@/components/ui/table";
 import { BACKEND_ROUTES } from "@/lib/api/endpoints";
 import { getFromBackend } from "@/lib/api/server";
-import { formatKsh, shortId } from "@/lib/format";
-import type { Custodian, PortfolioSummary } from "@/lib/types";
+import { formatKsh } from "@/lib/format";
+import type { Custodian, PortfolioAllocationBreakdowns, PortfolioSummary } from "@/lib/types";
+import { PortfolioViews } from "./portfolio-views";
 
 export const metadata: Metadata = { title: "Portfolios | Salaam Fund Management" };
 
-const RATING_TONES: Record<string, PillTone> = {
-  UNASSESSED: "grey",
-  LOW: "green",
-  MEDIUM: "amber",
-  HIGH: "red",
-  PROHIBITED: "red",
-};
-
-const columns: Column<PortfolioSummary>[] = [
-  {
-    header: "Portfolio",
-    cell: (row) => (
-      <>
-        <span className="font-semibold">{row.name}</span>
-        {row.is_legacy ? (
-          <div className="muted">
-            Historical{row.legacy_reference ? ` · ${row.legacy_reference}` : ""}
-          </div>
-        ) : null}
-      </>
-    ),
-  },
-  { header: "Client", cell: (row) => row.client_name || shortId(row.client_id) },
-  { header: "Mandate", cell: (row) => row.mandate_type || "—" },
-  { header: "Status", cell: (row) => <StatusPill status={row.status ?? "DRAFT"} /> },
-  {
-    header: "Risk at opening",
-    cell: (row) => (
-      <Pill tone={RATING_TONES[row.overall_risk_at_creation ?? ""] ?? "grey"}>
-        {row.overall_risk_at_creation || "—"}
-      </Pill>
-    ),
-  },
-  { header: "Placed", cell: (row) => formatKsh(row.placement_amount ?? 0), align: "right" },
-  { header: "AUM", cell: (row) => formatKsh(row.aum), align: "right" },
-  { header: "Custodian", cell: (row) => row.custodian || "—" },
-  {
-    header: "Allocation",
-    cell: (row) =>
-      row.current_allocation_version ? `v${row.current_allocation_version}` : "Not set",
-  },
-];
-
 export default async function PortfoliosPage() {
-  const [{ data, error, forbidden }, custodians] = await Promise.all([
+  const [{ data, error, forbidden }, custodians, breakdowns] = await Promise.all([
     getFromBackend<PortfolioSummary[]>(BACKEND_ROUTES.portfolios.list),
     getFromBackend<Custodian[]>(BACKEND_ROUTES.custodians.list),
+    getFromBackend<PortfolioAllocationBreakdowns>(BACKEND_ROUTES.portfolios.allAllocationBreakdown),
   ]);
 
   if (forbidden) {
@@ -110,15 +67,11 @@ export default async function PortfoliosPage() {
         />
       </Grid>
 
-      <Card className="mt-3.5">
-        <ApiErrorPanel error={error} />
-        <DataTable
-          columns={columns}
-          rows={portfolios}
-          rowKey={(row) => row.id}
-          empty="No portfolios yet. Create one against a client to start capturing orders."
-        />
-      </Card>
+      <PortfolioViews
+        portfolios={portfolios}
+        breakdowns={breakdowns.data ?? {}}
+        error={error}
+      />
 
       <Card title="Custodians" action={<AddCustodianModal />} className="mt-3.5">
         <p className="muted mt-0 mb-3">
