@@ -50,6 +50,8 @@ export const BACKEND_ROUTES = {
     /** The creation wizard in one call: client, mandate, allocation, activate. */
     create: "/api/portfolios", // portfolios:write
     detail: (id: string) => `/api/portfolios/${id}`, // portfolios:read
+    /** Only a portfolio carrying no order, posting or balance; else close it. */
+    remove: (id: string) => `/api/portfolios/${id}`, // portfolios:write
     /** Every portfolio's asset-class mix at once, for the card view's donuts. */
     allAllocationBreakdown: "/api/portfolios/allocation-breakdown", // portfolios:read
     /** One portfolio's asset-class mix, for its card and detail donuts. */

@@ -67,7 +67,11 @@ export function createOrder(payload: {
   asset_class?: string;
   side: string;
   amount: number;
+  /** What the amount is denominated in; the base currency where left out. */
+  currency?: string;
   price_rate?: number;
+  /** The date the money is placed; today where left out. */
+  placement_date?: string;
   maturity_date?: string;
   counterparty?: string;
   rationale?: string;

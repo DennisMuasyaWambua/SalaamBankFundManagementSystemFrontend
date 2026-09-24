@@ -342,7 +342,11 @@ export interface Order {
   asset_class?: string;
   side: OrderSide | string;
   amount: number;
+  /** What `amount` is denominated in. */
+  currency?: string;
   price_rate?: number;
+  /** The date the money is placed, which need not be the date of capture. */
+  placement_date?: string | null;
   status: string;
   maker_id: number;
   maturity_date?: string | null;

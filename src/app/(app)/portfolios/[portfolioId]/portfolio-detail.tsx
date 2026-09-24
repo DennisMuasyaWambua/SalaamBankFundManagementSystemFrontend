@@ -8,9 +8,10 @@ import {
 } from "@/components/portfolios/allocation-breakdown";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
 import { FormError, FormSuccess } from "@/components/ui/form";
+import { Modal } from "@/components/ui/modal";
 import { Pill, StatusPill, type PillTone } from "@/components/ui/pill";
 import { PERMISSIONS } from "@/lib/api/endpoints";
-import { activatePortfolio } from "@/lib/api/funds";
+import { activatePortfolio, deletePortfolio } from "@/lib/api/funds";
 import { ApiError } from "@/lib/api/http";
 import { useAuth } from "@/lib/auth/auth-context";
 import { formatDate, formatKsh, shortId } from "@/lib/format";
@@ -46,9 +47,12 @@ export function PortfolioDetail({
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [activating, setActivating] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const status = portfolio.status ?? "DRAFT";
   const canActivate = can(PERMISSIONS.portfoliosActivate) && !NOT_ACTIVATABLE.has(status);
+  const canDelete = can(PERMISSIONS.portfoliosWrite);
 
   async function onActivate() {
     setError(null);
@@ -62,6 +66,22 @@ export function PortfolioDetail({
       setMessage(null);
     } finally {
       setActivating(false);
+    }
+  }
+
+  async function onDelete() {
+    setError(null);
+    setDeleting(true);
+    try {
+      await deletePortfolio(portfolio.id);
+      // The record is gone, so there is nothing left on this screen to return
+      // to: the register is where the reader belongs.
+      router.push("/portfolios");
+      router.refresh();
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "The portfolio could not be deleted");
+      setConfirmingDelete(false);
+      setDeleting(false);
     }
   }
 
@@ -88,11 +108,23 @@ export function PortfolioDetail({
         className="mt-3.5"
         title="Portfolio"
         action={
-          canActivate ? (
-            <button type="button" className="btn-primary" onClick={onActivate} disabled={activating}>
-              {activating ? "Activating…" : "Activate portfolio"}
-            </button>
-          ) : null
+          <span className="flex gap-2 items-center">
+            {canDelete ? (
+              <button
+                type="button"
+                className="btn-danger"
+                onClick={() => setConfirmingDelete(true)}
+                title="Only a portfolio with no orders, postings or balance can be deleted"
+              >
+                Delete
+              </button>
+            ) : null}
+            {canActivate ? (
+              <button type="button" className="btn-primary" onClick={onActivate} disabled={activating}>
+                {activating ? "Activating…" : "Activate portfolio"}
+              </button>
+            ) : null}
+          </span>
         }
       >
         <Grid cols={2}>
@@ -135,6 +167,34 @@ export function PortfolioDetail({
           </div>
         </Grid>
       </Card>
+
+      {confirmingDelete ? (
+        <Modal
+          open
+          onClose={() => setConfirmingDelete(false)}
+          title={`Delete ${portfolio.name}?`}
+          description="For a portfolio raised in error. One that carries an order, a posting, a place in a fund or a balance is refused — that one is closed instead, so its record survives."
+          footer={
+            <>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setConfirmingDelete(false)}
+              >
+                Cancel
+              </button>
+              <button type="button" className="btn-danger" onClick={onDelete} disabled={deleting}>
+                {deleting ? "Deleting…" : "Delete this portfolio"}
+              </button>
+            </>
+          }
+        >
+          <p className="m-0">
+            This removes the portfolio, its mandate, the people assigned to it and any allocation
+            drafted against it. It cannot be undone.
+          </p>
+        </Modal>
+      ) : null}
     </>
   );
 }

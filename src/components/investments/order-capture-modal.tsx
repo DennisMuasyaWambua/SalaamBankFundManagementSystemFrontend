@@ -6,10 +6,10 @@ import { Field, FormError, FormGrid, Input, Select, Textarea } from "@/component
 import { Modal } from "@/components/ui/modal";
 import { APP_ROUTES, BACKEND_ROUTES, PERMISSIONS } from "@/lib/api/endpoints";
 import { ApiError, api } from "@/lib/api/http";
-import { createOrder } from "@/lib/api/operations";
+import { createOrder, listCustodians } from "@/lib/api/operations";
 import { useAuth } from "@/lib/auth/auth-context";
 import { formatKsh } from "@/lib/format";
-import type { PortfolioSummary } from "@/lib/types";
+import type { Custodian, PortfolioSummary } from "@/lib/types";
 
 export const ASSET_CLASSES = [
   "Sukuk",
@@ -20,6 +20,10 @@ export const ASSET_CLASSES = [
 ];
 
 const SIDES = ["BUY", "SELL", "PLACE"];
+
+/** What an order can be placed in. The books are kept in shillings; an
+ *  instrument is bought in whatever it is denominated in. */
+const CURRENCIES = ["USD", "KES", "GBP", "EUR"];
 
 /**
  * Single capture flow behind every "new investment" action in the product.
@@ -55,9 +59,12 @@ export function OrderCaptureModal({
   const [selectedAsset, setSelectedAsset] = useState(assetClass ?? ASSET_CLASSES[0]);
   const [selectedSide, setSelectedSide] = useState(side ?? SIDES[0]);
   const [amount, setAmount] = useState("");
+  const [currency, setCurrency] = useState(CURRENCIES[0]);
   const [priceRate, setPriceRate] = useState("");
+  const [placementDate, setPlacementDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [maturityDate, setMaturityDate] = useState("");
   const [counterparty, setCounterparty] = useState("");
+  const [custodians, setCustodians] = useState<Custodian[]>([]);
   const [rationale, setRationale] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -80,6 +87,12 @@ export function OrderCaptureModal({
       .finally(() => {
         if (!cancelled) setPortfoliosLoaded(true);
       });
+
+    listCustodians()
+      .then((rows) => {
+        if (!cancelled) setCustodians((rows ?? []).filter((row) => row.active));
+      })
+      .catch(() => undefined);
 
     return () => {
       cancelled = true;
@@ -106,6 +119,10 @@ export function OrderCaptureModal({
     if (!portfolioID) return setError("Select a portfolio");
     if (!instrument.trim()) return setError("Enter the instrument, issuer or counterparty");
     if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) return setError("Enter a valid amount");
+    if (!placementDate) return setError("Give the date the money is placed");
+    if (maturityDate && maturityDate < placementDate) {
+      return setError("The maturity date falls before the placement date");
+    }
 
     setPending(true);
     try {
@@ -115,7 +132,9 @@ export function OrderCaptureModal({
         asset_class: selectedAsset,
         side: selectedSide,
         amount: parsedAmount,
+        currency,
         price_rate: Number(priceRate) || 0,
+        placement_date: placementDate,
         maturity_date: maturityDate || undefined,
         counterparty: counterparty.trim() || undefined,
         rationale: rationale.trim() || undefined,
@@ -203,7 +222,15 @@ export function OrderCaptureModal({
             </Select>
           </Field>
 
-          <Field label="Amount (KSh)">
+          <Field label="Currency" hint="What the amount below is denominated in.">
+            <Select value={currency} onChange={(event) => setCurrency(event.target.value)}>
+              {CURRENCIES.map((option) => (
+                <option key={option}>{option}</option>
+              ))}
+            </Select>
+          </Field>
+
+          <Field label={`Amount (${currency})`}>
             <Input
               inputMode="numeric"
               placeholder="100000000"
@@ -229,11 +256,29 @@ export function OrderCaptureModal({
             />
           </Field>
 
-          <Field label="Counterparty / custodian">
+          <Field
+            label="Custodian bank"
+            hint={
+              custodians.length
+                ? "From the custodian register."
+                : "No active custodians in the register yet."
+            }
+          >
+            <Select value={counterparty} onChange={(event) => setCounterparty(event.target.value)}>
+              <option value="">Not stated</option>
+              {custodians.map((custodian) => (
+                <option key={custodian.id} value={custodian.name}>
+                  {custodian.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+
+          <Field label="Placement date" hint="The day the money goes out; today unless agreed otherwise.">
             <Input
-              placeholder="e.g. NCBA, Custodian 1"
-              value={counterparty}
-              onChange={(event) => setCounterparty(event.target.value)}
+              type="date"
+              value={placementDate}
+              onChange={(event) => setPlacementDate(event.target.value)}
             />
           </Field>
 

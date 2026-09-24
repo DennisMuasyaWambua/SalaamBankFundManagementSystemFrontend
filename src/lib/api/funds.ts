@@ -136,6 +136,16 @@ export function activatePortfolio(portfolioID: string) {
   );
 }
 
+/**
+ * DELETE /api/portfolios/{id} — for one raised in error.
+ *
+ * Refused where the portfolio carries an order, a posting, a place in a fund
+ * or a balance: a portfolio with a record is closed, never deleted.
+ */
+export function deletePortfolio(portfolioID: string) {
+  return api.delete<void>(APP_ROUTES.proxy(BACKEND_ROUTES.portfolios.remove(portfolioID)));
+}
+
 /** PATCH /api/portfolios/{id}/status */
 export function setPortfolioStatus(portfolioID: string, status: string, note?: string) {
   return api.patch<PortfolioResult>(APP_ROUTES.proxy(BACKEND_ROUTES.portfolios.status(portfolioID)), {

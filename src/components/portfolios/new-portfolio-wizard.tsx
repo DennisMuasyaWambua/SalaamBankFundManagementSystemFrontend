@@ -58,7 +58,9 @@ export function NewPortfolioWizard() {
   const [fundID, setFundID] = useState("");
   const [inceptionDate, setInceptionDate] = useState("");
   const [legacyReference, setLegacyReference] = useState("");
-  const [lines, setLines] = useState<AllocationLineInput[]>([]);
+  // The allocation is keyed as money, because that is what is being placed:
+  // the share each class takes follows from its amount against the placement.
+  const [amounts, setAmounts] = useState<Record<string, string>>({});
   const [isPartial, setIsPartial] = useState(false);
   const [justification, setJustification] = useState("");
   const [activate, setActivate] = useState(true);
@@ -96,12 +98,6 @@ export function NewPortfolioWizard() {
       .then((register) => {
         const rows = register?.asset_classes ?? [];
         setClasses(rows);
-        setLines(
-          rows.map((row) => ({
-            asset_class_code: row.code,
-            pct: row.strategic_target_pct,
-          })),
-        );
       })
       .catch(() => setError("Could not load the investment universe"));
     listIPS({ scope: "FIRM" })
@@ -113,8 +109,17 @@ export function NewPortfolioWizard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  const total =
-    Math.round(lines.reduce((sum, line) => sum + (Number(line.pct) || 0), 0) * 100) / 100;
+  const placed = Number(placement) || 0;
+  const amountOf = (code: string) => Number((amounts[code] ?? "").replace(/,/g, "")) || 0;
+  const allocated = Math.round(classes.reduce((sum, row) => sum + amountOf(row.code), 0) * 100) / 100;
+  // A class may not take more than the whole placement, and the lines together
+  // may not either: there is only ever this much money to spread.
+  const overCommitted = classes.filter((row) => amountOf(row.code) > placed && placed > 0);
+  const remainder = Math.round((placed - allocated) * 100) / 100;
+
+  /** The share a class takes of the placement, which is what the API bands. */
+  const shareOf = (code: string) =>
+    placed > 0 ? Math.round((amountOf(code) / placed) * 10000) / 100 : 0;
 
   if (!allowed) {
     return (
@@ -129,10 +134,43 @@ export function NewPortfolioWizard() {
     );
   }
 
-  function setLine(code: string, pct: string) {
-    setLines((rows) =>
-      rows.map((row) => (row.asset_class_code === code ? { ...row, pct: Number(pct) || 0 } : row)),
-    );
+  function setAmount(code: string, value: string) {
+    setAmounts((rows) => ({ ...rows, [code]: value }));
+  }
+
+  /** Spreads the placement across the classes at their strategic targets. */
+  function fillFromTargets() {
+    if (placed <= 0) return;
+    const seeded: Record<string, string> = {};
+    for (const row of classes) {
+      const amount = Math.round(((placed * row.strategic_target_pct) / 100) * 100) / 100;
+      seeded[row.code] = amount > 0 ? String(amount) : "";
+    }
+    setAmounts(seeded);
+  }
+
+  /**
+   * The lines as the API takes them: a share each, rounded to two places. When
+   * the amounts account for the whole placement the rounding is carried onto
+   * the largest line, so a statement that balances to the shilling is not
+   * refused for adding up to 99.99%.
+   */
+  function allocationLines(): AllocationLineInput[] {
+    const rows = classes
+      .map((row) => ({ asset_class_code: row.code, pct: shareOf(row.code), amount: amountOf(row.code) }))
+      .filter((row) => row.amount > 0);
+    if (rows.length === 0) return [];
+
+    const whole = Math.abs(remainder) < 0.01;
+    if (whole) {
+      const sum = Math.round(rows.reduce((total, row) => total + row.pct, 0) * 100) / 100;
+      const drift = Math.round((100 - sum) * 100) / 100;
+      if (drift !== 0) {
+        const largest = rows.reduce((big, row) => (row.amount > big.amount ? row : big), rows[0]);
+        largest.pct = Math.round((largest.pct + drift) * 100) / 100;
+      }
+    }
+    return rows.map((row) => ({ asset_class_code: row.asset_class_code, pct: row.pct }));
   }
 
   async function submit() {
@@ -141,6 +179,16 @@ export function NewPortfolioWizard() {
     if (!clientID) return setError("Select the owning client");
     if (!name.trim()) return setError("Enter a portfolio name");
     if (!placement || Number(placement) <= 0) return setError("Enter what is being placed");
+    if (overCommitted.length > 0) {
+      return setError(
+        `${overCommitted[0].name} is allocated more than the whole placement of ${formatKsh(placed)}`,
+      );
+    }
+    if (allocated > placed + 0.01) {
+      return setError(
+        `The allocation comes to ${formatKsh(allocated)}, more than the ${formatKsh(placed)} being placed`,
+      );
+    }
 
     setPending(true);
     try {
@@ -155,9 +203,9 @@ export function NewPortfolioWizard() {
         fund_id: fundID || undefined,
         inception_date: inceptionDate || undefined,
         legacy_reference: legacyReference.trim() || undefined,
-        allocation: lines.some((line) => line.pct > 0)
+        allocation: allocationLines().length
           ? {
-              lines: lines.filter((line) => line.pct > 0),
+              lines: allocationLines(),
               is_partial: isPartial,
               justification: justification.trim() || undefined,
             }
@@ -317,11 +365,22 @@ export function NewPortfolioWizard() {
 
         <GatePanel eligibility={eligibility} />
 
-        <h4 className="font-semibold mt-4 mb-2">Allocation</h4>
+        <div className="flex items-center justify-between gap-3 flex-wrap mt-4 mb-1">
+          <h4 className="font-semibold m-0">Allocation</h4>
+          <button
+            type="button"
+            className="btn-secondary"
+            disabled={placed <= 0}
+            title={placed > 0 ? "Spread the placement at each class's strategic target" : "Enter the placement first"}
+            onClick={fillFromTargets}
+          >
+            Fill from strategic targets
+          </button>
+        </div>
         <p className="muted mt-0 mb-2">
-          Starts from each class&apos;s strategic target. The lines must add up to 100% unless this
-          is a partial allocation, which leaves the remainder in cash and needs a second person to
-          sign it off.
+          {placed > 0
+            ? `Key what goes into each class. No class may take more than the ${formatKsh(placed)} being placed, and the lines together must account for it unless this is a partial allocation, which leaves the remainder in cash and needs a second person to sign it off.`
+            : "Enter the placement amount above, then key what goes into each class."}
         </p>
         <div className="overflow-x-auto">
           <table className="table">
@@ -329,14 +388,19 @@ export function NewPortfolioWizard() {
               <tr>
                 <th>Asset class</th>
                 <th>Band</th>
-                <th className="text-right">Share</th>
                 <th className="text-right">Amount</th>
+                <th className="text-right">Share</th>
               </tr>
             </thead>
             <tbody>
               {classes.map((assetClass) => {
-                const line = lines.find((row) => row.asset_class_code === assetClass.code);
-                const pct = line?.pct ?? 0;
+                const amount = amountOf(assetClass.code);
+                const share = shareOf(assetClass.code);
+                const over = placed > 0 && amount > placed;
+                const outsideBand =
+                  amount > 0 &&
+                  (share < assetClass.min_allocation_pct - 0.005 ||
+                    share > assetClass.max_allocation_pct + 0.005);
                 return (
                   <tr key={assetClass.id}>
                     <td>
@@ -350,26 +414,55 @@ export function NewPortfolioWizard() {
                     <td className="text-right">
                       <Input
                         inputMode="decimal"
-                        aria-label={`${assetClass.name} share`}
-                        value={String(pct)}
-                        onChange={(event) => setLine(assetClass.code, event.target.value)}
+                        aria-label={`${assetClass.name} amount`}
+                        placeholder="0"
+                        value={amounts[assetClass.code] ?? ""}
+                        onChange={(event) => setAmount(assetClass.code, event.target.value)}
                       />
+                      {over ? (
+                        <div className="text-[10px] text-negative mt-1">
+                          More than the whole placement
+                        </div>
+                      ) : null}
                     </td>
                     <td className="text-right">
-                      {formatKsh(((Number(placement) || 0) * pct) / 100)}
+                      {amount > 0 ? (
+                        <Pill tone={outsideBand ? "amber" : "grey"}>{share.toFixed(2)}%</Pill>
+                      ) : (
+                        <span className="muted">—</span>
+                      )}
                     </td>
                   </tr>
                 );
               })}
               <tr>
                 <td colSpan={2} className="font-semibold">
-                  Total
+                  Allocated of {formatKsh(placed)}
                 </td>
+                <td className="text-right font-semibold">{formatKsh(allocated)}</td>
                 <td className="text-right">
-                  <Pill tone={Math.abs(total - 100) < 0.01 ? "green" : "amber"}>{total}%</Pill>
+                  <Pill
+                    tone={
+                      allocated > placed + 0.01
+                        ? "red"
+                        : Math.abs(remainder) < 0.01 && placed > 0
+                          ? "green"
+                          : "amber"
+                    }
+                  >
+                    {placed > 0 ? `${((allocated / placed) * 100).toFixed(2)}%` : "—"}
+                  </Pill>
                 </td>
-                <td className="text-right">{formatKsh((Number(placement) || 0) * (total / 100))}</td>
               </tr>
+              {remainder > 0.01 && placed > 0 ? (
+                <tr>
+                  <td colSpan={2} className="muted">
+                    Left in cash
+                  </td>
+                  <td className="text-right muted">{formatKsh(remainder)}</td>
+                  <td />
+                </tr>
+              ) : null}
             </tbody>
           </table>
         </div>
