@@ -1931,6 +1931,19 @@ export interface FundValuation {
   finalised_at?: string | null;
 }
 
+/**
+ * POST /api/funds/{id}/valuations — the draft that was opened, and what came
+ * into it from the fund's last finalised position.
+ */
+export interface StartedValuation extends FundValuation {
+  /** Holdings copied in from the last finalised valuation. */
+  carried_forward: number;
+  /** Holdings not copied because they had matured by the new date. */
+  matured_left_out: number;
+  /** A draft for the date was already open, so nothing was copied. */
+  already_open: boolean;
+}
+
 export interface FundView extends Fund {
   participant_count: number;
   class_mix: FundClassMixRow[];

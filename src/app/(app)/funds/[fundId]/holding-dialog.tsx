@@ -7,7 +7,7 @@ import { Pill } from "@/components/ui/pill";
 import { addHolding } from "@/lib/api/funds";
 import { ApiError } from "@/lib/api/http";
 import { listCustodians } from "@/lib/api/operations";
-import { formatMoney } from "@/lib/format";
+import { formatDate, formatMoney } from "@/lib/format";
 import {
   CURRENCIES,
   INSTRUMENTS,
@@ -122,7 +122,7 @@ export function HoldingDialog({
       open
       onClose={onClose}
       title={`Add a holding — ${fundName}`}
-      description={`Valued as at ${valuation.valuation_date}. A deposit or sukuk is quoted per 100 of nominal and must carry the profit rate it earns; a unit trust, equity or property holding is quoted per unit and earns a return rather than a rate.`}
+      description={`Valued as at ${formatDate(valuation.valuation_date)}. A deposit or sukuk is quoted per 100 of nominal and must carry the profit rate it earns; a unit trust, equity or property holding is quoted per unit and earns a return rather than a rate.`}
       footer={
         <>
           <button type="button" className="btn-secondary" onClick={onClose}>

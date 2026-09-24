@@ -21,6 +21,7 @@ import type {
   NewPortfolioPayload,
   PortfolioAllocationVersion,
   PortfolioResult,
+  StartedValuation,
 } from "@/lib/types";
 
 /**
@@ -242,10 +243,19 @@ export function listFundValuations(fundID: string) {
   return api.get<FundValuation[]>(APP_ROUTES.proxy(BACKEND_ROUTES.funds.valuations(fundID)));
 }
 
-/** POST /api/funds/{id}/valuations — opens a draft for a date. */
-export function startValuation(fundID: string, valuationDate: string) {
-  return api.post<FundValuation>(APP_ROUTES.proxy(BACKEND_ROUTES.funds.valuations(fundID)), {
+/**
+ * POST /api/funds/{id}/valuations — opens a draft for a date.
+ *
+ * carryForward seeds the draft with what the fund already holds. Finalising
+ * writes the fund's AUM from the draft's holdings alone, so a draft opened
+ * empty and finalised with one new security would drop the rest of the
+ * position: carry forward whenever the intent is to add to a fund rather than
+ * to restate it from a full custodian extract.
+ */
+export function startValuation(fundID: string, valuationDate: string, carryForward = false) {
+  return api.post<StartedValuation>(APP_ROUTES.proxy(BACKEND_ROUTES.funds.valuations(fundID)), {
     valuation_date: valuationDate,
+    carry_forward: carryForward,
   });
 }
 
