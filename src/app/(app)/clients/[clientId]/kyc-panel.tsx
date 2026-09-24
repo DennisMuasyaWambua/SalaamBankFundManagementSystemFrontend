@@ -634,15 +634,35 @@ function SignatureEditor({
   );
 }
 
-/** Opens the whole onboarding form for editing. */
+/**
+ * Opens the whole onboarding form for editing — every section of the client's
+ * file, saving only what changed.
+ *
+ * Where the reader may not write, the button is shown disabled and says why
+ * rather than being left out: a control that is simply absent reads as a
+ * capability the product does not have.
+ */
 export function EditClientButton({ client }: { client: ClientProfile }) {
   const { can } = useAuth();
   const [open, setOpen] = useState(false);
-  if (!can(PERMISSIONS.clientsWrite)) return null;
+
+  if (!can(PERMISSIONS.clientsWrite)) {
+    return (
+      <button
+        type="button"
+        className="btn-primary"
+        disabled
+        title={`Requires the ${PERMISSIONS.clientsWrite} permission`}
+      >
+        Edit client details
+      </button>
+    );
+  }
+
   return (
     <>
       <button type="button" className="btn-primary" onClick={() => setOpen(true)}>
-        Edit onboarding form
+        Edit client details
       </button>
       {open ? <ClientFormModal mode="edit" client={client} onClose={() => setOpen(false)} /> : null}
     </>

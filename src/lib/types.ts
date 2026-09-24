@@ -417,6 +417,13 @@ export interface BeneficialOwnerPayload {
  * out keeps its value on file. Dates are `YYYY-MM-DD`.
  */
 export interface ClientFormPayload {
+  /**
+   * Fields to empty, named by their JSON key. A blank value means "keep what
+   * is on file", so an edit that carries only what changed needs this to say
+   * the opposite: that what is on file is wrong and should go. Only free text
+   * and dates can be cleared; the API refuses anything else by name.
+   */
+  clear?: string[];
   // Section 1
   client_type?: ClientType;
   onboarding_source?: OnboardingSource;
