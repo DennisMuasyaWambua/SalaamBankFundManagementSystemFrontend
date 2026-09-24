@@ -1,60 +1,16 @@
 import type { Metadata } from "next";
 import { NewPortfolioWizard } from "@/components/portfolios/new-portfolio-wizard";
 import { AddCustodianModal, CustodianRegister } from "@/components/portfolios/custodian-register";
+import { PortfolioViewSwitcher } from "@/components/portfolios/portfolio-view-switcher";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
 import { ApiErrorPanel, DataSourceNote } from "@/components/ui/feedback";
 import { PageHeader } from "@/components/ui/page-header";
-import { Pill, StatusPill, type PillTone } from "@/components/ui/pill";
-import { DataTable, type Column } from "@/components/ui/table";
 import { BACKEND_ROUTES } from "@/lib/api/endpoints";
 import { getFromBackend } from "@/lib/api/server";
-import { formatKsh, shortId } from "@/lib/format";
+import { formatKsh } from "@/lib/format";
 import type { Custodian, PortfolioSummary } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Portfolios | Salaam Fund Management" };
-
-const RATING_TONES: Record<string, PillTone> = {
-  UNASSESSED: "grey",
-  LOW: "green",
-  MEDIUM: "amber",
-  HIGH: "red",
-  PROHIBITED: "red",
-};
-
-const columns: Column<PortfolioSummary>[] = [
-  {
-    header: "Portfolio",
-    cell: (row) => (
-      <>
-        <span className="font-semibold">{row.name}</span>
-        {row.is_legacy ? (
-          <div className="muted">
-            Historical{row.legacy_reference ? ` · ${row.legacy_reference}` : ""}
-          </div>
-        ) : null}
-      </>
-    ),
-  },
-  { header: "Client", cell: (row) => row.client_name || shortId(row.client_id) },
-  { header: "Mandate", cell: (row) => row.mandate_type || "—" },
-  { header: "Status", cell: (row) => <StatusPill status={row.status ?? "DRAFT"} /> },
-  {
-    header: "Risk at opening",
-    cell: (row) => (
-      <Pill tone={RATING_TONES[row.overall_risk_at_creation ?? ""] ?? "grey"}>
-        {row.overall_risk_at_creation || "—"}
-      </Pill>
-    ),
-  },
-  { header: "Placed", cell: (row) => formatKsh(row.placement_amount ?? 0), align: "right" },
-  { header: "AUM", cell: (row) => formatKsh(row.aum), align: "right" },
-  { header: "Custodian", cell: (row) => row.custodian || "—" },
-  {
-    header: "Allocation",
-    cell: (row) =>
-      row.current_allocation_version ? `v${row.current_allocation_version}` : "Not set",
-  },
-];
 
 export default async function PortfoliosPage() {
   const [{ data, error, forbidden }, custodians] = await Promise.all([
@@ -106,16 +62,18 @@ export default async function PortfoliosPage() {
         <KpiCard
           label="Custodians"
           value={activeCustodians}
-          hint={register.length > activeCustodians ? `${register.length - activeCustodians} inactive` : undefined}
+          hint={
+            register.length > activeCustodians
+              ? `${register.length - activeCustodians} inactive`
+              : undefined
+          }
         />
       </Grid>
 
       <Card className="mt-3.5">
         <ApiErrorPanel error={error} />
-        <DataTable
-          columns={columns}
-          rows={portfolios}
-          rowKey={(row) => row.id}
+        <PortfolioViewSwitcher
+          portfolios={portfolios}
           empty="No portfolios yet. Create one against a client to start capturing orders."
         />
       </Card>
