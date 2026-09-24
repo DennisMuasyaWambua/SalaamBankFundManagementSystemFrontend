@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Fragment, useState } from "react";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
@@ -14,14 +13,13 @@ import {
   deleteHolding,
   exitFundParticipation,
   finaliseValuation,
-  fundHoldingsCSVURL,
-  fundHoldingsExcelURL,
   importHoldings,
 } from "@/lib/api/funds";
 import { ApiError } from "@/lib/api/http";
 import { useAuth } from "@/lib/auth/auth-context";
 import { formatDate, formatMoney, formatNumber } from "@/lib/format";
 import { AddHoldingsButton } from "./add-holdings";
+import { ExportMenu } from "./export-menu";
 import { OpenValuationButton } from "./open-valuation";
 import { HoldingDialog } from "./holding-dialog";
 import type {
@@ -526,22 +524,7 @@ function HoldingsReport({
           ) : null}
         </span>
       }
-      action={
-        <span className="flex gap-2">
-          <Link
-            href={fundHoldingsExcelURL(report.fund_id, report.valuation_date)}
-            className="btn-primary no-underline"
-          >
-            Export to Excel
-          </Link>
-          <Link
-            href={fundHoldingsCSVURL(report.fund_id, report.valuation_date)}
-            className="btn-secondary no-underline"
-          >
-            Download CSV
-          </Link>
-        </span>
-      }
+      action={<ExportMenu fundID={report.fund_id} valuationDate={report.valuation_date} />}
     >
       {report.warnings.length ? (
         <p className="text-[11px] text-warn bg-[#fff1d8] border border-[#f0dcb4] rounded-md px-3 py-2 mb-3">

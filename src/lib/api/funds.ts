@@ -329,3 +329,13 @@ export function fundHoldingsExcelURL(fundID: string, valuationDate?: string) {
   const suffix = valuationDate ? `?valuation_date=${encodeURIComponent(valuationDate)}` : "";
   return APP_ROUTES.proxy(BACKEND_ROUTES.funds.holdingsExcel(fundID)) + suffix;
 }
+
+/**
+ * The report as a PDF, on the firm's letterhead and laid out the way the
+ * custodian statement prints: the same figures as the workbook, from the same
+ * report, so the two cannot disagree.
+ */
+export function fundHoldingsPDFURL(fundID: string, valuationDate?: string) {
+  const suffix = valuationDate ? `?valuation_date=${encodeURIComponent(valuationDate)}` : "";
+  return APP_ROUTES.proxy(BACKEND_ROUTES.funds.holdingsPDF(fundID)) + suffix;
+}
