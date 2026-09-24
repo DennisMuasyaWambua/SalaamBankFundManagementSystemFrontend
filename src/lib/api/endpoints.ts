@@ -140,6 +140,9 @@ export const BACKEND_ROUTES = {
     valuations: (id: string) => `/api/funds/${id}/valuations`, // funds:read / funds:holdings_write
     holdings: (id: string, valuationID: string) =>
       `/api/funds/${id}/valuations/${valuationID}/holdings`, // funds:holdings_write
+    /** A statement keyed row by row, recorded as a whole. */
+    holdingsBulk: (id: string, valuationID: string) =>
+      `/api/funds/${id}/valuations/${valuationID}/holdings/bulk`, // funds:holdings_write
     importHoldings: (id: string, valuationID: string) =>
       `/api/funds/${id}/valuations/${valuationID}/holdings/import`, // funds:holdings_write
     deleteHolding: (id: string, valuationID: string, holdingID: string) =>

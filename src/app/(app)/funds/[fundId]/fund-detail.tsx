@@ -21,7 +21,8 @@ import {
 import { ApiError } from "@/lib/api/http";
 import { useAuth } from "@/lib/auth/auth-context";
 import { formatDate, formatMoney, formatNumber } from "@/lib/format";
-import { AddSecurityButton, OpenValuationButton } from "./add-security";
+import { AddHoldingsButton } from "./add-holdings";
+import { OpenValuationButton } from "./open-valuation";
 import { HoldingDialog } from "./holding-dialog";
 import type {
   AssetClass,
@@ -267,14 +268,13 @@ export function FundDetail({
         title="What the fund holds, against what it may hold"
         action={
           canHoldings ? (
-            <AddSecurityButton
+            <AddHoldingsButton
               fund={fund}
               draft={draft}
               classes={classes}
-              participants={fund.participants}
               heldNow={heldNow}
               onDone={report_}
-              onFailed={(cause) => fail(cause, "The security could not be added")}
+              onFailed={(cause) => fail(cause, "The holdings could not be recorded")}
             />
           ) : null
         }
@@ -283,7 +283,7 @@ export function FundDetail({
           columns={mixColumns}
           rows={fund.class_mix}
           rowKey={(row) => row.asset_class_id}
-          empty="Nothing held yet — add a security to record what the fund holds."
+          empty="Nothing held yet — add the statement’s holdings to record what the fund holds."
         />
       </Card>
 

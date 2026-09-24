@@ -4,7 +4,6 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Field, FormError, FormGrid, FormSuccess, Input, Select } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
-import { Pill } from "@/components/ui/pill";
 import { APP_ROUTES, BACKEND_ROUTES, PERMISSIONS } from "@/lib/api/endpoints";
 import {
   addHolding,
@@ -17,18 +16,14 @@ import {
 import { ApiError, api } from "@/lib/api/http";
 import { listCustodians } from "@/lib/api/operations";
 import { useAuth } from "@/lib/auth/auth-context";
-import { formatMoney } from "@/lib/format";
+import { HoldingsGrid, seedLines } from "@/components/funds/holdings-grid";
 import {
   CURRENCIES,
-  INSTRUMENTS,
   amount,
-  emptyLine,
   figuresFor,
   instrumentRule,
   lineProblem,
   lineTouched,
-  sharesFor,
-  statedShareGap,
   type HoldingLine,
 } from "@/lib/funds/holding-maths";
 import type { AssetClass, ClientSummary, Custodian, IPSDocument } from "@/lib/types";
@@ -55,12 +50,6 @@ const FUND_TYPES = [
   { value: "SEGREGATED", label: "Segregated mandate" },
   { value: "DISCRETIONARY", label: "Discretionary mandate" },
 ];
-
-let nextLineID = 0;
-function newLineID(): string {
-  nextLineID += 1;
-  return `line-${nextLineID}`;
-}
 
 /** What became of one line once the fund existed. */
 interface LineOutcome {
@@ -117,9 +106,7 @@ export function NewFundModal() {
         setLines((current) =>
           current.length
             ? current
-            : [1, 2, 3].map(() =>
-                emptyLine(newLineID(), { assetClassCode: rows[0]?.code ?? "", currency }),
-              ),
+            : seedLines(3, { assetClassCode: rows[0]?.code ?? "", currency }),
         );
       })
       .catch(() => setError("Could not load the investment universe"));
@@ -144,46 +131,6 @@ export function NewFundModal() {
   }
 
   const kept = lines.filter(lineTouched);
-  const shares = sharesFor(kept);
-  const totals = kept.reduce(
-    (running, line) => {
-      const figures = figuresFor(line);
-      return {
-        market: running.market + figures.marketBase,
-        book: running.book + figures.book * (amount(line.exchangeRate) || 1),
-        accrued: running.accrued + figures.accrued * (amount(line.exchangeRate) || 1),
-      };
-    },
-    { market: 0, book: 0, accrued: 0 },
-  );
-
-  // What the statement's own share column adds up to. A figure short of 100
-  // usually means a line has not been keyed yet.
-  const statedLines = kept.filter((line) => line.statedPct.trim() !== "");
-  const statedTotal = statedLines.length
-    ? Math.round(statedLines.reduce((sum, line) => sum + amount(line.statedPct), 0) * 100) / 100
-    : null;
-
-  function patch(id: string, changes: Partial<HoldingLine>) {
-    setLines((rows) => rows.map((row) => (row.id === id ? { ...row, ...changes } : row)));
-  }
-
-  function addLine() {
-    const previous = lines[lines.length - 1];
-    setLines((rows) => [
-      ...rows,
-      emptyLine(newLineID(), {
-        // Keying a statement means the same class and bank line after line.
-        assetClassCode: previous?.assetClassCode ?? classes[0]?.code ?? "",
-        instrument: previous?.instrument ?? "FD",
-        custodian: previous?.custodian ?? "",
-        currency: previous?.currency ?? currency,
-        exchangeRate: previous?.exchangeRate ?? "1",
-        region: previous?.region ?? "DOMESTIC",
-        clientID: previous?.clientID ?? "",
-      }),
-    ]);
-  }
 
   async function submit() {
     setError(null);
@@ -311,7 +258,7 @@ export function NewFundModal() {
       <Modal
         open={open}
         onClose={() => setOpen(false)}
-        size="wide"
+        size="full"
         title="New fund"
         description="The scheme and every security on its statement, in one pass. A deposit or sukuk is quoted per 100 of nominal and carries the profit rate it earns; a cash account or certificate of deposit is not priced at all and is worth what was put in plus what it earned; a unit trust, equity or property holding is quoted per unit and earns a return rather than a rate."
         footer={
@@ -446,274 +393,16 @@ export function NewFundModal() {
           </Field>
         </FormGrid>
 
-        <div className="flex items-center justify-between gap-3 flex-wrap mt-5 mb-1">
-          <h4 className="font-semibold m-0">
-            Securities{kept.length ? ` — ${kept.length} on this statement` : ""}
-          </h4>
-          <button type="button" className="btn-primary" onClick={addLine}>
-            ＋ Add a security
-          </button>
-        </div>
-        <p className="muted mt-0 mb-2">
-          A fund holds as many securities as its statement lists — settlement accounts,
-          certificates of deposit, fixed deposits at several banks, unit trusts — across both
-          regions. Add a row for each. Market value, book value and accrued profit follow the
-          figures; type over any of them to match the statement, and key its own % Mkt Val so the
-          two can be compared once every line is in.
-        </p>
-
-        <div className="overflow-x-auto">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Security code</th>
-                <th>Security name</th>
-                <th>Instrument</th>
-                <th>Asset class</th>
-                <th>Custodian bank</th>
-                <th>Maturity</th>
-                <th className="text-right">Profit %</th>
-                <th className="text-right">Holding</th>
-                <th className="text-right">Market price</th>
-                <th className="text-right">Market value</th>
-                <th className="text-right">Book value</th>
-                <th className="text-right">Accrued profit</th>
-                <th className="text-right">Average cost</th>
-                <th>Currency</th>
-                <th className="text-right">Exch rate</th>
-                <th className="text-right">% Mkt Val</th>
-                <th className="text-right">% by class</th>
-                <th className="text-right">Computed</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {lines.map((line) => {
-                const figures = figuresFor(line);
-                const rule = instrumentRule(line.instrument);
-                const share = shares.get(line.id);
-                const gap = share ? statedShareGap(line, share.ofTotal) : null;
-                return (
-                  <tr key={line.id}>
-                    <td>
-                      <Input
-                        aria-label="Security code"
-                        value={line.securityCode}
-                        onChange={(event) => patch(line.id, { securityCode: event.target.value })}
-                        placeholder="FDGA215B"
-                      />
-                    </td>
-                    <td>
-                      <Input
-                        aria-label="Security name"
-                        value={line.securityName}
-                        onChange={(event) => patch(line.id, { securityName: event.target.value })}
-                      />
-                    </td>
-                    <td>
-                      <Select
-                        aria-label="Instrument type"
-                        value={line.instrument}
-                        onChange={(event) => patch(line.id, { instrument: event.target.value })}
-                      >
-                        {INSTRUMENTS.map((option) => (
-                          <option key={option.code} value={option.code}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </Select>
-                    </td>
-                    <td>
-                      <Select
-                        aria-label="Asset class"
-                        value={line.assetClassCode}
-                        onChange={(event) => patch(line.id, { assetClassCode: event.target.value })}
-                      >
-                        {classes.map((assetClass) => (
-                          <option key={assetClass.id} value={assetClass.code}>
-                            {assetClass.name}
-                          </option>
-                        ))}
-                      </Select>
-                    </td>
-                    <td>
-                      <Input
-                        aria-label="Custodian bank"
-                        list="fund-custodian-register"
-                        value={line.custodian}
-                        onChange={(event) => patch(line.id, { custodian: event.target.value })}
-                      />
-                    </td>
-                    <td>
-                      <Input
-                        type="date"
-                        aria-label="Maturity date"
-                        value={line.maturity}
-                        onChange={(event) => patch(line.id, { maturity: event.target.value })}
-                      />
-                    </td>
-                    <td className="text-right">
-                      <Input
-                        inputMode="decimal"
-                        aria-label="Profit rate"
-                        disabled={!rule.perHundred}
-                        value={line.profitRate}
-                        onChange={(event) => patch(line.id, { profitRate: event.target.value })}
-                      />
-                    </td>
-                    <td className="text-right">
-                      <Input
-                        inputMode="decimal"
-                        aria-label="Holding"
-                        value={line.holding}
-                        onChange={(event) => patch(line.id, { holding: event.target.value })}
-                      />
-                    </td>
-                    <td className="text-right">
-                      <Input
-                        inputMode="decimal"
-                        aria-label="Market price"
-                        value={line.marketPrice}
-                        onChange={(event) => patch(line.id, { marketPrice: event.target.value })}
-                      />
-                    </td>
-                    <td className="text-right">
-                      <Input
-                        inputMode="decimal"
-                        aria-label="Market value"
-                        value={
-                          line.marketValue === ""
-                            ? figures.impliedMarket === 0
-                              ? ""
-                              : String(figures.impliedMarket)
-                            : line.marketValue
-                        }
-                        onChange={(event) => patch(line.id, { marketValue: event.target.value })}
-                      />
-                    </td>
-                    <td className="text-right">
-                      <Input
-                        inputMode="decimal"
-                        aria-label="Book value"
-                        value={
-                          line.bookValue === ""
-                            ? figures.impliedBook === 0
-                              ? ""
-                              : String(figures.impliedBook)
-                            : line.bookValue
-                        }
-                        onChange={(event) => patch(line.id, { bookValue: event.target.value })}
-                      />
-                    </td>
-                    <td className="text-right">
-                      <Input
-                        inputMode="decimal"
-                        aria-label="Accrued profit"
-                        disabled={!rule.perHundred}
-                        value={
-                          !rule.perHundred
-                            ? ""
-                            : line.accruedProfit === ""
-                              ? figures.impliedAccrued === 0
-                                ? ""
-                                : String(figures.impliedAccrued)
-                              : line.accruedProfit
-                        }
-                        onChange={(event) => patch(line.id, { accruedProfit: event.target.value })}
-                      />
-                    </td>
-                    <td className="text-right">
-                      <Input
-                        inputMode="decimal"
-                        aria-label="Average cost"
-                        value={line.averageCost}
-                        onChange={(event) => patch(line.id, { averageCost: event.target.value })}
-                      />
-                    </td>
-                    <td>
-                      <Select
-                        aria-label="Currency"
-                        value={line.currency}
-                        onChange={(event) => patch(line.id, { currency: event.target.value })}
-                      >
-                        {CURRENCIES.map((option) => (
-                          <option key={option}>{option}</option>
-                        ))}
-                      </Select>
-                    </td>
-                    <td className="text-right">
-                      <Input
-                        inputMode="decimal"
-                        aria-label="Exchange rate"
-                        value={line.exchangeRate}
-                        onChange={(event) => patch(line.id, { exchangeRate: event.target.value })}
-                      />
-                    </td>
-                    <td className="text-right">
-                      <Input
-                        inputMode="decimal"
-                        aria-label="Share of the fund"
-                        value={line.statedPct}
-                        placeholder={share ? share.ofTotal.toFixed(2) : ""}
-                        onChange={(event) => patch(line.id, { statedPct: event.target.value })}
-                      />
-                    </td>
-                    <td className="text-right">{share ? `${share.ofClass.toFixed(2)}%` : "—"}</td>
-                    <td className="text-right">
-                      {share ? (
-                        gap !== null ? (
-                          <Pill tone="amber">{`${share.ofTotal.toFixed(2)}% (${gap > 0 ? "+" : ""}${gap.toFixed(2)})`}</Pill>
-                        ) : (
-                          <span className="muted">{share.ofTotal.toFixed(2)}%</span>
-                        )
-                      ) : (
-                        "—"
-                      )}
-                    </td>
-                    <td className="text-right">
-                      {lines.length > 1 ? (
-                        <button
-                          type="button"
-                          className="btn-secondary"
-                          aria-label="Remove this line"
-                          onClick={() => setLines((rows) => rows.filter((row) => row.id !== line.id))}
-                        >
-                          ✕
-                        </button>
-                      ) : null}
-                    </td>
-                  </tr>
-                );
-              })}
-              <tr>
-                <td colSpan={9} className="font-semibold">
-                  Total — {kept.length} securit{kept.length === 1 ? "y" : "ies"} in {currency}
-                </td>
-                <td className="text-right font-semibold">{formatMoney(totals.market, currency)}</td>
-                <td className="text-right font-semibold">{formatMoney(totals.book, currency)}</td>
-                <td className="text-right font-semibold">{formatMoney(totals.accrued, currency)}</td>
-                <td colSpan={3} />
-                <td className="text-right font-semibold">
-                  {statedTotal === null ? "—" : `${statedTotal.toFixed(2)}%`}
-                </td>
-                <td />
-                <td className="text-right font-semibold">{kept.length ? "100.00%" : "—"}</td>
-                <td />
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <datalist id="fund-custodian-register">
-          {custodians.map((custodian) => (
-            <option key={custodian.id} value={custodian.name} />
-          ))}
-        </datalist>
-
-        <div className="flex gap-2 items-center flex-wrap mt-3">
-          <button type="button" className="btn-secondary" onClick={addLine}>
-            ＋ Add a security
-          </button>
+        <HoldingsGrid
+          title="Securities"
+          description="A fund holds as many securities as its statement lists — settlement accounts, certificates of deposit, fixed deposits at several banks, unit trusts — across both regions. Add a row for each. Market value, book value and accrued profit follow the figures; type over any of them to match the statement, and key its own % Mkt Val so the two can be compared once every line is in."
+          lines={lines}
+          setLines={setLines}
+          classes={classes}
+          custodians={custodians}
+          currency={currency}
+          datalistID="new-fund-custodian-register"
+        >
           <Select
             aria-label="Finalise the valuation"
             className="w-auto"
@@ -723,13 +412,11 @@ export function NewFundModal() {
             <option value="yes">Finalise the valuation on save</option>
             <option value="no">Leave the valuation as a draft</option>
           </Select>
-          {kept.some((line) => figuresFor(line).overridden) ? (
-            <Pill tone="amber">Some figures are typed over the arithmetic</Pill>
-          ) : null}
           <span className="muted">
             Once saved, the holdings report exports to Excel from the fund&apos;s page.
           </span>
-        </div>
+        </HoldingsGrid>
+
       </Modal>
     </>
   );

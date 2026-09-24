@@ -17,8 +17,11 @@ export function Modal({
   description?: string;
   children: ReactNode;
   footer?: ReactNode;
-  /** "wide" for a form built around a table the reader scans across. */
-  size?: "default" | "wide";
+  /**
+   * "wide" for a form built around a table the reader scans across; "full"
+   * for one keyed across as many columns as a custodian statement prints.
+   */
+  size?: "default" | "wide" | "full";
 }) {
   useEffect(() => {
     if (!open) return;
@@ -42,7 +45,7 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={`${size === "wide" ? "w-[1180px]" : "w-[680px]"} max-w-full max-h-[90vh] overflow-auto bg-white rounded-xl p-6`}
+        className={`${size === "full" ? "w-[98vw]" : size === "wide" ? "w-[1180px]" : "w-[680px]"} max-w-full max-h-[90vh] overflow-auto bg-white rounded-xl p-6`}
       >
         <div className="flex items-start justify-between gap-4">
           <div>

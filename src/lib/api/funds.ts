@@ -267,6 +267,18 @@ export function addHolding(fundID: string, valuationID: string, payload: Holding
   );
 }
 
+/**
+ * POST /api/funds/{id}/valuations/{valuationID}/holdings/bulk — a statement
+ * keyed row by row. Every line is checked before any is written, so a refused
+ * line leaves nothing half-recorded; the summary names the lines it refused.
+ */
+export function addHoldings(fundID: string, valuationID: string, lines: HoldingPayload[]) {
+  return api.post<ImportSummary>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.funds.holdingsBulk(fundID, valuationID)),
+    { lines },
+  );
+}
+
 export function deleteHolding(fundID: string, valuationID: string, holdingID: string) {
   return api.delete<void>(
     APP_ROUTES.proxy(BACKEND_ROUTES.funds.deleteHolding(fundID, valuationID, holdingID)),
