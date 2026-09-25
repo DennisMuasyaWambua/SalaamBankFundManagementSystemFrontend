@@ -167,7 +167,7 @@ export function OrderCaptureModal({
         open={open}
         onClose={() => setOpen(false)}
         title={title ?? "New Investment — Pre-Trade Capture"}
-        description="Submitting raises an order and opens its approval at the checker stage."
+        description="Submitting raises the order and executes it immediately."
         footer={
           <>
             <button type="button" className="btn-secondary" onClick={() => setOpen(false)}>

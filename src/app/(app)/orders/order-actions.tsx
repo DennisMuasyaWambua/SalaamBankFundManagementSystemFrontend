@@ -9,9 +9,10 @@ import { useAuth } from "@/lib/auth/auth-context";
 import type { OrderSummary } from "@/lib/types";
 
 /**
- * Buttons are shown only for the stage the order is actually at, and only to a
- * role holding that permission. The service enforces the same rules plus the
- * segregation of duties the UI cannot see.
+ * An order executes immediately on capture, so these buttons only ever show
+ * for one still sitting in a legacy CHECKER/APPROVER stage from before that
+ * changed — and, now that the maker-checker separation is gone, to anyone
+ * holding the permission, the maker included.
  */
 export function OrderActions({ order }: { order: OrderSummary }) {
   const router = useRouter();
@@ -35,12 +36,11 @@ export function OrderActions({ order }: { order: OrderSummary }) {
     }
   }
 
-  const canCheck = stage === "CHECKER" && can(PERMISSIONS.ordersCheck) && !isMaker;
-  const canApprove = stage === "APPROVER" && can(PERMISSIONS.ordersApprove) && !isMaker;
+  const canCheck = stage === "CHECKER" && can(PERMISSIONS.ordersCheck);
+  const canApprove = stage === "APPROVER" && can(PERMISSIONS.ordersApprove);
   const canReject =
     (stage === "CHECKER" || stage === "APPROVER") &&
-    (can(PERMISSIONS.ordersCheck) || can(PERMISSIONS.ordersApprove)) &&
-    !isMaker;
+    (can(PERMISSIONS.ordersCheck) || can(PERMISSIONS.ordersApprove));
 
   if (!canCheck && !canApprove && !canReject) {
     return <span className="muted">{isMaker && stage ? "You raised this" : "—"}</span>;

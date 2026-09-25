@@ -188,14 +188,13 @@ export function PortfolioDetail({
       </Card>
 
       {activatable ? (
-        <Card className="mt-3.5" title="What activation is waiting on">
+        <Card className="mt-3.5" title="Client file, for reference">
           <p className="muted mt-0 mb-0">
-            Activating admits client money, so the client must clear the gate first. A KYC file
-            short of the threshold can be carried by an approved override; a screening cannot.
+            Shown for information only — activation no longer waits on any of these rows clearing.
           </p>
           <GatePanel eligibility={gate} />
           <Link className="btn-secondary no-underline inline-block mt-3" href={`/clients/${portfolio.client_id}`}>
-            Open the client&apos;s file to clear this
+            Open the client&apos;s file
           </Link>
         </Card>
       ) : null}
