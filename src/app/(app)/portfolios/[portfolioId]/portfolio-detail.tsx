@@ -1,11 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import {
   AllocationBreakdown,
   buildClassColors,
 } from "@/components/portfolios/allocation-breakdown";
+import { GatePanel } from "@/components/portfolios/gate-panel";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
 import { FormError, FormSuccess } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
@@ -17,6 +19,7 @@ import { useAuth } from "@/lib/auth/auth-context";
 import { formatDate, formatKsh, shortId } from "@/lib/format";
 import type {
   AllocationSlice,
+  Eligibility,
   PortfolioAllocationBreakdowns,
   PortfolioSummary,
 } from "@/lib/types";
@@ -36,11 +39,14 @@ export function PortfolioDetail({
   portfolio,
   breakdown,
   book,
+  gate,
 }: {
   portfolio: PortfolioSummary;
   breakdown: AllocationSlice[];
   /** Every portfolio's mix, for the book-wide asset class colouring. */
   book: PortfolioAllocationBreakdowns;
+  /** Where the owning client stands against the gate activation must clear. */
+  gate: Eligibility | null;
 }) {
   const router = useRouter();
   const { can } = useAuth();
@@ -53,6 +59,8 @@ export function PortfolioDetail({
   const status = portfolio.status ?? "DRAFT";
   const canActivate = can(PERMISSIONS.portfoliosActivate) && !NOT_ACTIVATABLE.has(status);
   const canDelete = can(PERMISSIONS.portfoliosWrite);
+  // Only worth showing the gate where activation is still ahead of it.
+  const activatable = !NOT_ACTIVATABLE.has(status);
 
   async function onActivate() {
     setError(null);
@@ -167,6 +175,19 @@ export function PortfolioDetail({
           </div>
         </Grid>
       </Card>
+
+      {activatable ? (
+        <Card className="mt-3.5" title="What activation is waiting on">
+          <p className="muted mt-0 mb-0">
+            Activating admits client money, so the client must clear the gate first. A KYC file
+            short of the threshold can be carried by an approved override; a screening cannot.
+          </p>
+          <GatePanel eligibility={gate} />
+          <Link className="btn-secondary no-underline inline-block mt-3" href={`/clients/${portfolio.client_id}`}>
+            Open the client&apos;s file to clear this
+          </Link>
+        </Card>
+      ) : null}
 
       {confirmingDelete ? (
         <Modal

@@ -7,6 +7,7 @@ import { getFromBackend } from "@/lib/api/server";
 import { shortId } from "@/lib/format";
 import type {
   AllocationSlice,
+  Eligibility,
   PortfolioAllocationBreakdowns,
   PortfolioSummary,
 } from "@/lib/types";
@@ -28,6 +29,18 @@ export default async function PortfolioPage({
     getFromBackend<AllocationSlice[]>(BACKEND_ROUTES.portfolios.allocationBreakdown(portfolioId)),
     getFromBackend<PortfolioAllocationBreakdowns>(BACKEND_ROUTES.portfolios.allAllocationBreakdown),
   ]);
+
+  // The gate the client must clear before this portfolio can be activated.
+  // Read against this portfolio's own placement, since the financial
+  // assessment is only required past a size.
+  const gate = portfolio.data
+    ? await getFromBackend<Eligibility>(
+        BACKEND_ROUTES.clients.eligibility(
+          portfolio.data.client_id,
+          portfolio.data.placement_amount,
+        ),
+      )
+    : null;
 
   if (!portfolio.data) {
     return (
@@ -67,6 +80,7 @@ export default async function PortfolioPage({
         portfolio={data}
         breakdown={breakdown.data ?? []}
         book={book.data ?? { [data.id]: breakdown.data ?? [] }}
+        gate={gate?.data ?? null}
       />
     </>
   );
