@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { AmountInput } from "@/components/ui/amount-input";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
 import { Field, FormError, FormGrid, FormSuccess, Input, Select } from "@/components/ui/form";
 import { Pill, type PillTone } from "@/components/ui/pill";
@@ -225,8 +226,7 @@ function FiguresPanel({
         {FIGURE_FIELDS.map(([key, label]) => (
           <Field key={key} label={label}>
             {editable ? (
-              <Input
-                inputMode="decimal"
+              <AmountInput
                 value={values[key]}
                 onChange={(event) =>
                   setValues((current) => ({ ...current, [key]: event.target.value }))

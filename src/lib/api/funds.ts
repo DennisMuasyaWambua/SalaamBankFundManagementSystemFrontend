@@ -21,6 +21,8 @@ import type {
   NewPortfolioPayload,
   PortfolioAllocationVersion,
   PortfolioResult,
+  PortfolioSummary,
+  PortfolioUpdatePayload,
   StartedValuation,
 } from "@/lib/types";
 
@@ -133,6 +135,19 @@ export function createPortfolio(payload: NewPortfolioPayload) {
 export function activatePortfolio(portfolioID: string) {
   return api.post<PortfolioResult>(
     APP_ROUTES.proxy(BACKEND_ROUTES.portfolios.activate(portfolioID)),
+  );
+}
+
+/**
+ * PATCH /api/portfolios/{id} — the descriptive and administrative fields of a
+ * portfolio already opened. A blank field is left alone; name a field in
+ * `clear` to empty it instead. Currency and placement_amount are refused once
+ * an allocation is saved or an order raised.
+ */
+export function updatePortfolio(portfolioID: string, payload: PortfolioUpdatePayload) {
+  return api.patch<PortfolioSummary>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.portfolios.update(portfolioID)),
+    payload,
   );
 }
 

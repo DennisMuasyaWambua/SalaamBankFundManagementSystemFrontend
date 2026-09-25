@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { AmountInput } from "@/components/ui/amount-input";
 import { Field, FormError, FormGrid, Input, Select, Textarea } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
 import { APP_ROUTES, BACKEND_ROUTES, PERMISSIONS } from "@/lib/api/endpoints";
@@ -231,9 +232,8 @@ export function OrderCaptureModal({
           </Field>
 
           <Field label={`Amount (${currency})`}>
-            <Input
-              inputMode="numeric"
-              placeholder="100000000"
+            <AmountInput
+              placeholder="100,000,000"
               value={amount}
               onChange={(event) => setAmount(event.target.value)}
             />

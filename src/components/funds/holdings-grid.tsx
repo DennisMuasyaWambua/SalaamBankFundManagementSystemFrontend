@@ -1,6 +1,7 @@
 "use client";
 
 import { type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { AmountInput } from "@/components/ui/amount-input";
 import { Input, Select } from "@/components/ui/form";
 import { Pill } from "@/components/ui/pill";
 import { formatMoney } from "@/lib/format";
@@ -260,8 +261,7 @@ export function HoldingsGrid({
                     />
                   </td>
                   <td className="text-right">
-                    <Input
-                      inputMode="decimal"
+                    <AmountInput
                       aria-label="Holding"
                       value={line.holding}
                       onChange={(event) => patch(line.id, { holding: event.target.value })}
@@ -276,8 +276,7 @@ export function HoldingsGrid({
                     />
                   </td>
                   <td className="text-right">
-                    <Input
-                      inputMode="decimal"
+                    <AmountInput
                       aria-label="Market value"
                       value={
                         line.marketValue === ""
@@ -290,8 +289,7 @@ export function HoldingsGrid({
                     />
                   </td>
                   <td className="text-right">
-                    <Input
-                      inputMode="decimal"
+                    <AmountInput
                       aria-label="Book value"
                       value={
                         line.bookValue === ""
@@ -304,8 +302,7 @@ export function HoldingsGrid({
                     />
                   </td>
                   <td className="text-right">
-                    <Input
-                      inputMode="decimal"
+                    <AmountInput
                       aria-label="Accrued profit"
                       disabled={!rule.perHundred}
                       value={

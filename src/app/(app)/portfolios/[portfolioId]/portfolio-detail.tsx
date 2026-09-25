@@ -23,6 +23,7 @@ import type {
   PortfolioAllocationBreakdowns,
   PortfolioSummary,
 } from "@/lib/types";
+import { EditPortfolioButton } from "./edit-portfolio-modal";
 
 const RATING_TONES: Record<string, PillTone> = {
   UNASSESSED: "grey",
@@ -117,6 +118,16 @@ export function PortfolioDetail({
         title="Portfolio"
         action={
           <span className="flex gap-2 items-center">
+            {canDelete ? (
+              <EditPortfolioButton
+                portfolio={portfolio}
+                onSaved={(text) => {
+                  setMessage(text);
+                  setError(null);
+                  router.refresh();
+                }}
+              />
+            ) : null}
             {canDelete ? (
               <button
                 type="button"

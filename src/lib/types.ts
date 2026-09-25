@@ -622,6 +622,25 @@ export interface PortfolioSummary extends Portfolio {
   manager_name: string;
 }
 
+/**
+ * PATCH /api/portfolios/{id} — a blank field means "keep what is on file", the
+ * same convention the client edit uses. Currency and placement_amount are
+ * refused once an allocation is saved or an order raised; clear names a field
+ * to empty rather than leave alone, for the ones that may be.
+ */
+export interface PortfolioUpdatePayload {
+  name?: string;
+  mandate_type?: string;
+  custodian_id?: string;
+  custodian?: string;
+  legacy_reference?: string;
+  inception_date?: string;
+  fund_id?: string;
+  currency?: string;
+  placement_amount?: number;
+  clear?: string[];
+}
+
 /** GET /api/orders */
 export interface OrderSummary extends Order {
   portfolio_name: string;

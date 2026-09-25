@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { AmountInput } from "@/components/ui/amount-input";
 import { Field, FormError, FormGrid, Input, Select, Textarea } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
 import { createTransaction } from "@/lib/api/accounting";
@@ -223,10 +224,7 @@ export function TransactionModal({
         </Field>
 
         <Field label="Amount">
-          <Input
-            type="number"
-            min="0"
-            step="0.01"
+          <AmountInput
             value={amount}
             onChange={(event) => setAmount(event.target.value)}
             placeholder="0.00"

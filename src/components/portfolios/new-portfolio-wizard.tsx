@@ -2,8 +2,9 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Field, FormError, FormGrid, FormSuccess, Input, Select, Textarea } from "@/components/ui/form";
 import { GatePanel } from "@/components/portfolios/gate-panel";
+import { AmountInput } from "@/components/ui/amount-input";
+import { Field, FormError, FormGrid, FormSuccess, Input, Select, Textarea } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
 import { Pill } from "@/components/ui/pill";
 import { APP_ROUTES, BACKEND_ROUTES, PERMISSIONS } from "@/lib/api/endpoints";
@@ -293,9 +294,8 @@ export function NewPortfolioWizard() {
             label="Placement amount"
             hint="The gate is re-checked against this amount when you leave the field."
           >
-            <Input
-              inputMode="decimal"
-              placeholder="20000000"
+            <AmountInput
+              placeholder="20,000,000"
               value={placement}
               onChange={(event) => setPlacement(event.target.value)}
               onBlur={(event) => void refreshGate(clientID, event.target.value)}
@@ -413,8 +413,7 @@ export function NewPortfolioWizard() {
                       {assetClass.strategic_target_pct}%)
                     </td>
                     <td className="text-right">
-                      <Input
-                        inputMode="decimal"
+                      <AmountInput
                         aria-label={`${assetClass.name} amount`}
                         placeholder="0"
                         value={amounts[assetClass.code] ?? ""}
