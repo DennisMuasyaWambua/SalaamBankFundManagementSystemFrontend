@@ -50,7 +50,14 @@ const fixedDepositColumns: Column<FixedDepositOrder>[] = [
   { header: "Maturity", cell: (row) => formatDate(row.maturity_date) },
   {
     header: "Monthly gross profit",
-    cell: (row) => formatMoney(row.monthly_gross_profit, row.currency || "KES"),
+    cell: (row) =>
+      row.monthly_gross_profit === null ? (
+        <span className="muted" title="No placement date is on file for this order, so there is nothing to run the calculation from.">
+          —
+        </span>
+      ) : (
+        formatMoney(row.monthly_gross_profit, row.currency || "KES")
+      ),
     align: "right",
   },
 ];

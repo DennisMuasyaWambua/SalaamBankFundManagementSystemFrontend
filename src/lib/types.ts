@@ -620,10 +620,11 @@ export interface KycSweepSummary {
  * A fixed-deposit placement on a portfolio, with the current month's gross
  * profit worked out against it: principal × annual rate × days actually held
  * this month / the currency's day-count basis (Act/360 for USD, Act/365 for
- * KES and everything else).
+ * KES and everything else). Null when the order carries no placement date to
+ * run the calculation from — one raised before that field was required.
  */
 export interface FixedDepositOrder extends Order {
-  monthly_gross_profit: number;
+  monthly_gross_profit: number | null;
 }
 
 /** GET /api/portfolios */
