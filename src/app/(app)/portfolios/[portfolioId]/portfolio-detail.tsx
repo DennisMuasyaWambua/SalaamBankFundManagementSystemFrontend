@@ -12,14 +12,16 @@ import { Card, Grid, KpiCard } from "@/components/ui/card";
 import { FormError, FormSuccess } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
 import { Pill, StatusPill, type PillTone } from "@/components/ui/pill";
+import { DataTable, type Column } from "@/components/ui/table";
 import { PERMISSIONS } from "@/lib/api/endpoints";
 import { activatePortfolio, deletePortfolio } from "@/lib/api/funds";
 import { ApiError } from "@/lib/api/http";
 import { useAuth } from "@/lib/auth/auth-context";
-import { formatDate, formatKsh, shortId } from "@/lib/format";
+import { formatDate, formatKsh, formatMoney, formatPercent, shortId } from "@/lib/format";
 import type {
   AllocationSlice,
   Eligibility,
+  FixedDepositOrder,
   PortfolioAllocationBreakdowns,
   PortfolioSummary,
 } from "@/lib/types";
@@ -35,6 +37,23 @@ const RATING_TONES: Record<string, PillTone> = {
 
 /** A portfolio may be activated from any state except these. */
 const NOT_ACTIVATABLE = new Set(["ACTIVE", "CLOSED"]);
+
+const fixedDepositColumns: Column<FixedDepositOrder>[] = [
+  { header: "Placement", cell: (row) => row.counterparty || row.instrument_id },
+  {
+    header: "Principal",
+    cell: (row) => formatMoney(row.amount, row.currency || "KES"),
+    align: "right",
+  },
+  { header: "Rate", cell: (row) => formatPercent(row.price_rate), align: "right" },
+  { header: "Placed", cell: (row) => formatDate(row.placement_date) },
+  { header: "Maturity", cell: (row) => formatDate(row.maturity_date) },
+  {
+    header: "Monthly gross profit",
+    cell: (row) => formatMoney(row.monthly_gross_profit, row.currency || "KES"),
+    align: "right",
+  },
+];
 
 export function PortfolioDetail({
   portfolio,
@@ -186,6 +205,20 @@ export function PortfolioDetail({
           </div>
         </Grid>
       </Card>
+
+      {portfolio.fixed_deposit_orders?.length ? (
+        <Card
+          className="mt-3.5"
+          title="Fixed deposit placements"
+          action={<span className="muted text-[11px]">Gross profit for the current month</span>}
+        >
+          <DataTable
+            columns={fixedDepositColumns}
+            rows={portfolio.fixed_deposit_orders}
+            rowKey={(row) => row.id}
+          />
+        </Card>
+      ) : null}
 
       {activatable ? (
         <Card className="mt-3.5" title="Client file, for reference">

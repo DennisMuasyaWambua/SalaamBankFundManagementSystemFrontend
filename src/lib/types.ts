@@ -616,10 +616,21 @@ export interface KycSweepSummary {
   emails_sent: number;
 }
 
+/**
+ * A fixed-deposit placement on a portfolio, with the current month's gross
+ * profit worked out against it: principal × annual rate × days actually held
+ * this month / the currency's day-count basis (Act/360 for USD, Act/365 for
+ * KES and everything else).
+ */
+export interface FixedDepositOrder extends Order {
+  monthly_gross_profit: number;
+}
+
 /** GET /api/portfolios */
 export interface PortfolioSummary extends Portfolio {
   client_name: string;
   manager_name: string;
+  fixed_deposit_orders?: FixedDepositOrder[];
 }
 
 /**
