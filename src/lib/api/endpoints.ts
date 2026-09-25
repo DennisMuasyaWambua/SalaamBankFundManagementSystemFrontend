@@ -119,6 +119,9 @@ export const BACKEND_ROUTES = {
     figures: (id: string) => `/api/financial-risk/${id}/figures`, // financial_risk:assess
     checks: (id: string) => `/api/financial-risk/${id}/checks`, // financial_risk:assess
     submit: (id: string) => `/api/financial-risk/${id}/submit`, // financial_risk:assess
+    /** The copy behind one checklist item; submitting requires it on the critical ones. */
+    checkEvidence: (id: string, key: string) =>
+      `/api/financial-risk/${id}/checks/${key}/evidence`, // financial_risk:assess (write) / :read (download)
     review: (id: string) => `/api/financial-risk/${id}/review`, // financial_risk:review
   },
   /** The KYC override a new client below the threshold needs. */

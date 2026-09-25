@@ -155,6 +155,32 @@ export function uploadScreeningEvidence(
   );
 }
 
+/**
+ * POST /api/financial-risk/{id}/checks/{key}/evidence (multipart) — the copy
+ * behind one checklist item: the audited accounts, the tax certificate, the
+ * bank statements. Submitting refuses a critical item marked PASS with
+ * nothing attached, so this is what clears that.
+ */
+export function uploadFinancialEvidence(assessmentID: string, key: string, file: File) {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  return api.upload<FinancialRiskView>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.financialRisk.checkEvidence(assessmentID, key)),
+    form,
+  );
+}
+
+/** DELETE the copy filed against one checklist item, for one attached in error. */
+export function removeFinancialEvidence(assessmentID: string, key: string) {
+  return api.delete<FinancialRiskView>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.financialRisk.checkEvidence(assessmentID, key)),
+  );
+}
+
+export function financialEvidenceURL(assessmentID: string, key: string) {
+  return APP_ROUTES.proxy(BACKEND_ROUTES.financialRisk.checkEvidence(assessmentID, key));
+}
+
 export function screeningEvidenceURL(screeningID: string, evidenceID: string) {
   return APP_ROUTES.proxy(BACKEND_ROUTES.screenings.evidenceDownload(screeningID, evidenceID));
 }
