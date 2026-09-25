@@ -255,6 +255,9 @@ type TextFields = Omit<
   | "company_seal_affixed"
   | "terms_accepted"
   | "onboarding_status"
+  // Not a field on the form but the list of fields an edit emptied, worked
+  // out from what the form held when it opened.
+  | "clear"
 >;
 type TextField = keyof TextFields;
 
