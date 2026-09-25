@@ -147,7 +147,7 @@ export function FinancialAssessment({ assessment }: { assessment: FinancialRiskV
         <Card title="Submit for review">
           <p className="muted mb-3">
             Every item has to be answered and the critical ones evidenced. The Finance Manager
-            reviews it next — and cannot be the person who prepared it.
+            reviews it next.
           </p>
           <button
             type="button"
@@ -571,8 +571,8 @@ function ReviewPanel({
   return (
     <Card title="Review">
       <p className="muted mb-3">
-        Only a reviewed assessment sets the client&apos;s financial rating, and the Accountant who
-        prepared it cannot review their own work.
+        Only a reviewed assessment sets the client&apos;s financial rating. Who prepared it and who
+        reviewed it are both recorded, whether or not they are the same person.
       </p>
       <FormGrid>
         <Field label="Decision">
