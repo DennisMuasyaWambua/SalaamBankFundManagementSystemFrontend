@@ -178,6 +178,7 @@ export const BACKEND_ROUTES = {
     check: (id: string) => `/api/orders/${id}/check`, // orders:check
     approve: (id: string) => `/api/orders/${id}/approve`, // orders:approve
     reject: (id: string) => `/api/orders/${id}/reject`, // orders:check or orders:approve
+    delete: (id: string) => `/api/orders/${id}`, // orders:approve
     documents: (id: string) => `/api/orders/${id}/documents`, // orders:read / orders:create
     document: (id: string, documentID: string) =>
       `/api/orders/${id}/documents/${documentID}`, // orders:create (delete)

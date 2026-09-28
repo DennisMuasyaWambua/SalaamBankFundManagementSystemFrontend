@@ -111,6 +111,10 @@ export function rejectOrder(orderID: string) {
   return api.post<ApprovalRequest>(APP_ROUTES.proxy(BACKEND_ROUTES.orders.reject(orderID)));
 }
 
+export function deleteOrder(orderID: string) {
+  return api.delete<void>(APP_ROUTES.proxy(BACKEND_ROUTES.orders.delete(orderID)));
+}
+
 export function assignRole(userID: number, role: string) {
   return api.patch<User>(APP_ROUTES.proxy(BACKEND_ROUTES.admin.assignRole(userID)), { role });
 }

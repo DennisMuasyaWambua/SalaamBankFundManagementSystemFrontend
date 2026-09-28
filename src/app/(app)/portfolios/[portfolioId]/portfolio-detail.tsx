@@ -16,6 +16,7 @@ import { Pill, StatusPill, type PillTone } from "@/components/ui/pill";
 import { DataTable, type Column } from "@/components/ui/table";
 import { PERMISSIONS } from "@/lib/api/endpoints";
 import { activatePortfolio, deletePortfolio } from "@/lib/api/funds";
+import { deleteOrder } from "@/lib/api/operations";
 import { ApiError } from "@/lib/api/http";
 import { useAuth } from "@/lib/auth/auth-context";
 import { formatDate, formatMoney, formatPercent, shortId } from "@/lib/format";
@@ -39,29 +40,54 @@ const RATING_TONES: Record<string, PillTone> = {
 /** A portfolio may be activated from any state except these. */
 const NOT_ACTIVATABLE = new Set(["ACTIVE", "CLOSED"]);
 
-const fixedDepositColumns: Column<FixedDepositOrder>[] = [
-  { header: "Placement", cell: (row) => row.counterparty || row.instrument_id },
-  {
-    header: "Principal",
-    cell: (row) => formatMoney(row.amount, row.currency || "KES"),
-    align: "right",
-  },
-  { header: "Rate", cell: (row) => formatPercent(row.price_rate, 2), align: "right" },
-  { header: "Placed", cell: (row) => formatDate(row.placement_date) },
-  { header: "Maturity", cell: (row) => formatDate(row.maturity_date) },
-  {
-    header: "Monthly gross profit",
-    cell: (row) =>
-      row.monthly_gross_profit === null ? (
-        <span className="muted" title="No placement date is on file for this order, so there is nothing to run the calculation from.">
-          —
-        </span>
-      ) : (
-        formatMoney(row.monthly_gross_profit, row.currency || "KES")
+function buildFixedDepositColumns(
+  canDelete: boolean,
+  onRequestDelete: (row: FixedDepositOrder) => void,
+): Column<FixedDepositOrder>[] {
+  const columns: Column<FixedDepositOrder>[] = [
+    { header: "Placement", cell: (row) => row.counterparty || row.instrument_id },
+    {
+      header: "Principal",
+      cell: (row) => formatMoney(row.amount, row.currency || "KES"),
+      align: "right",
+    },
+    { header: "Rate", cell: (row) => formatPercent(row.price_rate, 2), align: "right" },
+    { header: "Placed", cell: (row) => formatDate(row.placement_date) },
+    { header: "Maturity", cell: (row) => formatDate(row.maturity_date) },
+    {
+      header: "Monthly gross profit",
+      cell: (row) =>
+        row.monthly_gross_profit === null ? (
+          <span className="muted" title="No placement date is on file for this order, so there is nothing to run the calculation from.">
+            —
+          </span>
+        ) : (
+          formatMoney(row.monthly_gross_profit, row.currency || "KES")
+        ),
+      align: "right",
+    },
+  ];
+  if (canDelete) {
+    columns.push({
+      header: "",
+      align: "right",
+      cell: (row) => (
+        <button
+          type="button"
+          className="btn-secondary !py-1 !px-2"
+          title="Only a placement with nothing posted against it in the ledger can be deleted"
+          onClick={(event) => {
+            event.stopPropagation();
+            onRequestDelete(row);
+          }}
+        >
+          Delete
+        </button>
       ),
-    align: "right",
-  },
-];
+    });
+  }
+  return columns;
+}
 
 export function PortfolioDetail({
   portfolio,
@@ -83,10 +109,13 @@ export function PortfolioDetail({
   const [activating, setActivating] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [deletingOrder, setDeletingOrder] = useState<FixedDepositOrder | null>(null);
+  const [deletingOrderBusy, setDeletingOrderBusy] = useState(false);
 
   const status = portfolio.status ?? "DRAFT";
   const canActivate = can(PERMISSIONS.portfoliosActivate) && !NOT_ACTIVATABLE.has(status);
   const canDelete = can(PERMISSIONS.portfoliosWrite);
+  const canDeleteOrder = can(PERMISSIONS.ordersApprove);
   // Only worth showing the gate where activation is still ahead of it.
   const activatable = !NOT_ACTIVATABLE.has(status);
 
@@ -118,6 +147,22 @@ export function PortfolioDetail({
       setError(cause instanceof ApiError ? cause.message : "The portfolio could not be deleted");
       setConfirmingDelete(false);
       setDeleting(false);
+    }
+  }
+
+  async function onDeleteOrder() {
+    if (!deletingOrder) return;
+    setError(null);
+    setDeletingOrderBusy(true);
+    try {
+      await deleteOrder(deletingOrder.id);
+      setMessage(`${deletingOrder.counterparty || deletingOrder.instrument_id} removed.`);
+      setDeletingOrder(null);
+      router.refresh();
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "The placement could not be deleted");
+    } finally {
+      setDeletingOrderBusy(false);
     }
   }
 
@@ -225,7 +270,7 @@ export function PortfolioDetail({
           action={<span className="muted text-[11px]">Gross profit for the current month</span>}
         >
           <DataTable
-            columns={fixedDepositColumns}
+            columns={buildFixedDepositColumns(canDeleteOrder, setDeletingOrder)}
             rows={portfolio.fixed_deposit_orders}
             rowKey={(row) => row.id}
           />
@@ -269,6 +314,36 @@ export function PortfolioDetail({
             This removes the portfolio, its mandate, the people assigned to it and any allocation
             drafted against it. It cannot be undone.
           </p>
+        </Modal>
+      ) : null}
+
+      {deletingOrder ? (
+        <Modal
+          open
+          onClose={() => setDeletingOrder(null)}
+          title={`Delete ${deletingOrder.counterparty || deletingOrder.instrument_id}?`}
+          description="For a placement raised in error. One with money already posted against it in the ledger is refused — that one is rejected instead, so the record survives."
+          footer={
+            <>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setDeletingOrder(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-danger"
+                onClick={onDeleteOrder}
+                disabled={deletingOrderBusy}
+              >
+                {deletingOrderBusy ? "Deleting…" : "Delete this placement"}
+              </button>
+            </>
+          }
+        >
+          <p className="m-0">This removes the placement and its paperwork. It cannot be undone.</p>
         </Modal>
       ) : null}
     </>
