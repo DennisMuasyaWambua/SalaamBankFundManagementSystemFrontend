@@ -3,14 +3,20 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { NAVIGATION, type NavItem } from "@/config/navigation";
+import { buildNavigation, type NavItem } from "@/config/navigation";
 import { useAuth } from "@/lib/auth/auth-context";
 
-export function Sidebar() {
+export function Sidebar({
+  assetClasses,
+}: {
+  /** The live investment universe, for the Investment Universe dropdown. */
+  assetClasses: { code: string; name: string }[];
+}) {
   const pathname = usePathname();
   const { can } = useAuth();
 
-  const sections = NAVIGATION.map((section) => ({
+  const navigation = buildNavigation(assetClasses);
+  const sections = navigation.map((section) => ({
     ...section,
     items: section.items.filter((item) => can(item.permission)),
   })).filter((section) => section.items.length > 0);

@@ -99,7 +99,7 @@ function RenameButton({ custodian }: { custodian: Custodian }) {
         open={open}
         onClose={() => setOpen(false)}
         title={`Rename ${custodian.name}`}
-        description="Renamed here, renamed everywhere: every portfolio carrying this custodian is updated to match, so the name stays one and the same in the reports."
+        description="Renamed here, renamed everywhere: every portfolio carrying this custodian, and every placement whose counterparty names it, is updated to match, so the name stays one and the same in the reports."
         footer={
           <>
             <button type="button" className="btn-secondary" onClick={() => setOpen(false)}>

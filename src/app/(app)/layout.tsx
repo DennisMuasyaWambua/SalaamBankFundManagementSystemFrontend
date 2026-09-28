@@ -6,7 +6,7 @@ import { BACKEND_ROUTES } from "@/lib/api/endpoints";
 import { getFromBackend } from "@/lib/api/server";
 import { AuthProvider } from "@/lib/auth/auth-context";
 import { getLiveSession } from "@/lib/auth/live-session";
-import type { ExchangeRateSet } from "@/lib/types";
+import type { AssetClassRegister, ExchangeRateSet } from "@/lib/types";
 
 /** Every screen offers the same display currencies; the API tracks more. */
 const DISPLAY_CURRENCIES = ["USD"];
@@ -22,11 +22,16 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // failure to reach CBK costs the switcher, never the page underneath it.
   const fx = await getFromBackend<ExchangeRateSet>(BACKEND_ROUTES.fx.rates);
 
+  // Likewise the Investment Universe dropdown: fetched here so it lists
+  // exactly what the asset-classes register holds, active classes only, and
+  // a failure to reach it costs the dropdown its children, never the app.
+  const assetClasses = await getFromBackend<AssetClassRegister>(BACKEND_ROUTES.assetClasses.list);
+
   return (
     <AuthProvider user={session.user} permissions={session.permissions}>
       <CurrencyProvider rateSet={fx.data} offer={DISPLAY_CURRENCIES}>
         <div className="flex min-h-screen">
-          <Sidebar />
+          <Sidebar assetClasses={assetClasses.data?.asset_classes ?? []} />
           <main className="ml-[255px] w-[calc(100%-255px)] max-lg:ml-[210px] max-lg:w-[calc(100%-210px)]">
             <Topbar />
             <div className="px-7 py-6">{children}</div>

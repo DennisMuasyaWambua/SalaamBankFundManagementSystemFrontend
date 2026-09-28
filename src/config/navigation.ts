@@ -1,4 +1,4 @@
-import { ASSET_CLASS_OPTIONS } from "@/config/asset-classes";
+import { slugForAssetClassCode } from "@/config/asset-classes";
 import { PERMISSIONS } from "@/lib/api/endpoints";
 
 /**
@@ -19,6 +19,31 @@ export interface NavItem {
 export interface NavSection {
   title?: string;
   items: NavItem[];
+}
+
+/**
+ * The sidebar structure, built fresh with the live investment universe: the
+ * Investment Universe dropdown lists exactly the classes on the asset-classes
+ * register (retired ones left out), so the two never drift apart the way a
+ * hardcoded copy of the list eventually would.
+ */
+export function buildNavigation(
+  assetClasses: { code: string; name: string }[],
+): NavSection[] {
+  return NAVIGATION.map((section) => ({
+    ...section,
+    items: section.items.map((item) =>
+      item.href === "/asset-classes"
+        ? {
+            ...item,
+            children: assetClasses.map((assetClass) => ({
+              label: assetClass.name,
+              href: `/asset-classes/${slugForAssetClassCode(assetClass.code)}`,
+            })),
+          }
+        : item,
+    ),
+  }));
 }
 
 export const NAVIGATION: NavSection[] = [
@@ -60,13 +85,8 @@ export const NAVIGATION: NavSection[] = [
         href: "/asset-classes",
         icon: "◫",
         permission: PERMISSIONS.portfoliosRead,
-        // What is actually placed, by class — drilled from the same list the
-        // order capture form offers, filterable by client and custodian on
-        // the page itself.
-        children: ASSET_CLASS_OPTIONS.map((option) => ({
-          label: option.label,
-          href: `/asset-classes/${option.slug}`,
-        })),
+        // Filled in by buildNavigation with the live register's own classes.
+        children: [],
       },
       // { label: "Investment Pipeline", href: "/pipeline", icon: "◇", permission: PERMISSIONS.ordersRead },
       // { label: "Property", href: "/property", icon: "⌂", permission: PERMISSIONS.portfoliosRead },

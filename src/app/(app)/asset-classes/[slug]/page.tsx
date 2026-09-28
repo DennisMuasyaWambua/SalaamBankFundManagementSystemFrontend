@@ -1,12 +1,23 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { assetClassLabelForSlug } from "@/config/asset-classes";
+import { slugForAssetClassCode } from "@/config/asset-classes";
 import { ApiErrorPanel, DataSourceNote } from "@/components/ui/feedback";
 import { PageHeader } from "@/components/ui/page-header";
 import { BACKEND_ROUTES } from "@/lib/api/endpoints";
 import { getFromBackend } from "@/lib/api/server";
-import type { AssetClassSummary } from "@/lib/types";
+import type { AssetClassRegister, AssetClassSummary } from "@/lib/types";
 import { AssetClassDetail } from "./asset-class-detail";
+
+/** The register class this slug names, resolved by code — stable across a
+ *  rename, unlike matching on the name itself. */
+async function resolveAssetClassLabel(slug: string): Promise<string | undefined> {
+  const register = await getFromBackend<AssetClassRegister>(
+    `${BACKEND_ROUTES.assetClasses.list}?include_inactive=true`,
+  );
+  return register.data?.asset_classes.find(
+    (assetClass) => slugForAssetClassCode(assetClass.code) === slug,
+  )?.name;
+}
 
 export async function generateMetadata({
   params,
@@ -14,7 +25,7 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const label = assetClassLabelForSlug(slug) ?? "Asset class";
+  const label = (await resolveAssetClassLabel(slug)) ?? "Asset class";
   return { title: `${label} | Salaam Fund Management` };
 }
 
@@ -24,7 +35,7 @@ export default async function AssetClassDetailPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const label = assetClassLabelForSlug(slug);
+  const label = await resolveAssetClassLabel(slug);
 
   if (!label) {
     return (
