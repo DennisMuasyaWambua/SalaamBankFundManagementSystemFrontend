@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { DataSourceNote, MenuCard } from "@/components/ui/feedback";
 import { ReportLink } from "@/components/ui/gated";
+import { ReportScopePicker } from "@/components/reports/report-scope-picker";
 import { PageHeader } from "@/components/ui/page-header";
 
 export const metadata: Metadata = { title: "Reports | Salaam Fund Management" };
@@ -11,6 +12,9 @@ interface ReportItem {
   description: string;
   kind: string;
   signPath?: string;
+  reportPath?: string;
+  /** Show the General / By-client scope picker instead of a plain link. */
+  scoped?: boolean;
 }
 
 const REPORTS: Array<ReportItem> = [
@@ -24,6 +28,15 @@ const REPORTS: Array<ReportItem> = [
     title: "Portfolio Statement",
     description: "Every portfolio with its client, mandate, custodian, manager, AUM and cash.",
     kind: "portfolios",
+    reportPath: "/reports/portfolios",
+    scoped: true,
+  },
+  {
+    title: "Fund Statement",
+    description: "Every fund's participating clients, asset mix and holdings by valuation date.",
+    kind: "funds",
+    reportPath: "/reports/funds",
+    scoped: true,
   },
   {
     title: "Client Register",
@@ -46,8 +59,18 @@ const REPORTS: Array<ReportItem> = [
     kind: "maturity",
   },
   {
-    title: "KYC / AML Completeness",
-    description: "Document counts and verification outcome per client, for CMA reporting.",
+    title: "KYC Statement",
+    description: "Document completeness and verification outcome per client, for CMA reporting.",
+    kind: "kyc-compliance",
+    reportPath: "/reports/kyc",
+    scoped: true,
+  },
+  {
+    title: "AML Completeness",
+    // TODO: confirm whether the backend has (or should get) a report kind
+    // distinct from "kyc-compliance" for AML specifically — right now this
+    // reuses the combined kind until that's split server-side too.
+    description: "Screening coverage and outstanding AML checks across the client register.",
     kind: "kyc-compliance",
   },
   {
@@ -70,16 +93,34 @@ export default function ReportsPage() {
       <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 xl:grid-cols-4">
         {REPORTS.map((report) => (
           <MenuCard
-            key={report.kind}
+            key={report.title}
             title={report.title}
             description={report.description}
             action={
               <div className="flex flex-col gap-2">
                 <ReportLink kind={report.kind} label="Generate CSV" />
-                {report.signPath && (
-                  <Link href={report.signPath} className="btn-secondary text-xs text-center no-underline inline-block">
-                    Authorize & Sign
-                  </Link>
+
+                {report.scoped && report.reportPath ? (
+                  <ReportScopePicker basePath={report.reportPath} label="View & Sign" />
+                ) : (
+                  <>
+                    {report.reportPath && (
+                      <Link
+                        href={report.reportPath}
+                        className="btn-secondary text-xs text-center no-underline inline-block"
+                      >
+                        View & Sign
+                      </Link>
+                    )}
+                    {report.signPath && (
+                      <Link
+                        href={report.signPath}
+                        className="btn-secondary text-xs text-center no-underline inline-block"
+                      >
+                        Authorize & Sign
+                      </Link>
+                    )}
+                  </>
                 )}
               </div>
             }
@@ -95,7 +136,6 @@ export default function ReportsPage() {
             </Link>
           }
         />
-
       </div>
 
       <p className="muted mt-4">

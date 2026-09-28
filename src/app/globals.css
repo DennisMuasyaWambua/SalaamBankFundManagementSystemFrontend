@@ -470,17 +470,64 @@ body {
 /* Printing ------------------------------------------------------
    Accounting panels are printed as they stand — a statement or trial
    balance is a document people file. Navigation, filters and the
-   controls that only make sense on screen drop out. */
+   controls that only make sense on screen drop out.
+
+   The report pages (#print-area) print only their own content, with
+   the "Salaam Investment Bank" footer repeated on every page. The
+   zero page margin below also makes Chrome drop its own URL/date
+   header and footer. */
+
+/* Printing ------------------------------------------------------
+   The report pages (#print-area) print only their own content, with
+   "Salaam Investment Bank" repeated in the bottom margin of every page. */
+
+.print-footer {
+  display: none;
+}
+
 @media print {
-  .no-print,
-  aside,
-  header.topbar {
+  @page {
+    margin: 12mm 12mm 16mm;
+
+    @bottom-center {
+      content: "Salaam Investment Bank";
+      font-size: 10px;
+      color: #6b7280;
+    }
+  }
+
+  .no-print {
     display: none !important;
   }
-  main {
-    margin: 0 !important;
-    width: 100% !important;
+
+  /* Hide everything that is neither the report nor one of its ancestors. */
+  body *:not(#print-area):not(#print-area *):not(:has(#print-area)) {
+    display: none !important;
   }
+
+  /* Strip fixed heights and scrolling from the ancestors so the report
+     can flow across as many pages as it needs. */
+  html,
+  body,
+  *:has(#print-area) {
+    display: block !important;
+    position: static !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: auto !important;
+    max-width: none !important;
+    background: #fff !important;
+  }
+
+  #print-area {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
   .card {
     box-shadow: none;
     break-inside: avoid;
@@ -488,8 +535,5 @@ body {
   .table td,
   .table th {
     font-size: 10px;
-  }
-  body {
-    background: #fff;
   }
 }

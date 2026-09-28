@@ -1,5 +1,3 @@
-"use client";
-
 import { Pill, StatusPill, type PillTone } from "@/components/ui/pill";
 import type { Column } from "@/components/ui/table";
 import { formatKsh, shortId } from "@/lib/format";
