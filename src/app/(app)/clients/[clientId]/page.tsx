@@ -10,7 +10,7 @@ import { getFromBackend } from "@/lib/api/server";
 import { clientDisplayName, formatDate } from "@/lib/format";
 import type { ClientKyc, ClientProfile, Eligibility } from "@/lib/types";
 import { ClientDocuments } from "./client-documents";
-import { DecisionActions } from "./decision-actions";
+import { DecisionActions, DeleteClientButton } from "./decision-actions";
 import { EditClientButton, KycPanel } from "./kyc-panel";
 import { RiskPanel } from "./risk-panel";
 
@@ -58,6 +58,7 @@ export default async function ClientPage({ params }: { params: Promise<{ clientI
             <Link className="btn-secondary no-underline" href="/clients">
               ← All clients
             </Link>
+            <DeleteClientButton client={client} />
             <EditClientButton client={client} />
           </>
         }

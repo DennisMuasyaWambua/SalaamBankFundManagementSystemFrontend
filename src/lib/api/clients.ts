@@ -25,6 +25,15 @@ export function updateClient(clientID: string, payload: ClientFormPayload) {
   );
 }
 
+/**
+ * DELETE /api/clients/{id} — only a client that never came to anything: not
+ * approved, no portfolio, no compliance or financial record, no verified
+ * document. Everything else is refused; suspend or reject it instead.
+ */
+export function deleteClient(clientID: string) {
+  return api.delete<void>(APP_ROUTES.proxy(BACKEND_ROUTES.clients.update(clientID)));
+}
+
 export function addBankAccount(
   clientID: string,
   payload: {
