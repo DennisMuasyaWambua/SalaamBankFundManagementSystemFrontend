@@ -7,7 +7,7 @@ import { Card } from "@/components/ui/card";
 import { ApiErrorPanel } from "@/components/ui/feedback";
 import { Pill, StatusPill, type PillTone } from "@/components/ui/pill";
 import { DataTable, type Column } from "@/components/ui/table";
-import { formatKsh, shortId } from "@/lib/format";
+import { formatKsh, formatMoney, shortId } from "@/lib/format";
 import type { PortfolioAllocationBreakdowns, PortfolioSummary } from "@/lib/types";
 
 const RATING_TONES: Record<string, PillTone> = {
@@ -43,8 +43,12 @@ const columns: Column<PortfolioSummary>[] = [
       </Pill>
     ),
   },
-  { header: "Placed", cell: (row) => formatKsh(row.placement_amount ?? 0), align: "right" },
-  { header: "AUM", cell: (row) => formatKsh(row.aum), align: "right" },
+  {
+    header: "Placed",
+    cell: (row) => formatMoney(row.placement_amount ?? 0, row.currency || "KES"),
+    align: "right",
+  },
+  { header: "AUM (KES)", cell: (row) => formatKsh(row.aum), align: "right" },
   { header: "Custodian", cell: (row) => row.custodian || "—" },
   {
     header: "Allocation",

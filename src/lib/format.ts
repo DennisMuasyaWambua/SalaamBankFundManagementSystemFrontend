@@ -13,9 +13,9 @@ export function currencyPrefix(currency: string): string {
 }
 
 /**
- * Compact money, e.g. "KSh 2.14B" or "USD 16.59M". The thresholds are the
- * same whatever the currency, so switching the dashboard's display currency
- * changes the figure and the prefix but not the shape of the number.
+ * Money, in full — "KSh 2,140,000,000" rather than "KSh 2.14B". A figure
+ * someone is accountable for is never abbreviated: the reader should never
+ * have to guess whether "2.1M" was rounded from 2,051,000 or 2,149,999.
  */
 export function formatMoney(
   amount: number | null | undefined,
@@ -23,10 +23,6 @@ export function formatMoney(
 ): string {
   if (amount === null || amount === undefined || Number.isNaN(amount)) return "—";
   const prefix = currencyPrefix(currency);
-  const abs = Math.abs(amount);
-  if (abs >= 1_000_000_000) return `${prefix} ${(amount / 1_000_000_000).toFixed(2)}B`;
-  if (abs >= 1_000_000) return `${prefix} ${(amount / 1_000_000).toFixed(1)}M`;
-  if (abs >= 1_000) return `${prefix} ${(amount / 1_000).toFixed(1)}K`;
   return `${prefix} ${amount.toLocaleString("en-KE")}`;
 }
 

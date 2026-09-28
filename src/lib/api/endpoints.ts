@@ -171,6 +171,9 @@ export const BACKEND_ROUTES = {
     /** One book of the blotter, e.g. "Private Financing". */
     byAssetClass: (assetClass: string) =>
       `/api/orders?asset_class=${encodeURIComponent(assetClass)}`, // orders:read
+    /** Every approved placement in one asset class, with its total. */
+    assetClassSummary: (assetClass: string) =>
+      `/api/orders/asset-class-summary?class=${encodeURIComponent(assetClass)}`, // orders:read
     create: "/api/orders", // orders:create
     check: (id: string) => `/api/orders/${id}/check`, // orders:check
     approve: (id: string) => `/api/orders/${id}/approve`, // orders:approve

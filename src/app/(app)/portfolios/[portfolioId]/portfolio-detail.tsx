@@ -124,8 +124,11 @@ export function PortfolioDetail({
     <>
       <Grid cols={4}>
         <KpiCard label="Status" value={<StatusPill status={status} />} />
-        <KpiCard label="AUM" value={formatKsh(portfolio.aum)} />
-        <KpiCard label="Placed" value={formatKsh(portfolio.placement_amount ?? 0)} />
+        <KpiCard label="AUM (KES)" value={formatKsh(portfolio.aum)} />
+        <KpiCard
+          label="Placed"
+          value={formatMoney(portfolio.placement_amount ?? 0, portfolio.currency || "KES")}
+        />
         <KpiCard
           label="Risk at opening"
           value={

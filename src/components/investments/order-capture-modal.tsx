@@ -5,20 +5,13 @@ import { useEffect, useState } from "react";
 import { AmountInput } from "@/components/ui/amount-input";
 import { Field, FormError, FormGrid, Input, Select, Textarea } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
+import { ASSET_CLASSES } from "@/config/asset-classes";
 import { APP_ROUTES, BACKEND_ROUTES, PERMISSIONS } from "@/lib/api/endpoints";
 import { ApiError, api } from "@/lib/api/http";
 import { createOrder, listCustodians } from "@/lib/api/operations";
 import { useAuth } from "@/lib/auth/auth-context";
 import { formatKsh } from "@/lib/format";
 import type { Custodian, PortfolioSummary } from "@/lib/types";
-
-export const ASSET_CLASSES = [
-  "Sukuk",
-  "Fixed Deposit",
-  "Property",
-  "Special Fund",
-  "Private Financing",
-];
 
 const SIDES = ["BUY", "SELL", "PLACE"];
 

@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { NAVIGATION } from "@/config/navigation";
+import { useState } from "react";
+import { NAVIGATION, type NavItem } from "@/config/navigation";
 import { useAuth } from "@/lib/auth/auth-context";
 
 export function Sidebar() {
@@ -30,17 +31,7 @@ export function Sidebar() {
           <div key={section.title ?? `section-${index}`}>
             {section.title ? <div className="nav-section">{section.title}</div> : null}
             {section.items.map((item) => (
-              <Link
-                key={item.href}
-                href={item.href}
-                className="nav-link no-underline"
-                data-active={pathname === item.href || pathname.startsWith(`${item.href}/`)}
-              >
-                <span className="w-5 inline-block" aria-hidden>
-                  {item.icon}
-                </span>
-                {item.label}
-              </Link>
+              <NavLink key={item.href} item={item} pathname={pathname} />
             ))}
           </div>
         ))}
@@ -53,5 +44,66 @@ export function Sidebar() {
         ) : null}
       </nav>
     </aside>
+  );
+}
+
+/** A nav row, with its own sub-dropdown when it has one — expanded by
+ *  default whenever the current page is the item itself or one of its
+ *  children, collapsed otherwise, and toggleable either way. */
+function NavLink({ item, pathname }: { item: NavItem; pathname: string }) {
+  const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+  const childActive = item.children?.some((child) => pathname === child.href) ?? false;
+  const [openOverride, setOpenOverride] = useState<boolean | null>(null);
+  const open = openOverride ?? (active || childActive);
+
+  if (!item.children?.length) {
+    return (
+      <Link href={item.href} className="nav-link no-underline" data-active={active}>
+        <span className="w-5 inline-block" aria-hidden>
+          {item.icon}
+        </span>
+        {item.label}
+      </Link>
+    );
+  }
+
+  return (
+    <div>
+      <div className="flex items-stretch">
+        <Link
+          href={item.href}
+          className="nav-link no-underline flex-1"
+          data-active={active && !childActive}
+        >
+          <span className="w-5 inline-block" aria-hidden>
+            {item.icon}
+          </span>
+          {item.label}
+        </Link>
+        <button
+          type="button"
+          className="px-2 bg-transparent border-0 text-inherit opacity-70 hover:opacity-100 cursor-pointer"
+          onClick={() => setOpenOverride(!open)}
+          aria-expanded={open}
+          aria-label={open ? `Collapse ${item.label}` : `Expand ${item.label}`}
+        >
+          {open ? "▾" : "▸"}
+        </button>
+      </div>
+      {open ? (
+        <div className="ml-5 border-l border-white/10 pl-2">
+          {item.children.map((child) => (
+            <Link
+              key={child.href}
+              href={child.href}
+              className="nav-link no-underline !text-[12px] !py-1.5"
+              data-active={pathname === child.href}
+            >
+              {child.label}
+            </Link>
+          ))}
+        </div>
+      ) : null}
+    </div>
   );
 }

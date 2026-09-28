@@ -1,3 +1,4 @@
+import { ASSET_CLASS_OPTIONS } from "@/config/asset-classes";
 import { PERMISSIONS } from "@/lib/api/endpoints";
 
 /**
@@ -11,6 +12,8 @@ export interface NavItem {
   href: string;
   icon: string;
   permission: string;
+  /** A sub-dropdown under this item — the investment universe's own classes. */
+  children?: { label: string; href: string }[];
 }
 
 export interface NavSection {
@@ -57,6 +60,13 @@ export const NAVIGATION: NavSection[] = [
         href: "/asset-classes",
         icon: "◫",
         permission: PERMISSIONS.portfoliosRead,
+        // What is actually placed, by class — drilled from the same list the
+        // order capture form offers, filterable by client and custodian on
+        // the page itself.
+        children: ASSET_CLASS_OPTIONS.map((option) => ({
+          label: option.label,
+          href: `/asset-classes/${option.slug}`,
+        })),
       },
       // { label: "Investment Pipeline", href: "/pipeline", icon: "◇", permission: PERMISSIONS.ordersRead },
       // { label: "Property", href: "/property", icon: "⌂", permission: PERMISSIONS.portfoliosRead },

@@ -662,6 +662,34 @@ export interface OrderSummary extends Order {
   documents: number;
 }
 
+/** One row of GET /api/orders/asset-class-summary — one approved placement. */
+export interface AssetClassPlacement {
+  order_id: string;
+  instrument_id: string;
+  counterparty: string;
+  portfolio_id: string;
+  portfolio_name: string;
+  client_id: string;
+  client_name: string;
+  custodian_id: string;
+  custodian: string;
+  currency: string;
+  amount: number;
+  /** `amount` converted to KES at today's published rate. */
+  amount_kes: number;
+  price_rate: number;
+  placement_date: string | null;
+  maturity_date: string | null;
+}
+
+/** GET /api/orders/asset-class-summary?class= — the investment universe,
+ *  drilled into one asset class. */
+export interface AssetClassSummary {
+  asset_class: string;
+  total_kes: number;
+  placements: AssetClassPlacement[];
+}
+
 export interface AllocationSlice {
   asset_class: string;
   amount: number;
