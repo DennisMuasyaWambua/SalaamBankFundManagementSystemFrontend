@@ -2,12 +2,13 @@
 
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
+import { Money } from "@/components/currency/currency-switcher";
 import { AllocationBreakdown, buildClassColors } from "@/components/portfolios/allocation-breakdown";
 import { Card } from "@/components/ui/card";
 import { ApiErrorPanel } from "@/components/ui/feedback";
 import { Pill, StatusPill, type PillTone } from "@/components/ui/pill";
 import { DataTable, type Column } from "@/components/ui/table";
-import { formatKsh, formatMoney, shortId } from "@/lib/format";
+import { formatMoney, shortId } from "@/lib/format";
 import type { PortfolioAllocationBreakdowns, PortfolioSummary } from "@/lib/types";
 
 const RATING_TONES: Record<string, PillTone> = {
@@ -48,7 +49,7 @@ const columns: Column<PortfolioSummary>[] = [
     cell: (row) => formatMoney(row.placement_amount ?? 0, row.currency || "KES"),
     align: "right",
   },
-  { header: "AUM (KES)", cell: (row) => formatKsh(row.aum), align: "right" },
+  { header: "AUM", cell: (row) => <Money kes={row.aum} />, align: "right" },
   { header: "Custodian", cell: (row) => row.custodian || "—" },
   {
     header: "Allocation",
@@ -166,7 +167,9 @@ function PortfolioCardGrid({
           <div className="flex items-center gap-2 muted mb-3">
             <span>{row.mandate_type || "No mandate"}</span>
             <span>·</span>
-            <span className="font-semibold">{formatKsh(row.aum)} AUM</span>
+            <span className="font-semibold">
+              <Money kes={row.aum} /> AUM
+            </span>
           </div>
           <AllocationBreakdown
             slices={breakdowns[row.id] ?? []}

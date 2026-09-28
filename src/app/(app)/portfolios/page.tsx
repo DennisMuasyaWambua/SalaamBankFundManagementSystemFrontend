@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Money } from "@/components/currency/currency-switcher";
 import { NewPortfolioWizard } from "@/components/portfolios/new-portfolio-wizard";
 import { AddCustodianModal, CustodianRegister } from "@/components/portfolios/custodian-register";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
@@ -6,7 +7,6 @@ import { ApiErrorPanel, DataSourceNote } from "@/components/ui/feedback";
 import { PageHeader } from "@/components/ui/page-header";
 import { BACKEND_ROUTES } from "@/lib/api/endpoints";
 import { getFromBackend } from "@/lib/api/server";
-import { formatKsh } from "@/lib/format";
 import type { Custodian, PortfolioAllocationBreakdowns, PortfolioSummary } from "@/lib/types";
 import { PortfolioViews } from "./portfolio-views";
 
@@ -30,6 +30,7 @@ export default async function PortfoliosPage() {
 
   const portfolios = data ?? [];
   const totalAum = portfolios.reduce((total, portfolio) => total + portfolio.aum, 0);
+  const totalCash = portfolios.reduce((total, portfolio) => total + (portfolio.cash_balance ?? 0), 0);
   const active = portfolios.filter((portfolio) => portfolio.status === "ACTIVE").length;
   const pending = portfolios.filter(
     (portfolio) => portfolio.status === "PENDING_ACTIVATION",
@@ -51,9 +52,10 @@ export default async function PortfoliosPage() {
         }
       />
 
-      <Grid cols={4}>
+      <Grid cols={6}>
         <KpiCard label="Active portfolios" value={active} hint={`${portfolios.length} in total`} />
-        <KpiCard label="Total AUM" value={formatKsh(totalAum)} />
+        <KpiCard label="Total AUM" value={<Money kes={totalAum} />} />
+        <KpiCard label="Total cash balance" value={<Money kes={totalCash} />} />
         <KpiCard
           label="Awaiting activation"
           value={pending}

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { CurrencyProvider } from "@/components/currency/currency-context";
-import { CurrencySwitcher, Money } from "@/components/currency/currency-switcher";
+import { Money } from "@/components/currency/currency-switcher";
 import { ProfitTrendChart } from "@/components/dashboard/profit-trend-chart";
 import { ShareTable, type ShareRow } from "@/components/dashboard/share-table";
 import { OrderCaptureModal } from "@/components/investments/order-capture-modal";
@@ -153,7 +153,6 @@ export default async function DashboardPage() {
         description="Executive view of AUM, investment performance, liquidity and control status."
         actions={
           <>
-            <CurrencySwitcher />
             <DataSourceNote live endpoint="GET /api/dashboard/summary" />
             <OrderCaptureModal label="＋ New Investment" />
           </>

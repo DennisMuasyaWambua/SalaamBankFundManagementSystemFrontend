@@ -7,6 +7,7 @@ import {
   AllocationBreakdown,
   buildClassColors,
 } from "@/components/portfolios/allocation-breakdown";
+import { Money } from "@/components/currency/currency-switcher";
 import { GatePanel } from "@/components/portfolios/gate-panel";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
 import { FormError, FormSuccess } from "@/components/ui/form";
@@ -17,7 +18,7 @@ import { PERMISSIONS } from "@/lib/api/endpoints";
 import { activatePortfolio, deletePortfolio } from "@/lib/api/funds";
 import { ApiError } from "@/lib/api/http";
 import { useAuth } from "@/lib/auth/auth-context";
-import { formatDate, formatKsh, formatMoney, formatPercent, shortId } from "@/lib/format";
+import { formatDate, formatMoney, formatPercent, shortId } from "@/lib/format";
 import type {
   AllocationSlice,
   Eligibility,
@@ -45,7 +46,7 @@ const fixedDepositColumns: Column<FixedDepositOrder>[] = [
     cell: (row) => formatMoney(row.amount, row.currency || "KES"),
     align: "right",
   },
-  { header: "Rate", cell: (row) => formatPercent(row.price_rate), align: "right" },
+  { header: "Rate", cell: (row) => formatPercent(row.price_rate, 2), align: "right" },
   { header: "Placed", cell: (row) => formatDate(row.placement_date) },
   { header: "Maturity", cell: (row) => formatDate(row.maturity_date) },
   {
@@ -122,9 +123,10 @@ export function PortfolioDetail({
 
   return (
     <>
-      <Grid cols={4}>
+      <Grid cols={6}>
         <KpiCard label="Status" value={<StatusPill status={status} />} />
-        <KpiCard label="AUM (KES)" value={formatKsh(portfolio.aum)} />
+        <KpiCard label="AUM" value={<Money kes={portfolio.aum} />} />
+        <KpiCard label="Cash balance" value={<Money kes={portfolio.cash_balance} />} />
         <KpiCard
           label="Placed"
           value={formatMoney(portfolio.placement_amount ?? 0, portfolio.currency || "KES")}

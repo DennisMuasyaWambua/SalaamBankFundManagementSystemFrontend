@@ -2,12 +2,13 @@
 
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
+import { Money } from "@/components/currency/currency-switcher";
 import { Pill, StatusPill } from "@/components/ui/pill";
 import { DataTable, type Column } from "@/components/ui/table";
 import { APP_ROUTES, BACKEND_ROUTES, PERMISSIONS } from "@/lib/api/endpoints";
 import { ApiError, api } from "@/lib/api/http";
 import { useAuth } from "@/lib/auth/auth-context";
-import { formatKsh, shortId } from "@/lib/format";
+import { shortId } from "@/lib/format";
 import type { ClientProfile, ClientSummary } from "@/lib/types";
 import { ClientFormModal } from "./add-client-modal";
 
@@ -31,8 +32,8 @@ const TABS: Array<{ value: Tab; label: string }> = [
 
 const columns: Column<ClientSummary>[] = [
   {
-    header: "Client ID",
-    cell: (row) => <span title={row.client_id}>{shortId(row.client_id)}</span>,
+    header: "Client No.",
+    cell: (row) => <span title={row.client_id}>{row.client_number || shortId(row.client_id)}</span>,
   },
   {
     header: "Client",
@@ -56,7 +57,7 @@ const columns: Column<ClientSummary>[] = [
       ),
   },
   { header: "Portfolios", cell: (row) => row.portfolio_count, align: "right" },
-  { header: "AUM", cell: (row) => formatKsh(row.aum), align: "right" },
+  { header: "AUM", cell: (row) => <Money kes={row.aum} />, align: "right" },
   { header: "KYC", cell: (row) => <KycCell client={row} /> },
   { header: "Risk", cell: (row) => row.risk_tolerance || "—" },
   { header: "Status", cell: (row) => <StatusPill status={row.onboarding_status} /> },

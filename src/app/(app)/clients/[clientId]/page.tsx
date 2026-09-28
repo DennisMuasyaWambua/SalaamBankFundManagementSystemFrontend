@@ -51,7 +51,7 @@ export default async function ClientPage({ params }: { params: Promise<{ clientI
     <>
       <PageHeader
         title={name}
-        description={`${titleCase(client.client_type)} client · ${hardCopy ? `pre-existing, captured from hard-copy file${client.legacy_file_reference ? ` ${client.legacy_file_reference}` : ""}` : "onboarded here"} · account officer ${client.account_officer?.name ?? "—"}`}
+        description={`${client.client_number ? `${client.client_number} · ` : ""}${titleCase(client.client_type)} client · ${hardCopy ? `pre-existing, captured from hard-copy file${client.legacy_file_reference ? ` ${client.legacy_file_reference}` : ""}` : "onboarded here"} · account officer ${client.account_officer?.name ?? "—"}`}
         actions={
           <>
             <DataSourceNote live endpoint={`GET /api/clients/${clientId}`} />
@@ -138,6 +138,7 @@ export default async function ClientPage({ params }: { params: Promise<{ clientI
                 ["Full legal name", individual?.full_legal_name],
                 ["Date of birth", formatDate(individual?.date_of_birth)],
                 ["Nationality", individual?.nationality],
+                ["Residency", residencyLabel(individual?.residency_status)],
                 ["KRA PIN", individual?.kra_pin],
                 ["National ID / passport", individual?.id_passport_number],
                 ["Issuing authority & date", individual?.issuing_authority_and_date],
@@ -412,6 +413,17 @@ function horizonLabel(value: string | undefined): string | undefined {
       return "Medium-term (1–5 years)";
     case "LONG_TERM":
       return "Long-term (more than 5 years)";
+    default:
+      return value || undefined;
+  }
+}
+
+function residencyLabel(value: string | undefined): string | undefined {
+  switch (value) {
+    case "RESIDENT":
+      return "Resident";
+    case "FOREIGN_NATIONAL":
+      return "Foreign national";
     default:
       return value || undefined;
   }

@@ -112,7 +112,7 @@ const columns: Column<AssetClassPlacement>[] = [
       row.currency && row.currency !== "KES" ? formatKsh(row.amount_kes) : "—",
     align: "right",
   },
-  { header: "Rate", cell: (row) => formatPercent(row.price_rate), align: "right" },
+  { header: "Rate", cell: (row) => formatPercent(row.price_rate, 2), align: "right" },
   { header: "Placed", cell: (row) => formatDate(row.placement_date) },
   { header: "Maturity", cell: (row) => formatDate(row.maturity_date) },
 ];

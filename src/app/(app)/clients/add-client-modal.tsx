@@ -268,6 +268,7 @@ function initialText(): Record<TextField, string> {
     full_legal_name: "",
     date_of_birth: "",
     nationality: "",
+    residency_status: "",
     id_passport_number: "",
     issuing_authority_and_date: "",
     residential_address: "",
@@ -391,6 +392,7 @@ function stateFrom(client: ClientProfile): FormState {
   put("full_legal_name", individual?.full_legal_name);
   put("date_of_birth", individual?.date_of_birth);
   put("nationality", individual?.nationality);
+  put("residency_status", individual?.residency_status);
   put("id_passport_number", individual?.id_passport_number);
   put("issuing_authority_and_date", individual?.issuing_authority_and_date);
   put("residential_address", individual?.residential_address);
@@ -715,7 +717,7 @@ export function ClientFormModal({
     return {
       client_type: clientType,
       onboarding_source: source,
-      ...filled,
+      ...(filled as Partial<ClientFormPayload>),
       ...(isIndividual
         ? {}
         : {
@@ -958,6 +960,13 @@ export function ClientFormModal({
                 </Field>
                 <Field label="Nationality">
                   <Input {...field("nationality")} />
+                </Field>
+                <Field label="Residency">
+                  <Select {...field("residency_status")}>
+                    <option value="">Select…</option>
+                    <option value="RESIDENT">Resident</option>
+                    <option value="FOREIGN_NATIONAL">Foreign national</option>
+                  </Select>
                 </Field>
                 <Field label="KRA PIN">
                   <Input {...field("kra_pin")} />

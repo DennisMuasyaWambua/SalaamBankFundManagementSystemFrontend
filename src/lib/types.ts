@@ -70,6 +70,9 @@ export interface ClientIndividualDetail {
   full_legal_name: string;
   date_of_birth?: string | null;
   nationality?: string;
+  /** A KYC classification distinct from nationality: a Kenyan citizen can be
+   *  non-resident, and a foreign national can be resident. */
+  residency_status?: ResidencyStatus | "";
   kra_pin?: string | null;
   id_passport_number?: string | null;
   issuing_authority_and_date?: string;
@@ -85,6 +88,8 @@ export interface ClientIndividualDetail {
   employer_name?: string;
   source_of_funds?: string;
 }
+
+export type ResidencyStatus = "RESIDENT" | "FOREIGN_NATIONAL";
 
 export interface CorporateBeneficialOwner {
   owner_id: string;
@@ -174,6 +179,9 @@ export interface ClientInvestmentObjective {
  */
 export interface ClientProfile {
   client_id: string;
+  /** Short, sequential, human-readable identifier — "CL-000001" — for staff
+   *  to reference a client by, since client_id is a UUID. */
+  client_number?: string;
   user_id?: number | null;
   portal_user?: User | null;
   client_type: ClientType | string;
@@ -434,6 +442,7 @@ export interface ClientFormPayload {
   full_legal_name?: string;
   date_of_birth?: string;
   nationality?: string;
+  residency_status?: ResidencyStatus | "";
   id_passport_number?: string;
   issuing_authority_and_date?: string;
   residential_address?: string;
