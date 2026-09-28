@@ -342,7 +342,11 @@ export interface Order {
   asset_class?: string;
   side: OrderSide | string;
   amount: number;
+  /** What `amount` is denominated in. */
+  currency?: string;
   price_rate?: number;
+  /** The date the money is placed, which need not be the date of capture. */
+  placement_date?: string | null;
   status: string;
   maker_id: number;
   maturity_date?: string | null;
@@ -413,6 +417,13 @@ export interface BeneficialOwnerPayload {
  * out keeps its value on file. Dates are `YYYY-MM-DD`.
  */
 export interface ClientFormPayload {
+  /**
+   * Fields to empty, named by their JSON key. A blank value means "keep what
+   * is on file", so an edit that carries only what changed needs this to say
+   * the opposite: that what is on file is wrong and should go. Only free text
+   * and dates can be cleared; the API refuses anything else by name.
+   */
+  clear?: string[];
   // Section 1
   client_type?: ClientType;
   onboarding_source?: OnboardingSource;
@@ -605,10 +616,41 @@ export interface KycSweepSummary {
   emails_sent: number;
 }
 
+/**
+ * A fixed-deposit placement on a portfolio, with the current month's gross
+ * profit worked out against it: principal × annual rate × days actually held
+ * this month / the currency's day-count basis (Act/360 for USD, Act/365 for
+ * KES and everything else). Null when the order carries no placement date to
+ * run the calculation from — one raised before that field was required.
+ */
+export interface FixedDepositOrder extends Order {
+  monthly_gross_profit: number | null;
+}
+
 /** GET /api/portfolios */
 export interface PortfolioSummary extends Portfolio {
   client_name: string;
   manager_name: string;
+  fixed_deposit_orders?: FixedDepositOrder[];
+}
+
+/**
+ * PATCH /api/portfolios/{id} — a blank field means "keep what is on file", the
+ * same convention the client edit uses. Currency and placement_amount are
+ * refused once an allocation is saved or an order raised; clear names a field
+ * to empty rather than leave alone, for the ones that may be.
+ */
+export interface PortfolioUpdatePayload {
+  name?: string;
+  mandate_type?: string;
+  custodian_id?: string;
+  custodian?: string;
+  legacy_reference?: string;
+  inception_date?: string;
+  fund_id?: string;
+  currency?: string;
+  placement_amount?: number;
+  clear?: string[];
 }
 
 /** GET /api/orders */
@@ -620,6 +662,34 @@ export interface OrderSummary extends Order {
   documents: number;
 }
 
+/** One row of GET /api/orders/asset-class-summary — one approved placement. */
+export interface AssetClassPlacement {
+  order_id: string;
+  instrument_id: string;
+  counterparty: string;
+  portfolio_id: string;
+  portfolio_name: string;
+  client_id: string;
+  client_name: string;
+  custodian_id: string;
+  custodian: string;
+  currency: string;
+  amount: number;
+  /** `amount` converted to KES at today's published rate. */
+  amount_kes: number;
+  price_rate: number;
+  placement_date: string | null;
+  maturity_date: string | null;
+}
+
+/** GET /api/orders/asset-class-summary?class= — the investment universe,
+ *  drilled into one asset class. */
+export interface AssetClassSummary {
+  asset_class: string;
+  total_kes: number;
+  placements: AssetClassPlacement[];
+}
+
 export interface AllocationSlice {
   asset_class: string;
   amount: number;
@@ -629,6 +699,14 @@ export interface AllocationSlice {
    */
   percent?: number;
 }
+
+/**
+ * GET /api/portfolios/allocation-breakdown — every portfolio's asset-class
+ * mix from its approved orders, keyed by portfolio id. What the card view's
+ * per-portfolio donuts read from; GET .../{id}/allocation-breakdown is the
+ * same shape for a single portfolio.
+ */
+export type PortfolioAllocationBreakdowns = Record<string, AllocationSlice[]>;
 
 /** Ledger AUM held with one custodian; `custodian_id` is blank for "Unassigned". */
 export interface CustodianAUM {
@@ -1923,6 +2001,19 @@ export interface FundValuation {
   finalised_at?: string | null;
 }
 
+/**
+ * POST /api/funds/{id}/valuations — the draft that was opened, and what came
+ * into it from the fund's last finalised position.
+ */
+export interface StartedValuation extends FundValuation {
+  /** Holdings copied in from the last finalised valuation. */
+  carried_forward: number;
+  /** Holdings not copied because they had matured by the new date. */
+  matured_left_out: number;
+  /** A draft for the date was already open, so nothing was copied. */
+  already_open: boolean;
+}
+
 export interface FundView extends Fund {
   participant_count: number;
   class_mix: FundClassMixRow[];
@@ -1974,7 +2065,11 @@ export interface HoldingPayload {
   profit_rate_pct?: number;
   holding?: number;
   market_price?: number;
-  market_value: number;
+  /**
+   * Left out, it is derived from the price or the nominal. Sent as 0 it means
+   * the holding is worth nothing, which a written-down asset really is.
+   */
+  market_value?: number;
   book_value?: number;
   accrued_profit?: number;
   average_cost?: number;

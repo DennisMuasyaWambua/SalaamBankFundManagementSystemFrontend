@@ -50,6 +50,14 @@ export const BACKEND_ROUTES = {
     /** The creation wizard in one call: client, mandate, allocation, activate. */
     create: "/api/portfolios", // portfolios:write
     detail: (id: string) => `/api/portfolios/${id}`, // portfolios:read
+    /** The currency and placement amount move only while nothing has been placed against them. */
+    update: (id: string) => `/api/portfolios/${id}`, // portfolios:write
+    /** Only a portfolio carrying no order, posting or balance; else close it. */
+    remove: (id: string) => `/api/portfolios/${id}`, // portfolios:write
+    /** Every portfolio's asset-class mix at once, for the card view's donuts. */
+    allAllocationBreakdown: "/api/portfolios/allocation-breakdown", // portfolios:read
+    /** One portfolio's asset-class mix, for its card and detail donuts. */
+    allocationBreakdown: (id: string) => `/api/portfolios/${id}/allocation-breakdown`, // portfolios:read
     activate: (id: string) => `/api/portfolios/${id}/activate`, // portfolios:activate
     status: (id: string) => `/api/portfolios/${id}/status`, // portfolios:write
     assignments: (id: string) => `/api/portfolios/${id}/assignments`, // portfolios:assign
@@ -113,6 +121,9 @@ export const BACKEND_ROUTES = {
     figures: (id: string) => `/api/financial-risk/${id}/figures`, // financial_risk:assess
     checks: (id: string) => `/api/financial-risk/${id}/checks`, // financial_risk:assess
     submit: (id: string) => `/api/financial-risk/${id}/submit`, // financial_risk:assess
+    /** The copy behind one checklist item; submitting requires it on the critical ones. */
+    checkEvidence: (id: string, key: string) =>
+      `/api/financial-risk/${id}/checks/${key}/evidence`, // financial_risk:assess (write) / :read (download)
     review: (id: string) => `/api/financial-risk/${id}/review`, // financial_risk:review
   },
   /** The KYC override a new client below the threshold needs. */
@@ -136,6 +147,9 @@ export const BACKEND_ROUTES = {
     valuations: (id: string) => `/api/funds/${id}/valuations`, // funds:read / funds:holdings_write
     holdings: (id: string, valuationID: string) =>
       `/api/funds/${id}/valuations/${valuationID}/holdings`, // funds:holdings_write
+    /** A statement keyed row by row, recorded as a whole. */
+    holdingsBulk: (id: string, valuationID: string) =>
+      `/api/funds/${id}/valuations/${valuationID}/holdings/bulk`, // funds:holdings_write
     importHoldings: (id: string, valuationID: string) =>
       `/api/funds/${id}/valuations/${valuationID}/holdings/import`, // funds:holdings_write
     deleteHolding: (id: string, valuationID: string, holdingID: string) =>
@@ -145,6 +159,7 @@ export const BACKEND_ROUTES = {
     holdingsReport: (id: string) => `/api/funds/${id}/holdings`, // funds:read
     holdingsCSV: (id: string) => `/api/funds/${id}/holdings.csv`, // funds:read
     holdingsExcel: (id: string) => `/api/funds/${id}/holdings.xlsx`, // funds:read
+    holdingsPDF: (id: string) => `/api/funds/${id}/holdings.pdf`, // funds:read
   },
   custodians: {
     list: "/api/custodians", // portfolios:read
@@ -156,6 +171,9 @@ export const BACKEND_ROUTES = {
     /** One book of the blotter, e.g. "Private Financing". */
     byAssetClass: (assetClass: string) =>
       `/api/orders?asset_class=${encodeURIComponent(assetClass)}`, // orders:read
+    /** Every approved placement in one asset class, with its total. */
+    assetClassSummary: (assetClass: string) =>
+      `/api/orders/asset-class-summary?class=${encodeURIComponent(assetClass)}`, // orders:read
     create: "/api/orders", // orders:create
     check: (id: string) => `/api/orders/${id}/check`, // orders:check
     approve: (id: string) => `/api/orders/${id}/approve`, // orders:approve

@@ -8,14 +8,16 @@ import { PageHeader } from "@/components/ui/page-header";
 import { BACKEND_ROUTES } from "@/lib/api/endpoints";
 import { getFromBackend } from "@/lib/api/server";
 import { formatKsh } from "@/lib/format";
-import type { Custodian, PortfolioSummary } from "@/lib/types";
+import type { Custodian, PortfolioAllocationBreakdowns, PortfolioSummary } from "@/lib/types";
+import { PortfolioViews } from "./portfolio-views";
 
 export const metadata: Metadata = { title: "Portfolios | Salaam Fund Management" };
 
 export default async function PortfoliosPage() {
-  const [{ data, error, forbidden }, custodians] = await Promise.all([
+  const [{ data, error, forbidden }, custodians, breakdowns] = await Promise.all([
     getFromBackend<PortfolioSummary[]>(BACKEND_ROUTES.portfolios.list),
     getFromBackend<Custodian[]>(BACKEND_ROUTES.custodians.list),
+    getFromBackend<PortfolioAllocationBreakdowns>(BACKEND_ROUTES.portfolios.allAllocationBreakdown),
   ]);
 
   if (forbidden) {
@@ -70,13 +72,11 @@ export default async function PortfoliosPage() {
         />
       </Grid>
 
-      <Card className="mt-3.5">
-        <ApiErrorPanel error={error} />
-        <PortfolioViewSwitcher
-          portfolios={portfolios}
-          empty="No portfolios yet. Create one against a client to start capturing orders."
-        />
-      </Card>
+      <PortfolioViews
+        portfolios={portfolios}
+        breakdowns={breakdowns.data ?? {}}
+        error={error}
+      />
 
       <Card title="Custodians" action={<AddCustodianModal />} className="mt-3.5">
         <p className="muted mt-0 mb-3">

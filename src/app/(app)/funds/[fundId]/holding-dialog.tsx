@@ -7,7 +7,7 @@ import { Pill } from "@/components/ui/pill";
 import { addHolding } from "@/lib/api/funds";
 import { ApiError } from "@/lib/api/http";
 import { listCustodians } from "@/lib/api/operations";
-import { formatMoney } from "@/lib/format";
+import { formatDate, formatMoney } from "@/lib/format";
 import {
   CURRENCIES,
   INSTRUMENTS,
@@ -97,9 +97,12 @@ export function HoldingDialog({
         profit_rate_pct: perHundred ? amount(line.profitRate) : 0,
         holding: amount(line.holding),
         market_price: amount(line.marketPrice),
-        market_value: figures.market,
-        book_value: figures.book,
-        accrued_profit: figures.accrued,
+        // Sent only where a figure was typed over the arithmetic: the
+        // server derives the rest the same way, and a market value of
+        // nought means a holding written down to nothing.
+        market_value: line.marketValue.trim() === "" ? undefined : figures.market,
+        book_value: line.bookValue.trim() === "" ? undefined : figures.book,
+        accrued_profit: line.accruedProfit.trim() === "" ? undefined : figures.accrued,
         average_cost: amount(line.averageCost),
         currency: line.currency,
         exchange_rate: amount(line.exchangeRate) || undefined,
@@ -119,7 +122,7 @@ export function HoldingDialog({
       open
       onClose={onClose}
       title={`Add a holding — ${fundName}`}
-      description={`Valued as at ${valuation.valuation_date}. A deposit or sukuk is quoted per 100 of nominal and must carry the profit rate it earns; a unit trust, equity or property holding is quoted per unit and earns a return rather than a rate.`}
+      description={`Valued as at ${formatDate(valuation.valuation_date)}. A deposit or sukuk is quoted per 100 of nominal and must carry the profit rate it earns; a unit trust, equity or property holding is quoted per unit and earns a return rather than a rate.`}
       footer={
         <>
           <button type="button" className="btn-secondary" onClick={onClose}>

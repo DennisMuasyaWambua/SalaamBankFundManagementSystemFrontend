@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
+import { AmountInput } from "@/components/ui/amount-input";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
 import { Field, FormError, FormGrid, Input } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
@@ -268,8 +269,7 @@ function StartDialog({
           <Input type="date" value={to} onChange={(event) => setTo(event.target.value)} />
         </Field>
         <Field label="Placement being assessed" full hint="In shillings.">
-          <Input
-            inputMode="decimal"
+          <AmountInput
             value={placement}
             onChange={(event) => setPlacement(event.target.value)}
           />

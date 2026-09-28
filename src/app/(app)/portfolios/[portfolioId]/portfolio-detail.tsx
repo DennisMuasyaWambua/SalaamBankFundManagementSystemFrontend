@@ -1,0 +1,283 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import {
+  AllocationBreakdown,
+  buildClassColors,
+} from "@/components/portfolios/allocation-breakdown";
+import { GatePanel } from "@/components/portfolios/gate-panel";
+import { Card, Grid, KpiCard } from "@/components/ui/card";
+import { FormError, FormSuccess } from "@/components/ui/form";
+import { Modal } from "@/components/ui/modal";
+import { Pill, StatusPill, type PillTone } from "@/components/ui/pill";
+import { DataTable, type Column } from "@/components/ui/table";
+import { PERMISSIONS } from "@/lib/api/endpoints";
+import { activatePortfolio, deletePortfolio } from "@/lib/api/funds";
+import { ApiError } from "@/lib/api/http";
+import { useAuth } from "@/lib/auth/auth-context";
+import { formatDate, formatKsh, formatMoney, formatPercent, shortId } from "@/lib/format";
+import type {
+  AllocationSlice,
+  Eligibility,
+  FixedDepositOrder,
+  PortfolioAllocationBreakdowns,
+  PortfolioSummary,
+} from "@/lib/types";
+import { EditPortfolioButton } from "./edit-portfolio-modal";
+
+const RATING_TONES: Record<string, PillTone> = {
+  UNASSESSED: "grey",
+  LOW: "green",
+  MEDIUM: "amber",
+  HIGH: "red",
+  PROHIBITED: "red",
+};
+
+/** A portfolio may be activated from any state except these. */
+const NOT_ACTIVATABLE = new Set(["ACTIVE", "CLOSED"]);
+
+const fixedDepositColumns: Column<FixedDepositOrder>[] = [
+  { header: "Placement", cell: (row) => row.counterparty || row.instrument_id },
+  {
+    header: "Principal",
+    cell: (row) => formatMoney(row.amount, row.currency || "KES"),
+    align: "right",
+  },
+  { header: "Rate", cell: (row) => formatPercent(row.price_rate), align: "right" },
+  { header: "Placed", cell: (row) => formatDate(row.placement_date) },
+  { header: "Maturity", cell: (row) => formatDate(row.maturity_date) },
+  {
+    header: "Monthly gross profit",
+    cell: (row) =>
+      row.monthly_gross_profit === null ? (
+        <span className="muted" title="No placement date is on file for this order, so there is nothing to run the calculation from.">
+          —
+        </span>
+      ) : (
+        formatMoney(row.monthly_gross_profit, row.currency || "KES")
+      ),
+    align: "right",
+  },
+];
+
+export function PortfolioDetail({
+  portfolio,
+  breakdown,
+  book,
+  gate,
+}: {
+  portfolio: PortfolioSummary;
+  breakdown: AllocationSlice[];
+  /** Every portfolio's mix, for the book-wide asset class colouring. */
+  book: PortfolioAllocationBreakdowns;
+  /** Where the owning client stands against the gate activation must clear. */
+  gate: Eligibility | null;
+}) {
+  const router = useRouter();
+  const { can } = useAuth();
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [activating, setActivating] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  const status = portfolio.status ?? "DRAFT";
+  const canActivate = can(PERMISSIONS.portfoliosActivate) && !NOT_ACTIVATABLE.has(status);
+  const canDelete = can(PERMISSIONS.portfoliosWrite);
+  // Only worth showing the gate where activation is still ahead of it.
+  const activatable = !NOT_ACTIVATABLE.has(status);
+
+  async function onActivate() {
+    setError(null);
+    setActivating(true);
+    try {
+      const result = await activatePortfolio(portfolio.id);
+      setMessage(`${result.name} is now active.`);
+      router.refresh();
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "The portfolio could not be activated");
+      setMessage(null);
+    } finally {
+      setActivating(false);
+    }
+  }
+
+  async function onDelete() {
+    setError(null);
+    setDeleting(true);
+    try {
+      await deletePortfolio(portfolio.id);
+      // The record is gone, so there is nothing left on this screen to return
+      // to: the register is where the reader belongs.
+      router.push("/portfolios");
+      router.refresh();
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "The portfolio could not be deleted");
+      setConfirmingDelete(false);
+      setDeleting(false);
+    }
+  }
+
+  return (
+    <>
+      <Grid cols={4}>
+        <KpiCard label="Status" value={<StatusPill status={status} />} />
+        <KpiCard label="AUM (KES)" value={formatKsh(portfolio.aum)} />
+        <KpiCard
+          label="Placed"
+          value={formatMoney(portfolio.placement_amount ?? 0, portfolio.currency || "KES")}
+        />
+        <KpiCard
+          label="Risk at opening"
+          value={
+            <Pill tone={RATING_TONES[portfolio.overall_risk_at_creation ?? ""] ?? "grey"}>
+              {portfolio.overall_risk_at_creation || "—"}
+            </Pill>
+          }
+        />
+      </Grid>
+
+      <FormError message={error} />
+      <FormSuccess message={message} />
+
+      <Card
+        className="mt-3.5"
+        title="Portfolio"
+        action={
+          <span className="flex gap-2 items-center">
+            {canDelete ? (
+              <EditPortfolioButton
+                portfolio={portfolio}
+                onSaved={(text) => {
+                  setMessage(text);
+                  setError(null);
+                  router.refresh();
+                }}
+              />
+            ) : null}
+            {canDelete ? (
+              <button
+                type="button"
+                className="btn-danger"
+                onClick={() => setConfirmingDelete(true)}
+                title="Only a portfolio with no orders, postings or balance can be deleted"
+              >
+                Delete
+              </button>
+            ) : null}
+            {canActivate ? (
+              <button type="button" className="btn-primary" onClick={onActivate} disabled={activating}>
+                {activating ? "Activating…" : "Activate portfolio"}
+              </button>
+            ) : null}
+          </span>
+        }
+      >
+        <Grid cols={2}>
+          <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 text-[12px] content-start">
+            <Detail label="Client" value={portfolio.client_name || shortId(portfolio.client_id)} />
+            <Detail label="Manager" value={portfolio.manager_name || "—"} />
+            <Detail label="Mandate" value={portfolio.mandate_type || "—"} />
+            <Detail label="Custodian" value={portfolio.custodian || "—"} />
+            <Detail label="Currency" value={portfolio.currency || "KES"} />
+            <Detail
+              label="Allocation"
+              value={
+                portfolio.current_allocation_version
+                  ? `v${portfolio.current_allocation_version}`
+                  : "Not set"
+              }
+            />
+            {portfolio.is_legacy ? (
+              <Detail
+                label="Historical"
+                value={portfolio.legacy_reference || "Captured as it stands"}
+              />
+            ) : null}
+            <Detail
+              label={portfolio.is_legacy ? "Captured on" : "Created"}
+              value={formatDate(portfolio.created_at)}
+            />
+            {portfolio.activated_at ? (
+              <Detail label="Activated" value={formatDate(portfolio.activated_at)} />
+            ) : null}
+          </dl>
+
+          <div>
+            <div className="label mb-2">Asset class mix</div>
+            <AllocationBreakdown
+              slices={breakdown}
+              aum={portfolio.aum}
+              colors={buildClassColors(book)}
+            />
+          </div>
+        </Grid>
+      </Card>
+
+      {portfolio.fixed_deposit_orders?.length ? (
+        <Card
+          className="mt-3.5"
+          title="Fixed deposit placements"
+          action={<span className="muted text-[11px]">Gross profit for the current month</span>}
+        >
+          <DataTable
+            columns={fixedDepositColumns}
+            rows={portfolio.fixed_deposit_orders}
+            rowKey={(row) => row.id}
+          />
+        </Card>
+      ) : null}
+
+      {activatable ? (
+        <Card className="mt-3.5" title="Client file, for reference">
+          <p className="muted mt-0 mb-0">
+            Shown for information only — activation no longer waits on any of these rows clearing.
+          </p>
+          <GatePanel eligibility={gate} />
+          <Link className="btn-secondary no-underline inline-block mt-3" href={`/clients/${portfolio.client_id}`}>
+            Open the client&apos;s file
+          </Link>
+        </Card>
+      ) : null}
+
+      {confirmingDelete ? (
+        <Modal
+          open
+          onClose={() => setConfirmingDelete(false)}
+          title={`Delete ${portfolio.name}?`}
+          description="For a portfolio raised in error. One that carries an order, a posting, a place in a fund or a balance is refused — that one is closed instead, so its record survives."
+          footer={
+            <>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setConfirmingDelete(false)}
+              >
+                Cancel
+              </button>
+              <button type="button" className="btn-danger" onClick={onDelete} disabled={deleting}>
+                {deleting ? "Deleting…" : "Delete this portfolio"}
+              </button>
+            </>
+          }
+        >
+          <p className="m-0">
+            This removes the portfolio, its mandate, the people assigned to it and any allocation
+            drafted against it. It cannot be undone.
+          </p>
+        </Modal>
+      ) : null}
+    </>
+  );
+}
+
+function Detail({ label, value }: { label: string; value: string }) {
+  return (
+    <>
+      <dt className="muted">{label}</dt>
+      <dd className="m-0">{value}</dd>
+    </>
+  );
+}

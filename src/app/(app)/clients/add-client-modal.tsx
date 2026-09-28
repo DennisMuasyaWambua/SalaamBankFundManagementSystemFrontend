@@ -255,6 +255,9 @@ type TextFields = Omit<
   | "company_seal_affixed"
   | "terms_accepted"
   | "onboarding_status"
+  // Not a field on the form but the list of fields an edit emptied, worked
+  // out from what the form held when it opened.
+  | "clear"
 >;
 type TextField = keyof TextFields;
 
@@ -755,6 +758,13 @@ export function ClientFormModal({
     } else {
       body.onboarding_status = status;
     }
+    // A field the operator emptied is named, because a blank on its own only
+    // means "leave this alone". Only fields that held something and now hold
+    // nothing count: the rest were already empty.
+    const cleared = (Object.keys(text) as TextField[]).filter(
+      (field) => initial.text[field].trim() !== "" && text[field].trim() === "",
+    );
+    if (cleared.length) body.clear = cleared;
     return body;
   }
 

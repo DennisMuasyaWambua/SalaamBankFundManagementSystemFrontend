@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { AmountInput } from "@/components/ui/amount-input";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
 import { Field, FormError, FormGrid, FormSuccess, Input, Select } from "@/components/ui/form";
 import { Pill, type PillTone } from "@/components/ui/pill";
@@ -10,7 +11,10 @@ import { ApiError } from "@/lib/api/http";
 import {
   reviewFinancialRisk,
   submitFinancialRisk,
+  financialEvidenceURL,
+  removeFinancialEvidence,
   updateFinancialChecks,
+  uploadFinancialEvidence,
   updateFinancialFigures,
 } from "@/lib/api/risk";
 import { useAuth } from "@/lib/auth/auth-context";
@@ -144,7 +148,7 @@ export function FinancialAssessment({ assessment }: { assessment: FinancialRiskV
         <Card title="Submit for review">
           <p className="muted mb-3">
             Every item has to be answered and the critical ones evidenced. The Finance Manager
-            reviews it next — and cannot be the person who prepared it.
+            reviews it next.
           </p>
           <button
             type="button"
@@ -222,8 +226,7 @@ function FiguresPanel({
         {FIGURE_FIELDS.map(([key, label]) => (
           <Field key={key} label={label}>
             {editable ? (
-              <Input
-                inputMode="decimal"
+              <AmountInput
                 value={values[key]}
                 onChange={(event) =>
                   setValues((current) => ({ ...current, [key]: event.target.value }))
@@ -307,6 +310,105 @@ function RatiosPanel({ ratios }: { ratios: FinancialRatios }) {
   );
 }
 
+/**
+ * The copy behind one checklist item.
+ *
+ * Submitting refuses a critical item marked PASS with nothing attached, so
+ * without somewhere to put the paper the assessment cannot be finished at
+ * all. An item that follows the figures has nothing to attach to and says so.
+ */
+function EvidenceCell({
+  assessmentID,
+  check,
+  editable,
+  onChanged,
+  onFailed,
+}: {
+  assessmentID: string;
+  check: FinancialCheck;
+  editable: boolean;
+  onChanged: (view: FinancialRiskView, message: string) => void;
+  onFailed: (cause: unknown, fallback: string) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+
+  if (check.auto) {
+    return <span className="muted">Follows the figures</span>;
+  }
+
+  const attached = Boolean(check.evidence_document_id);
+
+  async function attach(file: File) {
+    setBusy(true);
+    try {
+      const view = await uploadFinancialEvidence(assessmentID, check.key, file);
+      onChanged(view, `Filed against ${check.label.toLowerCase()}.`);
+    } catch (cause) {
+      onFailed(cause, "The copy could not be filed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function detach() {
+    setBusy(true);
+    try {
+      const view = await removeFinancialEvidence(assessmentID, check.key);
+      onChanged(view, `Detached from ${check.label.toLowerCase()}.`);
+    } catch (cause) {
+      onFailed(cause, "The copy could not be detached");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="flex items-center gap-2 flex-wrap">
+      {attached ? (
+        <a
+          className="btn-secondary no-underline !py-1 !px-2"
+          href={financialEvidenceURL(assessmentID, check.key)}
+          target="_blank"
+          rel="noreferrer"
+        >
+          View
+        </a>
+      ) : (
+        <span className={check.critical ? "text-[10px] text-negative" : "muted"}>
+          {check.critical ? "Required to submit" : "None"}
+        </span>
+      )}
+      {editable ? (
+        <>
+          <label className="btn-secondary !py-1 !px-2 cursor-pointer m-0">
+            {busy ? "Filing…" : attached ? "Replace" : "Attach"}
+            <input
+              type="file"
+              className="hidden"
+              disabled={busy}
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                if (file) void attach(file);
+              }}
+            />
+          </label>
+          {attached ? (
+            <button
+              type="button"
+              className="btn-secondary !py-1 !px-2"
+              disabled={busy}
+              onClick={detach}
+            >
+              ✕
+            </button>
+          ) : null}
+        </>
+      ) : null}
+    </div>
+  );
+}
+
 function ChecklistPanel({
   assessment,
   editable,
@@ -360,6 +462,7 @@ function ChecklistPanel({
               <th>Item</th>
               <th>Answer</th>
               <th>Note</th>
+              <th>Evidence</th>
             </tr>
           </thead>
           <tbody>
@@ -411,6 +514,18 @@ function ChecklistPanel({
                     <span className="muted">{check.note || "—"}</span>
                   )}
                 </td>
+                <td>
+                  <EvidenceCell
+                    assessmentID={assessment.id}
+                    check={check}
+                    editable={editable}
+                    onChanged={(view, message) => {
+                      setChecks(view.checks);
+                      onSaved(message);
+                    }}
+                    onFailed={onFailed}
+                  />
+                </td>
               </tr>
             ))}
           </tbody>
@@ -456,8 +571,8 @@ function ReviewPanel({
   return (
     <Card title="Review">
       <p className="muted mb-3">
-        Only a reviewed assessment sets the client&apos;s financial rating, and the Accountant who
-        prepared it cannot review their own work.
+        Only a reviewed assessment sets the client&apos;s financial rating. Who prepared it and who
+        reviewed it are both recorded, whether or not they are the same person.
       </p>
       <FormGrid>
         <Field label="Decision">

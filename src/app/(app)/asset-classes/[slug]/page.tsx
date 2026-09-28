@@ -1,0 +1,78 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { assetClassLabelForSlug } from "@/config/asset-classes";
+import { ApiErrorPanel, DataSourceNote } from "@/components/ui/feedback";
+import { PageHeader } from "@/components/ui/page-header";
+import { BACKEND_ROUTES } from "@/lib/api/endpoints";
+import { getFromBackend } from "@/lib/api/server";
+import type { AssetClassSummary } from "@/lib/types";
+import { AssetClassDetail } from "./asset-class-detail";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}): Promise<Metadata> {
+  const { slug } = await params;
+  const label = assetClassLabelForSlug(slug) ?? "Asset class";
+  return { title: `${label} | Salaam Fund Management` };
+}
+
+export default async function AssetClassDetailPage({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}) {
+  const { slug } = await params;
+  const label = assetClassLabelForSlug(slug);
+
+  if (!label) {
+    return (
+      <>
+        <PageHeader
+          title="Asset class"
+          description="Not one of the classes an order can be raised in."
+          actions={
+            <Link className="btn-secondary no-underline" href="/asset-classes">
+              ← Investment universe
+            </Link>
+          }
+        />
+      </>
+    );
+  }
+
+  const summary = await getFromBackend<AssetClassSummary>(
+    BACKEND_ROUTES.orders.assetClassSummary(label),
+  );
+
+  if (summary.forbidden) {
+    return (
+      <>
+        <PageHeader title={label} description="Every approved placement in this asset class." />
+        <ApiErrorPanel error={summary.error} forbidden />
+      </>
+    );
+  }
+
+  return (
+    <>
+      <PageHeader
+        title={label}
+        description="Every approved placement in this asset class, book-wide — filterable by client and by custodian."
+        actions={
+          <>
+            <DataSourceNote live endpoint="GET /api/orders/asset-class-summary" />
+            <Link className="btn-secondary no-underline" href="/asset-classes">
+              ← Investment universe
+            </Link>
+          </>
+        }
+      />
+      <ApiErrorPanel error={summary.error} />
+      {summary.data ? (
+        <AssetClassDetail summary={summary.data} />
+      ) : null}
+    </>
+  );
+}

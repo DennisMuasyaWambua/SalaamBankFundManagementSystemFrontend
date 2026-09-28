@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Fragment, useState } from "react";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
@@ -11,16 +10,17 @@ import { DataTable, type Column } from "@/components/ui/table";
 import { PERMISSIONS } from "@/lib/api/endpoints";
 import {
   admitClientToFund,
+  deleteHolding,
   exitFundParticipation,
   finaliseValuation,
-  fundHoldingsCSVURL,
-  fundHoldingsExcelURL,
   importHoldings,
-  startValuation,
 } from "@/lib/api/funds";
 import { ApiError } from "@/lib/api/http";
 import { useAuth } from "@/lib/auth/auth-context";
 import { formatDate, formatMoney, formatNumber } from "@/lib/format";
+import { AddHoldingsButton } from "./add-holdings";
+import { ExportMenu } from "./export-menu";
+import { OpenValuationButton } from "./open-valuation";
 import { HoldingDialog } from "./holding-dialog";
 import type {
   AssetClass,
@@ -65,6 +65,17 @@ export function FundDetail({
   const canHoldings = can(PERMISSIONS.fundsHoldingsWrite);
   const draft = valuations.find((valuation) => valuation.status === "DRAFT") ?? null;
   const currency = fund.base_currency;
+  // What a new draft would carry forward: the lines of the last finalised
+  // valuation. Only read when no draft is open, which is the only time the
+  // report on screen is the finalised one.
+  const heldNow =
+    report && report.status === "FINAL"
+      ? report.regions.reduce(
+          (total, region) =>
+            total + region.classes.reduce((sum, block) => sum + block.holdings.length, 0),
+          0,
+        )
+      : 0;
 
   function report_(text: string) {
     setMessage(text);
@@ -251,12 +262,26 @@ export function FundDetail({
         />
       </Card>
 
-      <Card title="What the fund holds, against what it may hold">
+      <Card
+        title="What the fund holds, against what it may hold"
+        action={
+          canHoldings ? (
+            <AddHoldingsButton
+              fund={fund}
+              draft={draft}
+              classes={classes}
+              heldNow={heldNow}
+              onDone={report_}
+              onFailed={(cause) => fail(cause, "The holdings could not be recorded")}
+            />
+          ) : null
+        }
+      >
         <DataTable
           columns={mixColumns}
           rows={fund.class_mix}
           rowKey={(row) => row.asset_class_id}
-          empty="Nothing held yet — record a valuation with its holdings."
+          empty="Nothing held yet — add the statement’s holdings to record what the fund holds."
         />
       </Card>
 
@@ -264,8 +289,9 @@ export function FundDetail({
         title="Valuations"
         action={
           canHoldings && !draft ? (
-            <StartValuationButton
-              fundID={fund.id}
+            <OpenValuationButton
+              fund={fund}
+              heldNow={heldNow}
               onDone={report_}
               onFailed={(cause) => fail(cause, "The valuation could not be opened")}
             />
@@ -292,7 +318,14 @@ export function FundDetail({
         ) : null}
       </Card>
 
-      {report ? <HoldingsReport report={report} /> : null}
+      {report ? (
+        <HoldingsReport
+          report={report}
+          editable={canHoldings && report.status === "DRAFT"}
+          onRemoved={report_}
+          onFailed={(cause) => fail(cause, "The holding could not be removed")}
+        />
+      ) : null}
 
       {admitting ? (
         <AdmitDialog
@@ -323,48 +356,6 @@ export function FundDetail({
         />
       ) : null}
     </>
-  );
-}
-
-function StartValuationButton({
-  fundID,
-  onDone,
-  onFailed,
-}: {
-  fundID: string;
-  onDone: (message: string) => void;
-  onFailed: (cause: unknown) => void;
-}) {
-  const [date, setDate] = useState("");
-  const [saving, setSaving] = useState(false);
-
-  return (
-    <span className="flex gap-2 items-center">
-      <Input
-        type="date"
-        value={date}
-        aria-label="Valuation date"
-        onChange={(event) => setDate(event.target.value)}
-      />
-      <button
-        type="button"
-        className="btn-secondary"
-        disabled={saving || !date}
-        onClick={async () => {
-          setSaving(true);
-          try {
-            const valuation = await startValuation(fundID, date);
-            onDone(`Draft valuation opened as at ${formatDate(valuation.valuation_date)}.`);
-          } catch (cause) {
-            onFailed(cause);
-          } finally {
-            setSaving(false);
-          }
-        }}
-      >
-        {saving ? "Opening…" : "Open a valuation"}
-      </button>
-    </span>
   );
 }
 
@@ -503,29 +494,37 @@ function AdmitDialog({
   );
 }
 
-/** The holdings report, laid out the way the custodian extract prints it. */
-function HoldingsReport({ report }: { report: FundHoldingsReport }) {
+/**
+ * The holdings report, laid out the way the custodian extract prints it.
+ *
+ * A draft is shown here as it is built, so the securities being added can be
+ * seen and a line put in by mistake taken out again before it is finalised.
+ */
+function HoldingsReport({
+  report,
+  editable,
+  onRemoved,
+  onFailed,
+}: {
+  report: FundHoldingsReport;
+  editable: boolean;
+  onRemoved: (message: string) => void;
+  onFailed: (cause: unknown) => void;
+}) {
   const money = (value: number) => formatMoney(value, report.currency);
+  const columns = editable ? 11 : 10;
 
   return (
     <Card
-      title={`Holdings as at ${formatDate(report.valuation_date)}`}
-      action={
-        <span className="flex gap-2">
-          <Link
-            href={fundHoldingsExcelURL(report.fund_id, report.valuation_date)}
-            className="btn-primary no-underline"
-          >
-            Export to Excel
-          </Link>
-          <Link
-            href={fundHoldingsCSVURL(report.fund_id, report.valuation_date)}
-            className="btn-secondary no-underline"
-          >
-            Download CSV
-          </Link>
+      title={
+        <span className="flex items-center gap-2">
+          {`Holdings as at ${formatDate(report.valuation_date)}`}
+          {report.status === "DRAFT" ? (
+            <Pill tone="blue">Draft — not yet in the fund&apos;s AUM</Pill>
+          ) : null}
         </span>
       }
+      action={<ExportMenu fundID={report.fund_id} valuationDate={report.valuation_date} />}
     >
       {report.warnings.length ? (
         <p className="text-[11px] text-warn bg-[#fff1d8] border border-[#f0dcb4] rounded-md px-3 py-2 mb-3">
@@ -547,6 +546,7 @@ function HoldingsReport({ report }: { report: FundHoldingsReport }) {
               <th className="text-right">Accrued profit</th>
               <th className="text-right">% by class</th>
               <th className="text-right">% mkt val</th>
+              {editable ? <th /> : null}
             </tr>
           </thead>
           <tbody>
@@ -555,7 +555,7 @@ function HoldingsReport({ report }: { report: FundHoldingsReport }) {
                 {region.classes.map((assetClass) => (
                   <Fragment key={assetClass.asset_class_code}>
                     <tr>
-                      <td colSpan={10} className="font-semibold">
+                      <td colSpan={columns} className="font-semibold">
                         {region.region === "DOMESTIC" ? "Domestic" : "Global"} ·{" "}
                         {assetClass.asset_class_name}
                       </td>
@@ -579,6 +579,18 @@ function HoldingsReport({ report }: { report: FundHoldingsReport }) {
                         </td>
                         <td className="text-right">{row.pct_by_class.toFixed(2)}%</td>
                         <td className="text-right">{row.pct_of_market_value.toFixed(2)}%</td>
+                        {editable ? (
+                          <td className="text-right">
+                            <RemoveHolding
+                              fundID={report.fund_id}
+                              valuationID={report.valuation_id}
+                              holdingID={row.id}
+                              security={row.security_code}
+                              onRemoved={onRemoved}
+                              onFailed={onFailed}
+                            />
+                          </td>
+                        ) : null}
                       </tr>
                     ))}
                     <tr>
@@ -590,6 +602,7 @@ function HoldingsReport({ report }: { report: FundHoldingsReport }) {
                       <td className="text-right">{money(assetClass.accrued_profit)}</td>
                       <td />
                       <td className="text-right">{assetClass.pct_of_total.toFixed(2)}%</td>
+                      {editable ? <td /> : null}
                     </tr>
                   </Fragment>
                 ))}
@@ -602,6 +615,7 @@ function HoldingsReport({ report }: { report: FundHoldingsReport }) {
                   <td className="text-right">{money(region.accrued_profit)}</td>
                   <td />
                   <td className="text-right">{region.pct_of_total.toFixed(2)}%</td>
+                  {editable ? <td /> : null}
                 </tr>
               </Fragment>
             ))}
@@ -612,26 +626,66 @@ function HoldingsReport({ report }: { report: FundHoldingsReport }) {
               <td className="text-right font-semibold">{money(report.total_market_value)}</td>
               <td className="text-right">{money(report.total_book_value)}</td>
               <td className="text-right">{money(report.total_accrued_profit)}</td>
-              <td colSpan={2} />
+              <td colSpan={columns - 8} />
             </tr>
             <tr>
               <td colSpan={5} className="font-semibold">
                 Unsettled creations and liquidations
               </td>
               <td className="text-right">{money(report.unsettled_creations_liquidations)}</td>
-              <td colSpan={4} />
+              <td colSpan={columns - 6} />
             </tr>
             <tr>
               <td colSpan={5} className="font-semibold">
                 Total assets
               </td>
               <td className="text-right font-semibold">{money(report.total_assets)}</td>
-              <td colSpan={4} />
+              <td colSpan={columns - 6} />
             </tr>
           </tbody>
         </table>
       </div>
       <p className="muted mt-3 mb-0">Generated {report.generated_at}.</p>
     </Card>
+  );
+}
+
+/** Takes one line back out of a draft, for a security added in error. */
+function RemoveHolding({
+  fundID,
+  valuationID,
+  holdingID,
+  security,
+  onRemoved,
+  onFailed,
+}: {
+  fundID: string;
+  valuationID: string;
+  holdingID: string;
+  security: string;
+  onRemoved: (message: string) => void;
+  onFailed: (cause: unknown) => void;
+}) {
+  const [removing, setRemoving] = useState(false);
+
+  return (
+    <button
+      type="button"
+      className="btn-secondary !py-1 !px-2"
+      disabled={removing}
+      title={`Take ${security} back out of this draft`}
+      onClick={async () => {
+        setRemoving(true);
+        try {
+          await deleteHolding(fundID, valuationID, holdingID);
+          onRemoved(`${security} removed from the draft.`);
+        } catch (cause) {
+          onFailed(cause);
+          setRemoving(false);
+        }
+      }}
+    >
+      {removing ? "Removing…" : "Remove"}
+    </button>
   );
 }

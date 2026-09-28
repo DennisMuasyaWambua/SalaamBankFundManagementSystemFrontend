@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
+import { AmountInput } from "@/components/ui/amount-input";
 import { Grid, KpiCard } from "@/components/ui/card";
 import { Field, FormError, FormGrid, Input, Select, Textarea } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
@@ -661,7 +662,7 @@ function InvoiceModal({
           </Select>
         </Field>
         <Field label="Amount">
-          <Input type="number" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" />
+          <AmountInput value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" />
         </Field>
         <Field label="Due date">
           <Input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
@@ -774,7 +775,7 @@ function BillModal({
           </Select>
         </Field>
         <Field label="Amount">
-          <Input type="number" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" />
+          <AmountInput value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" />
         </Field>
         <Field label="Due date">
           <Input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
@@ -865,7 +866,7 @@ function PaymentModal({
       <FormError message={error} />
       <FormGrid>
         <Field label="Amount" hint={target ? `Up to ${amountLabel(outstanding, target.currency)}` : undefined}>
-          <Input type="number" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" />
+          <AmountInput value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" />
         </Field>
         <Field label={kind === "invoice" ? "Deposit account" : "Pay from account"}>
           <Select value={bankAccount} onChange={(e) => setBankAccount(e.target.value)}>

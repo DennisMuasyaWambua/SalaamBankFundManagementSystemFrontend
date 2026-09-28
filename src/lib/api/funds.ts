@@ -21,6 +21,9 @@ import type {
   NewPortfolioPayload,
   PortfolioAllocationVersion,
   PortfolioResult,
+  PortfolioSummary,
+  PortfolioUpdatePayload,
+  StartedValuation,
 } from "@/lib/types";
 
 /**
@@ -135,6 +138,29 @@ export function activatePortfolio(portfolioID: string) {
   );
 }
 
+/**
+ * PATCH /api/portfolios/{id} — the descriptive and administrative fields of a
+ * portfolio already opened. A blank field is left alone; name a field in
+ * `clear` to empty it instead. Currency and placement_amount are refused once
+ * an allocation is saved or an order raised.
+ */
+export function updatePortfolio(portfolioID: string, payload: PortfolioUpdatePayload) {
+  return api.patch<PortfolioSummary>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.portfolios.update(portfolioID)),
+    payload,
+  );
+}
+
+/**
+ * DELETE /api/portfolios/{id} — for one raised in error.
+ *
+ * Refused where the portfolio carries an order, a posting, a place in a fund
+ * or a balance: a portfolio with a record is closed, never deleted.
+ */
+export function deletePortfolio(portfolioID: string) {
+  return api.delete<void>(APP_ROUTES.proxy(BACKEND_ROUTES.portfolios.remove(portfolioID)));
+}
+
 /** PATCH /api/portfolios/{id}/status */
 export function setPortfolioStatus(portfolioID: string, status: string, note?: string) {
   return api.patch<PortfolioResult>(APP_ROUTES.proxy(BACKEND_ROUTES.portfolios.status(portfolioID)), {
@@ -242,10 +268,19 @@ export function listFundValuations(fundID: string) {
   return api.get<FundValuation[]>(APP_ROUTES.proxy(BACKEND_ROUTES.funds.valuations(fundID)));
 }
 
-/** POST /api/funds/{id}/valuations — opens a draft for a date. */
-export function startValuation(fundID: string, valuationDate: string) {
-  return api.post<FundValuation>(APP_ROUTES.proxy(BACKEND_ROUTES.funds.valuations(fundID)), {
+/**
+ * POST /api/funds/{id}/valuations — opens a draft for a date.
+ *
+ * carryForward seeds the draft with what the fund already holds. Finalising
+ * writes the fund's AUM from the draft's holdings alone, so a draft opened
+ * empty and finalised with one new security would drop the rest of the
+ * position: carry forward whenever the intent is to add to a fund rather than
+ * to restate it from a full custodian extract.
+ */
+export function startValuation(fundID: string, valuationDate: string, carryForward = false) {
+  return api.post<StartedValuation>(APP_ROUTES.proxy(BACKEND_ROUTES.funds.valuations(fundID)), {
     valuation_date: valuationDate,
+    carry_forward: carryForward,
   });
 }
 
@@ -254,6 +289,18 @@ export function addHolding(fundID: string, valuationID: string, payload: Holding
   return api.post<FundHolding>(
     APP_ROUTES.proxy(BACKEND_ROUTES.funds.holdings(fundID, valuationID)),
     payload,
+  );
+}
+
+/**
+ * POST /api/funds/{id}/valuations/{valuationID}/holdings/bulk — a statement
+ * keyed row by row. Every line is checked before any is written, so a refused
+ * line leaves nothing half-recorded; the summary names the lines it refused.
+ */
+export function addHoldings(fundID: string, valuationID: string, lines: HoldingPayload[]) {
+  return api.post<ImportSummary>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.funds.holdingsBulk(fundID, valuationID)),
+    { lines },
   );
 }
 
@@ -306,4 +353,14 @@ export function fundHoldingsCSVURL(fundID: string, valuationDate?: string) {
 export function fundHoldingsExcelURL(fundID: string, valuationDate?: string) {
   const suffix = valuationDate ? `?valuation_date=${encodeURIComponent(valuationDate)}` : "";
   return APP_ROUTES.proxy(BACKEND_ROUTES.funds.holdingsExcel(fundID)) + suffix;
+}
+
+/**
+ * The report as a PDF, on the firm's letterhead and laid out the way the
+ * custodian statement prints: the same figures as the workbook, from the same
+ * report, so the two cannot disagree.
+ */
+export function fundHoldingsPDFURL(fundID: string, valuationDate?: string) {
+  const suffix = valuationDate ? `?valuation_date=${encodeURIComponent(valuationDate)}` : "";
+  return APP_ROUTES.proxy(BACKEND_ROUTES.funds.holdingsPDF(fundID)) + suffix;
 }

@@ -6,7 +6,9 @@
  * deposit, sukuk or cash balance is quoted per 100 of nominal: its market
  * value is the nominal at that price, its book value is the nominal itself,
  * and the difference between the two is profit it has earned and not yet been
- * paid. A unit trust, equity or property holding is quoted per unit: its
+ * paid. Where the statement quotes no price at all — as it does for a
+ * settlement account or a certificate of deposit — what it is worth is what
+ * was put in plus what it has earned. A unit trust, equity or property holding is quoted per unit: its
  * market value is units at the price and its book value is units at average
  * cost, so the same difference there is an unrealised gain rather than profit
  * — which is why those instruments carry no accrued profit at all.
@@ -124,11 +126,19 @@ export function figuresFor(line: HoldingLine): LineFigures {
   const cost = amount(line.averageCost);
   const rate = amount(line.exchangeRate) || 1;
 
-  const impliedMarket =
+  const priced =
     units !== 0 && price !== 0 ? round2(perHundred ? (units * price) / 100 : units * price) : 0;
   const impliedBook = perHundred ? round2(units) : cost !== 0 ? round2(units * cost) : 0;
-  // Only where there is a market value to compare against: without a price
-  // the difference would be the whole book value, read as a loss.
+
+  // A settlement account or certificate of deposit is not priced at all — the
+  // statement leaves that column empty and states the profit earned instead.
+  // What it is worth is then what was put in plus what it has earned.
+  const stated = amount(line.accruedProfit);
+  const impliedMarket =
+    priced !== 0 ? priced : perHundred && impliedBook !== 0 ? round2(impliedBook + stated) : 0;
+
+  // Only where there is a market value to compare against: without one the
+  // difference would be the whole book value, read as a loss.
   const impliedAccrued =
     perHundred && impliedMarket !== 0 ? round2(impliedMarket - impliedBook) : 0;
 

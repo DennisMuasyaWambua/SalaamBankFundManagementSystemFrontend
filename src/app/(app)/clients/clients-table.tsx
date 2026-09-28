@@ -4,13 +4,21 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Pill, StatusPill } from "@/components/ui/pill";
 import { DataTable, type Column } from "@/components/ui/table";
+import { APP_ROUTES, BACKEND_ROUTES, PERMISSIONS } from "@/lib/api/endpoints";
+import { ApiError, api } from "@/lib/api/http";
+import { useAuth } from "@/lib/auth/auth-context";
 import { formatKsh, shortId } from "@/lib/format";
-import type { ClientSummary } from "@/lib/types";
+import type { ClientProfile, ClientSummary } from "@/lib/types";
+import { ClientFormModal } from "./add-client-modal";
 
 /**
  * The client register split by how each client came onto the system: the
  * ones onboarded through the form and the pre-existing ones captured from
  * hard-copy files. Clicking a row opens the client's page.
+ *
+ * A row also edits in place. The register carries a summary of each client
+ * rather than the whole file, so Edit fetches the file first and then opens
+ * the same onboarding form the client's own page opens.
  */
 
 type Tab = "all" | "NEW" | "HARD_COPY";
@@ -87,7 +95,50 @@ export function KycCell({ client }: { client: ClientSummary }) {
 
 export function ClientsTable({ clients }: { clients: ClientSummary[] }) {
   const router = useRouter();
+  const { can } = useAuth();
   const [tab, setTab] = useState<Tab>("all");
+  const [editing, setEditing] = useState<ClientProfile | null>(null);
+  const [loadingID, setLoadingID] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const canEdit = can(PERMISSIONS.clientsWrite);
+
+  async function openEditor(clientID: string) {
+    setError(null);
+    setLoadingID(clientID);
+    try {
+      const profile = await api.get<ClientProfile>(
+        APP_ROUTES.proxy(BACKEND_ROUTES.clients.detail(clientID)),
+      );
+      setEditing(profile);
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "Could not open that client's file");
+    } finally {
+      setLoadingID(null);
+    }
+  }
+
+  // Appended rather than built into `columns`, which is shared and static:
+  // whether the action belongs there at all depends on the reader's grants.
+  const shown: Column<ClientSummary>[] = canEdit
+    ? [
+        ...columns,
+        {
+          header: "",
+          align: "right",
+          cell: (row) => (
+            <button
+              type="button"
+              className="btn-secondary !py-1 !px-2"
+              disabled={loadingID === row.client_id}
+              onClick={() => openEditor(row.client_id)}
+            >
+              {loadingID === row.client_id ? "Opening…" : "Edit"}
+            </button>
+          ),
+        },
+      ]
+    : columns;
 
   const rows = useMemo(
     () => (tab === "all" ? clients : clients.filter((client) => client.onboarding_source === tab)),
@@ -117,8 +168,14 @@ export function ClientsTable({ clients }: { clients: ClientSummary[] }) {
           </button>
         ))}
       </div>
+      {error ? (
+        <p className="text-[11px] text-negative bg-[#fde7e7] border border-[#f3cccc] rounded-md px-3 py-2 mb-3">
+          {error}
+        </p>
+      ) : null}
+
       <DataTable
-        columns={columns}
+        columns={shown}
         rows={rows}
         rowKey={(row) => row.client_id}
         onRowClick={(row) => router.push(`/clients/${row.client_id}`)}
@@ -128,6 +185,17 @@ export function ClientsTable({ clients }: { clients: ClientSummary[] }) {
             : "No client profiles yet. Use Add Client to onboard the first one."
         }
       />
+
+      {editing ? (
+        <ClientFormModal
+          mode="edit"
+          client={editing}
+          onClose={() => {
+            setEditing(null);
+            router.refresh();
+          }}
+        />
+      ) : null}
     </>
   );
 }

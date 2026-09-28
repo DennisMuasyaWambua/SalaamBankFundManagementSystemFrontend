@@ -4,15 +4,21 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Card } from "@/components/ui/card";
-import { Field, FormError, FormGrid, FormSuccess, Textarea } from "@/components/ui/form";
+import { Field, FormError, FormGrid, FormSuccess, Input, Textarea } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
 import { Pill, type PillTone } from "@/components/ui/pill";
 import { PERMISSIONS } from "@/lib/api/endpoints";
 import { ApiError } from "@/lib/api/http";
-import { requestKycException, startScreening } from "@/lib/api/risk";
+import {
+  acknowledgeKycException,
+  approveKycException,
+  rejectKycException,
+  requestKycException,
+  startScreening,
+} from "@/lib/api/risk";
 import { useAuth } from "@/lib/auth/auth-context";
 import { formatDate, formatKsh } from "@/lib/format";
-import type { Eligibility } from "@/lib/types";
+import type { Eligibility, KycException } from "@/lib/types";
 
 /**
  * Where this client stands against the portfolio gate, on the client's own
@@ -172,15 +178,18 @@ export function RiskPanel({
         </ul>
 
         {eligibility.kyc_exception ? (
-          <p className="muted mt-3 mb-0">
-            KYC override {eligibility.kyc_exception.status.toLowerCase()}
-            {eligibility.kyc_exception.expires_at
-              ? `, expires ${formatDate(eligibility.kyc_exception.expires_at)}`
-              : ""}
-            {eligibility.kyc_exception.justification
-              ? ` — ${eligibility.kyc_exception.justification}`
-              : ""}
-          </p>
+          <ExceptionDecision
+            exception={eligibility.kyc_exception}
+            onDone={(text) => {
+              setMessage(text);
+              setError(null);
+              router.refresh();
+            }}
+            onFailed={(text) => {
+              setError(text);
+              setMessage(null);
+            }}
+          />
         ) : null}
       </Card>
 
@@ -221,6 +230,137 @@ function Row({
       <span className="font-semibold">{title}</span>
       <span className="muted ml-auto">{detail}</span>
     </li>
+  );
+}
+
+/**
+ * A KYC override once it has been asked for: approved or refused by Compliance,
+ * then acknowledged by whoever admits the money.
+ *
+ * Both steps are here because an override only counts once it has had both —
+ * an approval nobody acknowledged leaves the client exactly where they were,
+ * which is the sort of thing that looks like the product ignoring a decision.
+ */
+function ExceptionDecision({
+  exception,
+  onDone,
+  onFailed,
+}: {
+  exception: KycException;
+  onDone: (message: string) => void;
+  onFailed: (message: string) => void;
+}) {
+  const { can } = useAuth();
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const pending = exception.status === "PENDING";
+  const approved = exception.status === "APPROVED";
+  const canDecide = can(PERMISSIONS.kycExceptionApprove);
+  const canAcknowledge = can(PERMISSIONS.portfoliosActivate);
+  const awaitingAcknowledgement = approved && !exception.acknowledged_at;
+
+  async function run(action: () => Promise<unknown>, done: string, failed: string) {
+    setBusy(true);
+    try {
+      await action();
+      onDone(done);
+    } catch (cause) {
+      onFailed(cause instanceof ApiError ? cause.message : failed);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mt-3 border border-line rounded-lg p-3">
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <span className="font-semibold text-[12px]">
+          KYC override {exception.status.toLowerCase()}
+          {exception.expires_at ? `, expires ${formatDate(exception.expires_at)}` : ""}
+        </span>
+        {awaitingAcknowledgement ? (
+          <Pill tone="amber">Approved — awaiting acknowledgement</Pill>
+        ) : approved && exception.acknowledged_at ? (
+          <Pill tone="green">In force</Pill>
+        ) : pending ? (
+          <Pill tone="blue">Awaiting Compliance</Pill>
+        ) : null}
+      </div>
+
+      {exception.justification ? (
+        <p className="muted mt-1 mb-0">{exception.justification}</p>
+      ) : null}
+      {exception.rejection_reason ? (
+        <p className="muted mt-1 mb-0">Refused: {exception.rejection_reason}</p>
+      ) : null}
+
+      {pending && canDecide ? (
+        <div className="flex gap-2 items-center flex-wrap mt-2">
+          <Input
+            className="w-auto"
+            placeholder="Note, or the reason for refusing"
+            value={note}
+            onChange={(event) => setNote(event.target.value)}
+          />
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={busy}
+            onClick={() =>
+              run(
+                () => approveKycException(exception.id, note.trim() || undefined),
+                "The override is approved. It takes effect once it is acknowledged.",
+                "The override could not be approved",
+              )
+            }
+          >
+            Approve
+          </button>
+          <button
+            type="button"
+            className="btn-danger"
+            disabled={busy || !note.trim()}
+            title={note.trim() ? "" : "Give a reason for refusing"}
+            onClick={() =>
+              run(
+                () => rejectKycException(exception.id, note.trim()),
+                "The override is refused.",
+                "The override could not be refused",
+              )
+            }
+          >
+            Refuse
+          </button>
+        </div>
+      ) : null}
+
+      {awaitingAcknowledgement ? (
+        canAcknowledge ? (
+          <div className="mt-2">
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={busy}
+              onClick={() =>
+                run(
+                  () => acknowledgeKycException(exception.id),
+                  "The override is acknowledged and now stands: this client can be approved and can hold a portfolio while it runs.",
+                  "The override could not be acknowledged",
+                )
+              }
+            >
+              Acknowledge the override
+            </button>
+          </div>
+        ) : (
+          <p className="muted mt-2 mb-0">
+            Approved by Compliance. It stands once someone with{" "}
+            {PERMISSIONS.portfoliosActivate} acknowledges it.
+          </p>
+        )
+      ) : null}
+    </div>
   );
 }
 
