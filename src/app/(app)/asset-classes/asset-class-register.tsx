@@ -2,6 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
+import { Money } from "@/components/currency/currency-switcher";
+import { useCurrency } from "@/components/currency/currency-context";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
 import { Field, FormError, FormGrid, FormSuccess, Input, Select, Textarea } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
@@ -12,7 +14,6 @@ import { PERMISSIONS } from "@/lib/api/endpoints";
 import { createAssetClass, updateAssetClass } from "@/lib/api/funds";
 import { ApiError } from "@/lib/api/http";
 import { useAuth } from "@/lib/auth/auth-context";
-import { formatKsh } from "@/lib/format";
 import type { AssetClass, AssetClassFeasibility, AssetClassPayload } from "@/lib/types";
 
 /**
@@ -29,6 +30,7 @@ export function AssetClassRegister({
 }) {
   const router = useRouter();
   const { can } = useAuth();
+  const { currency } = useCurrency();
   const [editing, setEditing] = useState<AssetClass | "new" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -58,9 +60,9 @@ export function AssetClassRegister({
     { header: "Target", align: "right", cell: (row) => `${row.strategic_target_pct}%` },
     { header: "Maximum", align: "right", cell: (row) => `${row.max_allocation_pct}%` },
     {
-      header: "Amount placed (KES)",
+      header: `Amount placed (${currency})`,
       align: "right",
-      cell: (row) => formatKsh(row.amount_kes),
+      cell: (row) => <Money kes={row.amount_kes} />,
     },
     {
       header: "Status",
@@ -123,8 +125,9 @@ export function AssetClassRegister({
         ) : null}
         <p className="muted mt-0 mb-3">
           Amount placed is every approved order tagged with that class, book-wide, converted from
-          whatever currency it was placed in to KES at today&apos;s published rate. Click a class to
-          see the individual placements behind the total.
+          whatever currency it was placed in to {currency} at today&apos;s published rate — switch
+          currency at the top of the page to see it in another. Click a class to see the individual
+          placements behind the total.
         </p>
         <DataTable
           columns={columns}

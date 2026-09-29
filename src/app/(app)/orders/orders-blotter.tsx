@@ -1,6 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { Money } from "@/components/currency/currency-switcher";
+import { useCurrency } from "@/components/currency/currency-context";
 import { Pill, StatusPill } from "@/components/ui/pill";
 import { DataTable, type Column } from "@/components/ui/table";
 import { FilterSelect, SearchInput, Toolbar } from "@/components/ui/toolbar";
@@ -18,6 +20,7 @@ const ALL_STATUS = "All statuses";
  * each class carried in its own column rather than a table of its own.
  */
 export function OrdersBlotter({ orders }: { orders: OrderSummary[] }) {
+  const { currency } = useCurrency();
   const [assetClass, setAssetClass] = useState(ALL_CLASSES);
   const [status, setStatus] = useState(ALL_STATUS);
   const [query, setQuery] = useState("");
@@ -69,7 +72,7 @@ export function OrdersBlotter({ orders }: { orders: OrderSummary[] }) {
       </Toolbar>
 
       <DataTable
-        columns={columns}
+        columns={columns(currency)}
         rows={rows}
         rowKey={(row) => row.id}
         empty={
@@ -82,7 +85,7 @@ export function OrdersBlotter({ orders }: { orders: OrderSummary[] }) {
   );
 }
 
-const columns: Column<OrderSummary>[] = [
+const columns = (currency: string): Column<OrderSummary>[] => [
   { header: "Order", cell: (row) => shortId(row.id) },
   { header: "Portfolio", cell: (row) => row.portfolio_name || shortId(row.portfolio_id) },
   { header: "Asset class", cell: (row) => row.asset_class || <span className="muted">—</span> },
@@ -99,6 +102,11 @@ const columns: Column<OrderSummary>[] = [
   {
     header: "Amount",
     cell: (row) => formatMoney(row.amount, row.currency || "KES"),
+    align: "right",
+  },
+  {
+    header: `Amount (${currency})`,
+    cell: (row) => <Money kes={row.amount_kes} />,
     align: "right",
   },
   { header: "Price/Rate", cell: (row) => row.price_rate || "—", align: "right" },

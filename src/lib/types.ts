@@ -705,6 +705,8 @@ export interface OrderSummary extends Order {
   approval: ApprovalRequest | null;
   /** Files in the document store attached to this order. */
   documents: number;
+  /** The order's own amount converted to KES at today's published rate. */
+  amount_kes: number;
 }
 
 /** One row of GET /api/orders/asset-class-summary — one approved placement. */

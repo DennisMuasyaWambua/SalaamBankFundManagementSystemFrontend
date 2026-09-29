@@ -1,10 +1,12 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { Money } from "@/components/currency/currency-switcher";
+import { useCurrency } from "@/components/currency/currency-context";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
 import { Field, FormGrid, Select } from "@/components/ui/form";
 import { DataTable, type Column } from "@/components/ui/table";
-import { formatDate, formatKsh, formatMoney, formatPercent, shortId } from "@/lib/format";
+import { formatDate, formatMoney, formatPercent, shortId } from "@/lib/format";
 import type { AssetClassPlacement, AssetClassSummary } from "@/lib/types";
 
 const ALL = "";
@@ -15,6 +17,7 @@ const ALL = "";
  * shown rather than trusting the book-wide figure once a filter narrows it.
  */
 export function AssetClassDetail({ summary }: { summary: AssetClassSummary }) {
+  const { currency } = useCurrency();
   const [clientID, setClientID] = useState(ALL);
   const [custodianID, setCustodianID] = useState(ALL);
 
@@ -50,10 +53,10 @@ export function AssetClassDetail({ summary }: { summary: AssetClassSummary }) {
   return (
     <>
       <Grid cols={3}>
-        <KpiCard label="Total placed (KES)" value={formatKsh(summary.total_kes)} />
+        <KpiCard label={`Total placed (${currency})`} value={<Money kes={summary.total_kes} />} />
         <KpiCard
-          label={filtering ? "Filtered total (KES)" : "Placements"}
-          value={filtering ? formatKsh(filteredTotalKES) : filtered.length}
+          label={filtering ? `Filtered total (${currency})` : "Placements"}
+          value={filtering ? <Money kes={filteredTotalKES} /> : filtered.length}
           hint={filtering ? `${filtered.length} placement(s)` : undefined}
         />
         <KpiCard label="Clients holding this class" value={clients.length} />
@@ -86,7 +89,7 @@ export function AssetClassDetail({ summary }: { summary: AssetClassSummary }) {
 
       <Card className="mt-3.5" title="Placements">
         <DataTable
-          columns={columns}
+          columns={placementColumns(currency)}
           rows={filtered}
           rowKey={(row) => row.order_id}
           empty="No approved placement matches this filter."
@@ -96,7 +99,7 @@ export function AssetClassDetail({ summary }: { summary: AssetClassSummary }) {
   );
 }
 
-const columns: Column<AssetClassPlacement>[] = [
+const placementColumns = (currency: string): Column<AssetClassPlacement>[] => [
   { header: "Portfolio", cell: (row) => row.portfolio_name || shortId(row.portfolio_id) },
   { header: "Client", cell: (row) => row.client_name || shortId(row.client_id) },
   { header: "Custodian", cell: (row) => row.custodian },
@@ -107,9 +110,8 @@ const columns: Column<AssetClassPlacement>[] = [
     align: "right",
   },
   {
-    header: "Amount (KES)",
-    cell: (row) =>
-      row.currency && row.currency !== "KES" ? formatKsh(row.amount_kes) : "—",
+    header: `Amount (${currency})`,
+    cell: (row) => <Money kes={row.amount_kes} />,
     align: "right",
   },
   { header: "Rate", cell: (row) => formatPercent(row.price_rate, 2), align: "right" },
