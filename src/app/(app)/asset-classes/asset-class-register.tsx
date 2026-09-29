@@ -7,10 +7,12 @@ import { Field, FormError, FormGrid, FormSuccess, Input, Select, Textarea } from
 import { Modal } from "@/components/ui/modal";
 import { Pill } from "@/components/ui/pill";
 import { DataTable, type Column } from "@/components/ui/table";
+import { slugForAssetClassCode } from "@/config/asset-classes";
 import { PERMISSIONS } from "@/lib/api/endpoints";
 import { createAssetClass, updateAssetClass } from "@/lib/api/funds";
 import { ApiError } from "@/lib/api/http";
 import { useAuth } from "@/lib/auth/auth-context";
+import { formatKsh } from "@/lib/format";
 import type { AssetClass, AssetClassFeasibility, AssetClassPayload } from "@/lib/types";
 
 /**
@@ -55,6 +57,11 @@ export function AssetClassRegister({
     { header: "Minimum", align: "right", cell: (row) => `${row.min_allocation_pct}%` },
     { header: "Target", align: "right", cell: (row) => `${row.strategic_target_pct}%` },
     { header: "Maximum", align: "right", cell: (row) => `${row.max_allocation_pct}%` },
+    {
+      header: "Amount placed (KES)",
+      align: "right",
+      cell: (row) => formatKsh(row.amount_kes),
+    },
     {
       header: "Status",
       cell: (row) => <Pill tone={row.active ? "green" : "grey"}>{row.active ? "Active" : "Retired"}</Pill>,
@@ -114,11 +121,17 @@ export function AssetClassRegister({
               "These bands cannot be balanced to 100%. Widen a maximum or lower a minimum, or no allocation will ever validate."}
           </p>
         ) : null}
+        <p className="muted mt-0 mb-3">
+          Amount placed is every approved order tagged with that class, book-wide, converted from
+          whatever currency it was placed in to KES at today&apos;s published rate. Click a class to
+          see the individual placements behind the total.
+        </p>
         <DataTable
           columns={columns}
           rows={classes}
           rowKey={(row) => row.id}
           empty="No asset classes yet."
+          onRowClick={(row) => router.push(`/asset-classes/${slugForAssetClassCode(row.code)}`)}
         />
       </Card>
 

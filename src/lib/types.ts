@@ -1750,6 +1750,8 @@ export interface AssetClass {
   created_by?: number;
   created_at?: string;
   updated_at?: string;
+  /** Every approved order tagged with this class, book-wide, converted to KES. */
+  amount_kes: number;
 }
 
 /** Whether the bands admit an allocation that reaches exactly 100%. */
