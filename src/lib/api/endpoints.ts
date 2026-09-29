@@ -174,6 +174,8 @@ export const BACKEND_ROUTES = {
     /** Every approved placement in one asset class, with its total. */
     assetClassSummary: (assetClass: string) =>
       `/api/orders/asset-class-summary?class=${encodeURIComponent(assetClass)}`, // orders:read
+    /** How each asset class is captured — what the capture form renders from. */
+    captureSpec: "/api/orders/capture-spec", // orders:read
     create: "/api/orders", // orders:create
     check: (id: string) => `/api/orders/${id}/check`, // orders:check
     approve: (id: string) => `/api/orders/${id}/approve`, // orders:approve

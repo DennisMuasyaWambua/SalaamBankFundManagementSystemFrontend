@@ -98,7 +98,7 @@ export const NAVIGATION: NavSection[] = [
   },
   {
     title: "OPERATIONS",
-    items: [
+      items: [
       { label: "Orders & Execution", href: "/orders", icon: "↗", permission: PERMISSIONS.ordersRead },
       { label: "Income & Cash", href: "/cash", icon: "₵", permission: PERMISSIONS.portfoliosRead },
       { label: "Valuation & NAV", href: "/valuation", icon: "⌁", permission: PERMISSIONS.portfoliosRead },

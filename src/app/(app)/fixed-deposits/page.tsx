@@ -40,9 +40,7 @@ export default function FixedDepositsPage() {
               label="＋ New Placement"
               title="Fixed Deposit Placement"
               assetClass="Fixed Deposit"
-              side="PLACE"
               lockAssetClass
-              counterpartyLabel="Placement reference"
             />
           </>
         }

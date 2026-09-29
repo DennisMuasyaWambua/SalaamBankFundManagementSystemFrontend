@@ -71,9 +71,7 @@ export default async function FinancingPage() {
               label="＋ New Financing"
               title="Private Financing Facility"
               assetClass={ASSET_CLASS}
-              side="BUY"
               lockAssetClass
-              counterpartyLabel="Facility reference / borrower"
             />
           </>
         }

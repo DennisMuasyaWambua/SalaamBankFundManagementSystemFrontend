@@ -5,41 +5,57 @@ import { useEffect, useState } from "react";
 import { AmountInput } from "@/components/ui/amount-input";
 import { Field, FormError, FormGrid, Input, Select, Textarea } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
-import { ASSET_CLASSES } from "@/config/asset-classes";
 import { APP_ROUTES, BACKEND_ROUTES, PERMISSIONS } from "@/lib/api/endpoints";
 import { ApiError, api } from "@/lib/api/http";
-import { createOrder, listCustodians } from "@/lib/api/operations";
+import { createOrder, listCustodians, listOrderCaptureSpecs } from "@/lib/api/operations";
 import { useAuth } from "@/lib/auth/auth-context";
 import { formatKsh } from "@/lib/format";
-import type { Custodian, PortfolioSummary } from "@/lib/types";
-
-const SIDES = ["BUY", "SELL", "PLACE"];
+import type {
+  Custodian,
+  OrderCaptureField,
+  OrderCaptureSpec,
+  PortfolioSummary,
+} from "@/lib/types";
 
 /** What an order can be placed in. The books are kept in shillings; an
  *  instrument is bought in whatever it is denominated in. */
 const CURRENCIES = ["USD", "KES", "GBP", "EUR"];
 
+/** Stands in until the service answers, and for a class it does not describe. */
+const NEUTRAL_SPEC: OrderCaptureSpec = {
+  asset_class: "",
+  sides: ["BUY", "SELL", "PLACE"],
+  instrument_label: "Instrument / reference",
+  amount_label: "Amount",
+  rate_label: "Price / rate",
+  placement_label: "Placement date",
+  maturity_label: "Maturity date",
+  fields: [],
+  in_universe: true,
+};
+
 /**
- * Single capture flow behind every "new investment" action in the product.
- * The ERD models investments as orders against a portfolio, so Sukuk trades,
- * placements, property acquisitions, special fund subscriptions and financing
- * differ only by asset class and side — this modal is parameterised on those
- * rather than duplicated per screen.
+ * The one capture flow behind every "new investment" action in the product.
+ * Every asset class is executed as an order against a portfolio, and the
+ * terms they share — money, dates, side, counterparty — are the same
+ * whatever is being bought. Where they genuinely differ, the service says
+ * how: it serves a spec per class naming that class's own fields and what
+ * the shared ones are called in it, and this form renders itself from that.
+ * So a sukuk asks for an issuer and a clean price, a placement for its bank,
+ * a facility for its repayment frequency — from one form, against one
+ * blotter, without a screen per class.
  */
 export function OrderCaptureModal({
   label,
   title,
   assetClass,
-  side,
   lockAssetClass = false,
-  counterpartyLabel = "Instrument / ISIN / counterparty",
 }: {
   label: string;
   title?: string;
+  /** Pre-set the class, for a page that only deals in one. */
   assetClass?: string;
-  side?: string;
   lockAssetClass?: boolean;
-  counterpartyLabel?: string;
 }) {
   const router = useRouter();
   const { can } = useAuth();
@@ -49,9 +65,10 @@ export function OrderCaptureModal({
   const [portfolios, setPortfolios] = useState<PortfolioSummary[]>([]);
   const [portfoliosLoaded, setPortfoliosLoaded] = useState(false);
   const [portfolioID, setPortfolioID] = useState("");
+  const [specs, setSpecs] = useState<OrderCaptureSpec[]>([]);
+  const [selectedAsset, setSelectedAsset] = useState(assetClass ?? "");
+  const [selectedSide, setSelectedSide] = useState("");
   const [instrument, setInstrument] = useState("");
-  const [selectedAsset, setSelectedAsset] = useState(assetClass ?? ASSET_CLASSES[0]);
-  const [selectedSide, setSelectedSide] = useState(side ?? SIDES[0]);
   const [amount, setAmount] = useState("");
   const [currency, setCurrency] = useState(CURRENCIES[0]);
   const [priceRate, setPriceRate] = useState("");
@@ -59,6 +76,7 @@ export function OrderCaptureModal({
   const [maturityDate, setMaturityDate] = useState("");
   const [counterparty, setCounterparty] = useState("");
   const [custodians, setCustodians] = useState<Custodian[]>([]);
+  const [details, setDetails] = useState<Record<string, string>>({});
   const [rationale, setRationale] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -81,6 +99,15 @@ export function OrderCaptureModal({
       .finally(() => {
         if (!cancelled) setPortfoliosLoaded(true);
       });
+
+    listOrderCaptureSpecs()
+      .then((rows) => {
+        if (cancelled) return;
+        const list = rows ?? [];
+        setSpecs(list);
+        if (list.length) setSelectedAsset((current) => current || list[0].asset_class);
+      })
+      .catch(() => undefined);
 
     listCustodians()
       .then((rows) => {
@@ -106,17 +133,34 @@ export function OrderCaptureModal({
     );
   }
 
+  const spec = specs.find((row) => row.asset_class === selectedAsset) ?? {
+    ...NEUTRAL_SPEC,
+    asset_class: selectedAsset,
+  };
+  // Derived rather than stored: a side left over from the previous class may
+  // not be one this class deals in at all.
+  const side = spec.sides.includes(selectedSide) ? selectedSide : spec.sides[0];
+
+  function onAssetChange(next: string) {
+    setSelectedAsset(next);
+    // The detail belongs to the class it was captured under; carrying it
+    // across would submit one class's terms against another's order.
+    setDetails({});
+  }
+
   async function onSubmit() {
     setError(null);
 
     const parsedAmount = Number(amount.replace(/,/g, ""));
     if (!portfolioID) return setError("Select a portfolio");
-    if (!instrument.trim()) return setError("Enter the instrument, issuer or counterparty");
+    if (!instrument.trim()) return setError(`Enter the ${spec.instrument_label}`);
     if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) return setError("Enter a valid amount");
     if (!placementDate) return setError("Give the date the money is placed");
     if (maturityDate && maturityDate < placementDate) {
       return setError("The maturity date falls before the placement date");
     }
+    const missing = spec.fields.find((field) => field.required && !details[field.key]?.trim());
+    if (missing) return setError(`${missing.label} is required on a ${spec.asset_class} order`);
 
     setPending(true);
     try {
@@ -124,7 +168,7 @@ export function OrderCaptureModal({
         portfolio_id: portfolioID,
         instrument_id: instrument.trim(),
         asset_class: selectedAsset,
-        side: selectedSide,
+        side,
         amount: parsedAmount,
         currency,
         price_rate: Number(priceRate) || 0,
@@ -132,6 +176,7 @@ export function OrderCaptureModal({
         maturity_date: maturityDate || undefined,
         counterparty: counterparty.trim() || undefined,
         rationale: rationale.trim() || undefined,
+        details,
       });
       setOpen(false);
       setInstrument("");
@@ -140,6 +185,7 @@ export function OrderCaptureModal({
       setMaturityDate("");
       setCounterparty("");
       setRationale("");
+      setDetails({});
       router.refresh();
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : "Could not submit for approval");
@@ -184,6 +230,14 @@ export function OrderCaptureModal({
           </p>
         ) : null}
 
+        {!spec.in_universe && spec.asset_class ? (
+          <p className="text-[11px] text-warn bg-[#fff1d8] border border-[#f0dcb4] rounded-md px-3 py-2 mb-3">
+            The investment universe carries no class called {spec.asset_class}. The order executes
+            normally, but nothing will be reported against a class for it until one of that exact
+            name is added to the register.
+          </p>
+        ) : null}
+
         <FormGrid>
           <Field label="Client / Portfolio" full>
             <Select value={portfolioID} onChange={(event) => setPortfolioID(event.target.value)}>
@@ -196,21 +250,24 @@ export function OrderCaptureModal({
             </Select>
           </Field>
 
-          <Field label="Asset class">
+          <Field label="Asset class" hint="Sets which terms this order is captured on.">
             <Select
               value={selectedAsset}
               disabled={lockAssetClass}
-              onChange={(event) => setSelectedAsset(event.target.value)}
+              onChange={(event) => onAssetChange(event.target.value)}
             >
-              {ASSET_CLASSES.map((option) => (
-                <option key={option}>{option}</option>
+              {specs.length === 0 ? <option value={selectedAsset}>{selectedAsset}</option> : null}
+              {specs.map((option) => (
+                <option key={option.asset_class} value={option.asset_class}>
+                  {option.asset_class}
+                </option>
               ))}
             </Select>
           </Field>
 
           <Field label="Side">
-            <Select value={selectedSide} onChange={(event) => setSelectedSide(event.target.value)}>
-              {SIDES.map((option) => (
+            <Select value={side} onChange={(event) => setSelectedSide(event.target.value)}>
+              {spec.sides.map((option) => (
                 <option key={option}>{option}</option>
               ))}
             </Select>
@@ -224,7 +281,7 @@ export function OrderCaptureModal({
             </Select>
           </Field>
 
-          <Field label={`Amount (${currency})`}>
+          <Field label={`${spec.amount_label} (${currency})`}>
             <AmountInput
               placeholder="100,000,000"
               value={amount}
@@ -232,7 +289,7 @@ export function OrderCaptureModal({
             />
           </Field>
 
-          <Field label="Price / rate">
+          <Field label={spec.rate_label}>
             <Input
               inputMode="decimal"
               placeholder="98.42"
@@ -241,9 +298,9 @@ export function OrderCaptureModal({
             />
           </Field>
 
-          <Field label={counterpartyLabel} full>
+          <Field label={spec.instrument_label} full>
             <Input
-              placeholder="Enter security, issuer, property or counterparty"
+              placeholder={spec.instrument_label}
               value={instrument}
               onChange={(event) => setInstrument(event.target.value)}
             />
@@ -267,7 +324,10 @@ export function OrderCaptureModal({
             </Select>
           </Field>
 
-          <Field label="Placement date" hint="The day the money goes out; today unless agreed otherwise.">
+          <Field
+            label={spec.placement_label}
+            hint="The day the money goes out; today unless agreed otherwise."
+          >
             <Input
               type="date"
               value={placementDate}
@@ -275,13 +335,31 @@ export function OrderCaptureModal({
             />
           </Field>
 
-          <Field label="Maturity date" hint="Dated instruments only — drives the maturity ladder.">
+          <Field
+            label={spec.maturity_label}
+            hint="Dated instruments only — drives the maturity ladder."
+          >
             <Input
               type="date"
               value={maturityDate}
               onChange={(event) => setMaturityDate(event.target.value)}
             />
           </Field>
+
+          {spec.fields.length ? (
+            <div className="sm:col-span-2 label border-t border-line pt-3">
+              {spec.asset_class} terms
+            </div>
+          ) : null}
+
+          {spec.fields.map((field) => (
+            <DetailField
+              key={field.key}
+              field={field}
+              value={details[field.key] ?? ""}
+              onChange={(value) => setDetails((current) => ({ ...current, [field.key]: value }))}
+            />
+          ))}
 
           <Field label="Investment rationale" full>
             <Textarea
@@ -296,5 +374,36 @@ export function OrderCaptureModal({
         <FormError message={error} />
       </Modal>
     </>
+  );
+}
+
+/** One asset-class-specific term, rendered as the spec describes it. */
+function DetailField({
+  field,
+  value,
+  onChange,
+}: {
+  field: OrderCaptureField;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <Field label={field.required ? `${field.label} *` : field.label} hint={field.hint}>
+      {field.type === "select" ? (
+        <Select value={value} onChange={(event) => onChange(event.target.value)}>
+          <option value="">Not stated</option>
+          {(field.options ?? []).map((option) => (
+            <option key={option}>{option}</option>
+          ))}
+        </Select>
+      ) : (
+        <Input
+          type={field.type === "date" ? "date" : "text"}
+          inputMode={field.type === "number" ? "decimal" : undefined}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      )}
+    </Field>
   );
 }

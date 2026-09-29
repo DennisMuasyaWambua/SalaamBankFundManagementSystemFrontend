@@ -33,9 +33,7 @@ export default function SpecialFundPage() {
               label="＋ New Special Fund Investment"
               title="Special Fund Subscription"
               assetClass="Special Fund"
-              side="BUY"
               lockAssetClass
-              counterpartyLabel="Underlying asset / strategy"
             />
           </>
         }

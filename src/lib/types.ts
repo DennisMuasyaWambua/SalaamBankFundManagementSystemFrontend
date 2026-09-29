@@ -364,6 +364,40 @@ export interface Order {
   approval?: ApprovalRequest | null;
   /** Set on a rollover's successor order — the placement it replaced. */
   rollover_of_id?: string | null;
+  /**
+   * The order's asset-class-specific terms — a sukuk's issuer, a placement's
+   * bank, a facility's repayment frequency — keyed as that class's capture
+   * spec names them. Everything else on an order is shared by every class.
+   */
+  details?: Record<string, string> | null;
+}
+
+/** One asset-class-specific term on the capture form. */
+export interface OrderCaptureField {
+  key: string;
+  label: string;
+  type: "text" | "number" | "date" | "select";
+  options?: string[];
+  hint?: string;
+  required: boolean;
+}
+
+/**
+ * How one asset class is captured: which sides apply, what the shared terms
+ * are called in this class, and the class's own fields. Served by the
+ * service so the form has one source of truth to render from.
+ */
+export interface OrderCaptureSpec {
+  asset_class: string;
+  sides: string[];
+  instrument_label: string;
+  amount_label: string;
+  rate_label: string;
+  placement_label: string;
+  maturity_label: string;
+  fields: OrderCaptureField[];
+  /** Whether the investment universe carries a class of this name. */
+  in_universe: boolean;
 }
 
 export interface ApprovalRequest {

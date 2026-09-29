@@ -6,6 +6,7 @@ import type {
   SearchResponse,
   IPSMandate,
   Order,
+  OrderCaptureSpec,
   OrderDocument,
   ReconciliationResult,
   Role,
@@ -75,8 +76,15 @@ export function createOrder(payload: {
   maturity_date?: string;
   counterparty?: string;
   rationale?: string;
+  /** The asset class's own terms, keyed as its capture spec names them. */
+  details?: Record<string, string>;
 }) {
   return api.post<Order>(APP_ROUTES.proxy(BACKEND_ROUTES.orders.create), payload);
+}
+
+/** How each asset class is captured — one spec per class an order may be raised in. */
+export function listOrderCaptureSpecs() {
+  return api.get<OrderCaptureSpec[]>(APP_ROUTES.proxy(BACKEND_ROUTES.orders.captureSpec));
 }
 
 export function upsertIPS(
