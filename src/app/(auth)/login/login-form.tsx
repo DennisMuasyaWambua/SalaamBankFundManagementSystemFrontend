@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { MicrosoftButton } from "@/components/auth/microsoft-button";
-import { Field, FormError, Input } from "@/components/ui/form";
+import { Field, FormError, Input, PasswordInput } from "@/components/ui/form";
 import { login } from "@/lib/api/auth";
 import { ApiError } from "@/lib/api/http";
 
@@ -55,8 +55,7 @@ export function LoginForm() {
         </Field>
 
         <Field label="Password">
-          <Input
-            type="password"
+          <PasswordInput
             required
             autoComplete="current-password"
             value={password}
