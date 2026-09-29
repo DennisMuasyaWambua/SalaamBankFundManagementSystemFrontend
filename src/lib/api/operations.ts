@@ -115,6 +115,26 @@ export function deleteOrder(orderID: string) {
   return api.delete<void>(APP_ROUTES.proxy(BACKEND_ROUTES.orders.delete(orderID)));
 }
 
+export function rolloverOrder(
+  orderID: string,
+  payload: {
+    instrument_id: string;
+    amount: number;
+    currency?: string;
+    price_rate?: number;
+    placement_date?: string;
+    maturity_date?: string;
+    counterparty?: string;
+    rationale?: string;
+  },
+) {
+  return api.post<Order>(APP_ROUTES.proxy(BACKEND_ROUTES.orders.rollover(orderID)), payload);
+}
+
+export function liquidateOrder(orderID: string) {
+  return api.post<Order>(APP_ROUTES.proxy(BACKEND_ROUTES.orders.liquidate(orderID)));
+}
+
 export function assignRole(userID: number, role: string) {
   return api.patch<User>(APP_ROUTES.proxy(BACKEND_ROUTES.admin.assignRole(userID)), { role });
 }

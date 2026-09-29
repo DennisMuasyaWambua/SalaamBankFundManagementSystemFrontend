@@ -362,6 +362,8 @@ export interface Order {
   rationale?: string;
   created_at?: string;
   approval?: ApprovalRequest | null;
+  /** Set on a rollover's successor order — the placement it replaced. */
+  rollover_of_id?: string | null;
 }
 
 export interface ApprovalRequest {

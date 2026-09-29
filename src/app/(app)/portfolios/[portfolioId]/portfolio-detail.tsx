@@ -16,7 +16,7 @@ import { Pill, StatusPill, type PillTone } from "@/components/ui/pill";
 import { DataTable, type Column } from "@/components/ui/table";
 import { PERMISSIONS } from "@/lib/api/endpoints";
 import { activatePortfolio, deletePortfolio } from "@/lib/api/funds";
-import { deleteOrder } from "@/lib/api/operations";
+import { deleteOrder, liquidateOrder } from "@/lib/api/operations";
 import { ApiError } from "@/lib/api/http";
 import { useAuth } from "@/lib/auth/auth-context";
 import { formatDate, formatMoney, formatPercent, shortId } from "@/lib/format";
@@ -28,6 +28,7 @@ import type {
   PortfolioSummary,
 } from "@/lib/types";
 import { EditPortfolioButton } from "./edit-portfolio-modal";
+import { RolloverButton } from "./rollover-modal";
 
 const RATING_TONES: Record<string, PillTone> = {
   UNASSESSED: "grey",
@@ -40,10 +41,19 @@ const RATING_TONES: Record<string, PillTone> = {
 /** A portfolio may be activated from any state except these. */
 const NOT_ACTIVATABLE = new Set(["ACTIVE", "CLOSED"]);
 
-function buildFixedDepositColumns(
-  canDelete: boolean,
-  onRequestDelete: (row: FixedDepositOrder) => void,
-): Column<FixedDepositOrder>[] {
+function buildFixedDepositColumns({
+  canManage,
+  canDelete,
+  onRollover,
+  onLiquidate,
+  onRequestDelete,
+}: {
+  canManage: boolean;
+  canDelete: boolean;
+  onRollover: (row: FixedDepositOrder, message: string) => void;
+  onLiquidate: (row: FixedDepositOrder) => void;
+  onRequestDelete: (row: FixedDepositOrder) => void;
+}): Column<FixedDepositOrder>[] {
   const columns: Column<FixedDepositOrder>[] = [
     { header: "Placement", cell: (row) => row.counterparty || row.instrument_id },
     {
@@ -66,23 +76,43 @@ function buildFixedDepositColumns(
         ),
       align: "right",
     },
+    { header: "Status", cell: (row) => <StatusPill status={row.status} /> },
   ];
-  if (canDelete) {
+  if (canManage || canDelete) {
     columns.push({
       header: "",
       align: "right",
       cell: (row) => (
-        <button
-          type="button"
-          className="btn-secondary !py-1 !px-2"
-          title="Only a placement with nothing posted against it in the ledger can be deleted"
-          onClick={(event) => {
-            event.stopPropagation();
-            onRequestDelete(row);
-          }}
-        >
-          Delete
-        </button>
+        <span className="flex gap-2 justify-end">
+          {canManage && row.status === "APPROVED" ? (
+            <>
+              <RolloverButton order={row} onDone={(message) => onRollover(row, message)} />
+              <button
+                type="button"
+                className="btn-secondary !py-1 !px-2"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onLiquidate(row);
+                }}
+              >
+                Liquidate
+              </button>
+            </>
+          ) : null}
+          {canDelete ? (
+            <button
+              type="button"
+              className="btn-secondary !py-1 !px-2"
+              title="Only a placement with nothing posted against it in the ledger, and no successor, can be deleted"
+              onClick={(event) => {
+                event.stopPropagation();
+                onRequestDelete(row);
+              }}
+            >
+              Delete
+            </button>
+          ) : null}
+        </span>
       ),
     });
   }
@@ -111,11 +141,14 @@ export function PortfolioDetail({
   const [deleting, setDeleting] = useState(false);
   const [deletingOrder, setDeletingOrder] = useState<FixedDepositOrder | null>(null);
   const [deletingOrderBusy, setDeletingOrderBusy] = useState(false);
+  const [liquidatingOrder, setLiquidatingOrder] = useState<FixedDepositOrder | null>(null);
+  const [liquidatingOrderBusy, setLiquidatingOrderBusy] = useState(false);
 
   const status = portfolio.status ?? "DRAFT";
   const canActivate = can(PERMISSIONS.portfoliosActivate) && !NOT_ACTIVATABLE.has(status);
   const canDelete = can(PERMISSIONS.portfoliosWrite);
   const canDeleteOrder = can(PERMISSIONS.ordersApprove);
+  const canManageOrder = can(PERMISSIONS.ordersCreate);
   // Only worth showing the gate where activation is still ahead of it.
   const activatable = !NOT_ACTIVATABLE.has(status);
 
@@ -163,6 +196,30 @@ export function PortfolioDetail({
       setError(cause instanceof ApiError ? cause.message : "The placement could not be deleted");
     } finally {
       setDeletingOrderBusy(false);
+    }
+  }
+
+  function onOrderRolledOver(_row: FixedDepositOrder, text: string) {
+    setMessage(text);
+    setError(null);
+    router.refresh();
+  }
+
+  async function onLiquidateOrder() {
+    if (!liquidatingOrder) return;
+    setError(null);
+    setLiquidatingOrderBusy(true);
+    try {
+      await liquidateOrder(liquidatingOrder.id);
+      setMessage(
+        `${liquidatingOrder.counterparty || liquidatingOrder.instrument_id} liquidated — ${formatMoney(liquidatingOrder.amount, liquidatingOrder.currency || "KES")} freed to cash.`,
+      );
+      setLiquidatingOrder(null);
+      router.refresh();
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "The placement could not be liquidated");
+    } finally {
+      setLiquidatingOrderBusy(false);
     }
   }
 
@@ -270,7 +327,13 @@ export function PortfolioDetail({
           action={<span className="muted text-[11px]">Gross profit for the current month</span>}
         >
           <DataTable
-            columns={buildFixedDepositColumns(canDeleteOrder, setDeletingOrder)}
+            columns={buildFixedDepositColumns({
+              canManage: canManageOrder,
+              canDelete: canDeleteOrder,
+              onRollover: onOrderRolledOver,
+              onLiquidate: setLiquidatingOrder,
+              onRequestDelete: setDeletingOrder,
+            })}
             rows={portfolio.fixed_deposit_orders}
             rowKey={(row) => row.id}
           />
@@ -344,6 +407,40 @@ export function PortfolioDetail({
           }
         >
           <p className="m-0">This removes the placement and its paperwork. It cannot be undone.</p>
+        </Modal>
+      ) : null}
+
+      {liquidatingOrder ? (
+        <Modal
+          open
+          onClose={() => setLiquidatingOrder(null)}
+          title={`Liquidate ${liquidatingOrder.counterparty || liquidatingOrder.instrument_id}?`}
+          description="Cashes out this placement before or at maturity. What it held joins the portfolio's cash rather than staying invested."
+          footer={
+            <>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setLiquidatingOrder(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-danger"
+                onClick={onLiquidateOrder}
+                disabled={liquidatingOrderBusy}
+              >
+                {liquidatingOrderBusy ? "Liquidating…" : "Liquidate this placement"}
+              </button>
+            </>
+          }
+        >
+          <p className="m-0">
+            {formatMoney(liquidatingOrder.amount, liquidatingOrder.currency || "KES")} will be freed
+            to cash. This cannot be undone — a liquidated placement is not reopened, only rolled over
+            or raised afresh.
+          </p>
         </Modal>
       ) : null}
     </>
