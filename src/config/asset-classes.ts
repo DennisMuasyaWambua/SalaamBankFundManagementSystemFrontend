@@ -5,10 +5,13 @@
  *
  * This is deliberately not the same list as the asset-class register
  * (`/asset-classes`, the Board-approved bands a portfolio's allocation is
- * checked against) — that register's names ("Wakala fixed deposits") do not
- * match what an order is actually tagged with, and reconciling the two is a
- * separate piece of work from showing what has actually been placed. The
- * investment universe's own navigation and per-class drill-down now read the
+ * checked against): the two are matched by exact name, so a register class
+ * only ever shows an amount placed once its own name is set to read exactly
+ * like one of these. "Fixed Deposit" was reconciled this way — the register
+ * class it names is WAKALA_FD. "Private Financing" has no register class at
+ * all yet, so an order raised under it would never be counted anywhere in
+ * the investment universe until one is added with that exact name. The
+ * investment universe's own navigation and per-class drill-down read the
  * register directly (see slugForAssetClassCode below) rather than this list —
  * this one stays only for the order capture form itself.
  */
