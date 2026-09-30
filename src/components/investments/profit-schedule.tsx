@@ -109,7 +109,8 @@ function columnsFor(
         title: "The final withholding tax due to KRA on the same gross profit",
       }),
       figure("Custody fee", (f) => f.custody_fee, {
-        title: "Charged on the principal, a twelfth of the annual fee each month",
+        title:
+          "Charged on the principal, a twelfth of the annual fee each month — except the final month of the term, which is fee-exempt",
       }),
       figure(`Excise${at(terms?.excise_duty_pct)}`, (f) => f.excise_duty, {
         title: "On the custody fee, not on the profit",
@@ -134,9 +135,9 @@ function columnsFor(
       emphasis: true,
     }),
     figure(
-      `Firm share${at(terms === undefined ? undefined : 100 - terms.client_share_pct)}`,
+      `SIBK share${at(terms === undefined ? undefined : 100 - terms.client_share_pct)}`,
       (f) => f.firm_share,
-      { title: "What the firm keeps of the net distributable profit" },
+      { title: "What SIBK keeps of the net distributable profit" },
     ),
   ];
 }
@@ -256,9 +257,9 @@ function TermsNote({ terms, currency }: { terms: ProfitScheduleTerms; currency?:
       Gross profit = principal × rate × days held ÷ {terms.day_count_basis}
       {currency ? ` (${currency})` : ""} · withholding {formatPercent(terms.withholding_tax_pct, 0)} at
       source and {formatPercent(terms.final_withholding_tax_pct, 0)} final · custody fee{" "}
-      {formatPercent(terms.custody_fee_pct, 2)} p.a. with excise{" "}
-      {formatPercent(terms.excise_duty_pct, 0)} on it and VAT {formatPercent(terms.vat_pct, 0)} on
-      the two together · client takes{" "}
+      {formatPercent(terms.custody_fee_pct, 2)} p.a. (waived in the final month of the term) with
+      excise {formatPercent(terms.excise_duty_pct, 0)} on it and VAT {formatPercent(terms.vat_pct, 0)}{" "}
+      on the two together · client takes{" "}
       {formatPercent(terms.client_share_pct, 0)} of the net.{" "}
       {terms.day_count === "inclusive"
         ? "Days are counted inclusive of the first."
@@ -300,7 +301,7 @@ export function DepositProfitSchedule({ schedule }: { schedule: FixedDepositProf
           label="Client share over the term"
           value={text(schedule.total.client_share)}
           tone="positive"
-          hint={`Firm ${text(schedule.total.firm_share)} · earned to date ${text(
+          hint={`SIBK ${text(schedule.total.firm_share)} · earned to date ${text(
             schedule.earned_to_date.client_share,
           )}`}
         />
@@ -368,7 +369,7 @@ export function ClientProfitSchedule({ schedule }: { schedule: ClientFixedDeposi
           hint={<>Earned to date <Money kes={schedule.earned_to_date.client_share} /></>}
         />
         <KpiCard
-          label="Firm share over the terms"
+          label="SIBK share over the terms"
           value={<Money kes={schedule.total.firm_share} />}
           hint={<>Earned to date <Money kes={schedule.earned_to_date.firm_share} /></>}
         />
