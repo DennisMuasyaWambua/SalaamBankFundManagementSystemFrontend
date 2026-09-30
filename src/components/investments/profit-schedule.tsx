@@ -42,106 +42,210 @@ const inCurrency =
 /** Shillings, so the page's currency switcher applies. */
 const inShillings: MoneyRenderer = (value) => <Money kes={value} />;
 
-const FIGURE_COLUMNS: Array<{
+/**
+ * The three ways the desk reads a schedule, in the order the money moves:
+ * what the deposit earned, what came off it, and how what is left is split.
+ * The whole schedule at once is too wide to take in, and each of the three
+ * answers a different question, so the table shows one at a time.
+ */
+export type ScheduleView = "gross" | "expenses" | "sharing";
+
+const VIEWS: Array<{ key: ScheduleView; label: string }> = [
+  { key: "gross", label: "1 · Gross profit" },
+  { key: "expenses", label: "2 · Less expenses" },
+  { key: "sharing", label: "3 · Profit sharing" },
+];
+
+interface FigureColumn {
   header: string;
   title?: string;
-  value: (figures: ProfitScheduleFigures) => number;
+  cell: (month: ProfitScheduleMonth) => number;
+  /** Left off where a total would mean nothing, such as a running balance. */
+  total?: (total: ProfitScheduleFigures) => number;
   emphasis?: boolean;
-}> = [
-  { header: "Gross profit", value: (f) => f.gross_profit, emphasis: true },
-  {
-    header: "WHT at source",
-    title: "Withholding tax the bank deducts from gross profit before it pays it over",
-    value: (f) => f.withholding_tax,
-  },
-  {
-    header: "WHT final",
-    title: "The final withholding tax due to KRA on the same gross profit",
-    value: (f) => f.final_withholding_tax,
-  },
-  {
-    header: "Custody fee",
-    title: "Charged on the principal, a twelfth of the annual fee each month",
-    value: (f) => f.custody_fee,
-  },
-  { header: "VAT", title: "On the custody fee, not on the profit", value: (f) => f.vat },
-  { header: "Excise", title: "On the custody fee, not on the profit", value: (f) => f.excise_duty },
-  { header: "Expenses", value: (f) => f.total_expenses },
-  { header: "Net", title: "Gross profit less every expense", value: (f) => f.net_distributable, emphasis: true },
-  { header: "Client share", value: (f) => f.client_share, emphasis: true },
-  { header: "Firm share", value: (f) => f.firm_share },
-];
+}
+
+/** A column reading one field, the same way on a month and on the total. */
+function figure(
+  header: string,
+  pick: (figures: ProfitScheduleFigures) => number,
+  options: { title?: string; emphasis?: boolean } = {},
+): FigureColumn {
+  return { header, cell: pick, total: pick, ...options };
+}
+
+/**
+ * The columns one view shows. The rates go into the headers where the whole
+ * schedule ran on one set of terms; a client's combined schedule spans
+ * placements that may each carry their own, so it passes none and the
+ * headers stay plain.
+ */
+function columnsFor(
+  view: ScheduleView,
+  terms: ProfitScheduleTerms | undefined,
+  clientLabel: string,
+): FigureColumn[] {
+  const at = (rate: number | undefined, digits = 0) =>
+    rate === undefined ? "" : ` ${formatPercent(rate, digits)}`;
+
+  if (view === "gross") {
+    return [
+      figure("Gross profit", (f) => f.gross_profit, { emphasis: true }),
+      {
+        header: "Cumulative gross",
+        title: "Gross profit from the start of the term to the end of this month",
+        cell: (month) => month.cumulative_gross,
+      },
+    ];
+  }
+
+  if (view === "expenses") {
+    return [
+      figure("Gross profit", (f) => f.gross_profit),
+      figure(`WHT at source${at(terms?.withholding_tax_pct)}`, (f) => f.withholding_tax, {
+        title: "Withholding tax the bank deducts from gross profit before it pays it over",
+      }),
+      figure(`WHT final${at(terms?.final_withholding_tax_pct)}`, (f) => f.final_withholding_tax, {
+        title: "The final withholding tax due to KRA on the same gross profit",
+      }),
+      figure("Custody fee", (f) => f.custody_fee, {
+        title: "Charged on the principal, a twelfth of the annual fee each month",
+      }),
+      figure(`VAT${at(terms?.vat_pct)}`, (f) => f.vat, {
+        title: "On the custody fee, not on the profit",
+      }),
+      figure(`Excise${at(terms?.excise_duty_pct)}`, (f) => f.excise_duty, {
+        title: "On the custody fee, not on the profit",
+      }),
+      figure("Total expenses", (f) => f.total_expenses),
+      figure("Net distributable", (f) => f.net_distributable, {
+        title: "Gross profit less every expense — what there is to share",
+        emphasis: true,
+      }),
+    ];
+  }
+
+  return [
+    figure("Gross profit", (f) => f.gross_profit),
+    figure("Total expenses", (f) => f.total_expenses),
+    figure("Net distributable", (f) => f.net_distributable),
+    figure(`${clientLabel} share${at(terms?.client_share_pct)}`, (f) => f.client_share, {
+      title: "The client's share of the net distributable profit",
+      emphasis: true,
+    }),
+    figure(
+      `Firm share${at(terms === undefined ? undefined : 100 - terms.client_share_pct)}`,
+      (f) => f.firm_share,
+      { title: "What the firm keeps of the net distributable profit" },
+    ),
+  ];
+}
 
 export function ProfitScheduleTable({
   months,
   total,
   money,
+  terms,
+  clientLabel = "Client",
+  view,
+  onViewChange,
 }: {
   months: ProfitScheduleMonth[];
   total: ProfitScheduleFigures;
   money: MoneyRenderer;
+  /** Written into the headers, where every month ran on the same terms. */
+  terms?: ProfitScheduleTerms;
+  /** Names the client-share column — the client themselves, where known. */
+  clientLabel?: string;
+  /** Controlled view; omit to let the table keep its own. */
+  view?: ScheduleView;
+  onViewChange?: (view: ScheduleView) => void;
 }) {
+  const [ownView, setOwnView] = useState<ScheduleView>("gross");
+  const active = view ?? ownView;
+  const select = onViewChange ?? setOwnView;
+
   if (months.length === 0) {
     return <p className="muted">No month of this term carries a profit to schedule.</p>;
   }
 
+  const columns = columnsFor(active, terms, clientLabel);
+  // The dates a month covers matter while reading what was earned; once the
+  // deductions are on screen they are only noise.
+  const covering = active === "gross";
+
   return (
-    <div className="overflow-x-auto">
-      <table className="table">
-        <thead>
-          <tr>
-            <th>Month</th>
-            <th>Covering</th>
-            <th className="text-right">Days</th>
-            {FIGURE_COLUMNS.map((column) => (
-              <th key={column.header} className="text-right" title={column.title}>
-                {column.header}
-              </th>
+    <>
+      <div className="seg mb-3" role="group" aria-label="Profit schedule view">
+        {VIEWS.map((option) => (
+          <button
+            key={option.key}
+            type="button"
+            data-active={option.key === active}
+            aria-pressed={option.key === active}
+            onClick={() => select(option.key)}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+
+      <div className="overflow-x-auto">
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Month</th>
+              {covering ? <th>Covering</th> : null}
+              {columns.map((column) => (
+                <th key={column.header} className="text-right" title={column.title}>
+                  {column.header}
+                </th>
+              ))}
+              <th>State</th>
+            </tr>
+          </thead>
+          <tbody>
+            {months.map((month) => (
+              <tr key={month.period}>
+                <td className="whitespace-nowrap font-semibold">{month.label}</td>
+                {covering ? (
+                  <td className="whitespace-nowrap muted">
+                    {formatDate(month.start)} → {formatDate(month.end)}
+                  </td>
+                ) : null}
+                {columns.map((column) => (
+                  <td
+                    key={column.header}
+                    className={`text-right whitespace-nowrap ${column.emphasis ? "font-semibold" : ""}`}
+                  >
+                    {money(column.cell(month))}
+                  </td>
+                ))}
+                <td>
+                  {month.elapsed ? (
+                    <Pill tone="green">Earned</Pill>
+                  ) : (
+                    <Pill tone="grey">Projected</Pill>
+                  )}
+                </td>
+              </tr>
             ))}
-            <th>State</th>
-          </tr>
-        </thead>
-        <tbody>
-          {months.map((month) => (
-            <tr key={month.period}>
-              <td className="whitespace-nowrap font-semibold">{month.label}</td>
-              <td className="whitespace-nowrap muted">
-                {formatDate(month.start)} → {formatDate(month.end)}
-              </td>
-              <td className="text-right">{month.days}</td>
-              {FIGURE_COLUMNS.map((column) => (
-                <td
-                  key={column.header}
-                  className={`text-right whitespace-nowrap ${column.emphasis ? "font-semibold" : ""}`}
-                >
-                  {money(column.value(month))}
+          </tbody>
+          <tfoot>
+            <tr className="font-semibold">
+              <td>Total</td>
+              {covering ? <td /> : null}
+              {columns.map((column) => (
+                <td key={column.header} className="text-right whitespace-nowrap">
+                  {column.total ? money(column.total(total)) : null}
                 </td>
               ))}
-              <td>
-                {month.elapsed ? (
-                  <Pill tone="green">Earned</Pill>
-                ) : (
-                  <Pill tone="grey">Projected</Pill>
-                )}
-              </td>
+              <td />
             </tr>
-          ))}
-        </tbody>
-        <tfoot>
-          <tr className="font-semibold">
-            <td>Total</td>
-            <td />
-            <td className="text-right">{total.days || "—"}</td>
-            {FIGURE_COLUMNS.map((column) => (
-              <td key={column.header} className="text-right whitespace-nowrap">
-                {money(column.value(total))}
-              </td>
-            ))}
-            <td />
-          </tr>
-        </tfoot>
-      </table>
-    </div>
+          </tfoot>
+        </table>
+      </div>
+    </>
   );
 }
 
@@ -203,7 +307,13 @@ export function DepositProfitSchedule({ schedule }: { schedule: FixedDepositProf
 
       <Card className="mt-3.5" title="How the profit is worked out">
         <TermsNote terms={schedule.terms} currency={schedule.currency} />
-        <ProfitScheduleTable months={schedule.months} total={schedule.total} money={money} />
+        <ProfitScheduleTable
+          months={schedule.months}
+          total={schedule.total}
+          money={money}
+          terms={schedule.terms}
+          clientLabel={schedule.client_name || "Client"}
+        />
       </Card>
     </>
   );
@@ -215,6 +325,11 @@ export function ClientProfitSchedule({ schedule }: { schedule: ClientFixedDeposi
   const [openDeposit, setOpenDeposit] = useState<string | null>(
     schedule.deposits.length === 1 ? schedule.deposits[0]?.order_id ?? null : null,
   );
+  // One view across the whole dialog: switching to the expenses or the
+  // sharing step on the combined schedule moves every placement with it, so
+  // the reader is always comparing like with like.
+  const [view, setView] = useState<ScheduleView>("gross");
+  const clientLabel = schedule.client_name || "Client";
 
   if (schedule.deposits.length === 0) {
     return (
@@ -278,6 +393,9 @@ export function ClientProfitSchedule({ schedule }: { schedule: ClientFixedDeposi
           months={schedule.months}
           total={schedule.total}
           money={inShillings}
+          clientLabel={clientLabel}
+          view={view}
+          onViewChange={setView}
         />
       </Card>
 
@@ -312,6 +430,10 @@ export function ClientProfitSchedule({ schedule }: { schedule: ClientFixedDeposi
                       months={deposit.months}
                       total={deposit.total}
                       money={money}
+                      terms={deposit.terms}
+                      clientLabel={clientLabel}
+                      view={view}
+                      onViewChange={setView}
                     />
                   </div>
                 ) : null}

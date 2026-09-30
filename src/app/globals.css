@@ -262,6 +262,36 @@ body {
   font-weight: 700;
 }
 
+/* Segmented control — one set of columns at a time, as on the profit
+   schedule's gross / expenses / sharing steps. */
+.seg {
+  display: inline-flex;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  overflow: hidden;
+  background: #fff;
+}
+.seg button {
+  border: 0;
+  background: #fff;
+  padding: 8px 12px;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 650;
+  color: var(--color-text);
+  white-space: nowrap;
+}
+.seg button + button {
+  border-left: 1px solid var(--color-line);
+}
+.seg button:hover:not([data-active="true"]) {
+  background: #f6f8fa;
+}
+.seg button[data-active="true"] {
+  background: var(--color-nav-2);
+  color: #fff;
+}
+
 .nav-link {
   width: 100%;
   border: 0;
