@@ -64,18 +64,6 @@ function buildFixedDepositColumns({
     { header: "Rate", cell: (row) => formatPercent(row.price_rate, 2), align: "right" },
     { header: "Placed", cell: (row) => formatDate(row.placement_date) },
     { header: "Maturity", cell: (row) => formatDate(row.maturity_date) },
-    {
-      header: "Monthly gross profit",
-      cell: (row) =>
-        row.monthly_gross_profit === null ? (
-          <span className="muted" title="No placement date is on file for this order, so there is nothing to run the calculation from.">
-            —
-          </span>
-        ) : (
-          formatMoney(row.monthly_gross_profit, row.currency || "KES")
-        ),
-      align: "right",
-    },
     { header: "Status", cell: (row) => <StatusPill status={row.status} /> },
   ];
   if (canManage || canDelete) {
