@@ -747,8 +747,10 @@ export interface ProfitScheduleTerms {
   final_withholding_tax_pct: number;
   /** Per annum on the principal, charged a twelfth each month. */
   custody_fee_pct: number;
-  vat_pct: number;
+  /** Charged on the custody fee. */
   excise_duty_pct: number;
+  /** Charged on the custody fee plus the excise duty on it. */
+  vat_pct: number;
   client_share_pct: number;
   /** 360 for a USD placement, 365 for everything else. */
   day_count_basis: number;
@@ -763,8 +765,9 @@ export interface ProfitScheduleFigures {
   withholding_tax: number;
   final_withholding_tax: number;
   custody_fee: number;
-  vat: number;
   excise_duty: number;
+  /** On the custody fee and the excise duty on it, together. */
+  vat: number;
   total_expenses: number;
   net_distributable: number;
   client_share: number;

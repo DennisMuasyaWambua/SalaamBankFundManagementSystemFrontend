@@ -111,11 +111,11 @@ function columnsFor(
       figure("Custody fee", (f) => f.custody_fee, {
         title: "Charged on the principal, a twelfth of the annual fee each month",
       }),
-      figure(`VAT${at(terms?.vat_pct)}`, (f) => f.vat, {
-        title: "On the custody fee, not on the profit",
-      }),
       figure(`Excise${at(terms?.excise_duty_pct)}`, (f) => f.excise_duty, {
         title: "On the custody fee, not on the profit",
+      }),
+      figure(`VAT${at(terms?.vat_pct)}`, (f) => f.vat, {
+        title: "On the custody fee and the excise duty on it together, not on the profit",
       }),
       figure("Total expenses", (f) => f.total_expenses),
       figure("Net distributable", (f) => f.net_distributable, {
@@ -256,8 +256,9 @@ function TermsNote({ terms, currency }: { terms: ProfitScheduleTerms; currency?:
       Gross profit = principal × rate × days held ÷ {terms.day_count_basis}
       {currency ? ` (${currency})` : ""} · withholding {formatPercent(terms.withholding_tax_pct, 0)} at
       source and {formatPercent(terms.final_withholding_tax_pct, 0)} final · custody fee{" "}
-      {formatPercent(terms.custody_fee_pct, 2)} p.a. with VAT {formatPercent(terms.vat_pct, 0)} and
-      excise {formatPercent(terms.excise_duty_pct, 0)} on it · client takes{" "}
+      {formatPercent(terms.custody_fee_pct, 2)} p.a. with excise{" "}
+      {formatPercent(terms.excise_duty_pct, 0)} on it and VAT {formatPercent(terms.vat_pct, 0)} on
+      the two together · client takes{" "}
       {formatPercent(terms.client_share_pct, 0)} of the net.{" "}
       {terms.day_count === "inclusive"
         ? "Days are counted inclusive of the first."
