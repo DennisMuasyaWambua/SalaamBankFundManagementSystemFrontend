@@ -2,7 +2,9 @@ import { api } from "./http";
 import { APP_ROUTES, BACKEND_ROUTES } from "./endpoints";
 import type {
   ApprovalRequest,
+  ClientFixedDepositSchedule,
   Custodian,
+  FixedDepositProfitSchedule,
   SearchResponse,
   IPSMandate,
   Order,
@@ -141,6 +143,20 @@ export function rolloverOrder(
 
 export function liquidateOrder(orderID: string) {
   return api.post<Order>(APP_ROUTES.proxy(BACKEND_ROUTES.orders.liquidate(orderID)));
+}
+
+/** One fixed deposit's profit schedule, month by month over its own term. */
+export function fetchProfitSchedule(orderID: string, asOf?: string) {
+  return api.get<FixedDepositProfitSchedule>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.orders.profitSchedule(orderID, asOf)),
+  );
+}
+
+/** Every fixed deposit one client holds, scheduled and combined in shillings. */
+export function fetchClientFixedDepositSchedule(clientID: string, asOf?: string) {
+  return api.get<ClientFixedDepositSchedule>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.orders.fixedDepositSchedule(clientID, asOf)),
+  );
 }
 
 export function assignRole(userID: number, role: string) {

@@ -2,6 +2,10 @@
 
 import { useMemo, useState } from "react";
 import { Money } from "@/components/currency/currency-switcher";
+import {
+  ClientProfitScheduleButton,
+  DepositProfitScheduleButton,
+} from "@/components/investments/profit-schedule";
 import { useCurrency } from "@/components/currency/currency-context";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
 import { Field, FormGrid, Select } from "@/components/ui/form";
@@ -11,15 +15,23 @@ import type { AssetClassPlacement, AssetClassSummary } from "@/lib/types";
 
 const ALL = "";
 
+/** The one class whose placements earn a month-by-month profit schedule. */
+const FIXED_DEPOSIT = "fixed deposit";
+
 /**
  * The class's placements, with two independent filters: narrow to one
  * client, one custodian, or both. The total re-sums from what is currently
  * shown rather than trusting the book-wide figure once a filter narrows it.
+ *
+ * On fixed deposits the screen goes one step further: each client holding
+ * the class opens their own profit schedule across every deposit they hold,
+ * and each placement opens its own.
  */
 export function AssetClassDetail({ summary }: { summary: AssetClassSummary }) {
   const { currency } = useCurrency();
   const [clientID, setClientID] = useState(ALL);
   const [custodianID, setCustodianID] = useState(ALL);
+  const schedulable = summary.asset_class.trim().toLowerCase() === FIXED_DEPOSIT;
 
   const clients = useMemo(() => {
     const seen = new Map<string, string>();
@@ -28,6 +40,21 @@ export function AssetClassDetail({ summary }: { summary: AssetClassSummary }) {
     }
     return [...seen.entries()].sort((a, b) => a[1].localeCompare(b[1]));
   }, [summary.placements]);
+
+  /** What each client holds in this class, for the holdings table. */
+  const clientHoldings = useMemo(
+    () =>
+      clients.map(([id, name]) => {
+        const held = summary.placements.filter((row) => row.client_id === id);
+        return {
+          id,
+          name,
+          placements: held.length,
+          totalKES: held.reduce((total, row) => total + row.amount_kes, 0),
+        };
+      }),
+    [clients, summary.placements],
+  );
 
   const custodians = useMemo(() => {
     const seen = new Map<string, string>();
@@ -87,9 +114,26 @@ export function AssetClassDetail({ summary }: { summary: AssetClassSummary }) {
         </FormGrid>
       </Card>
 
+      {schedulable ? (
+        <Card
+          className="mt-3.5"
+          title="Clients holding this class"
+          action={<span className="muted">Open a client to see their profit schedule</span>}
+        >
+          <DataTable
+            columns={clientColumns}
+            rows={clientHoldings}
+            rowKey={(row) => row.id}
+            selectedKey={clientID || null}
+            onRowClick={(row) => setClientID(clientID === row.id ? ALL : row.id)}
+            empty="No client holds a placement in this class."
+          />
+        </Card>
+      ) : null}
+
       <Card className="mt-3.5" title="Placements">
         <DataTable
-          columns={placementColumns(currency)}
+          columns={placementColumns(currency, schedulable)}
           rows={filtered}
           rowKey={(row) => row.order_id}
           empty="No approved placement matches this filter."
@@ -99,7 +143,35 @@ export function AssetClassDetail({ summary }: { summary: AssetClassSummary }) {
   );
 }
 
-const placementColumns = (currency: string): Column<AssetClassPlacement>[] => [
+interface ClientHolding {
+  id: string;
+  name: string;
+  placements: number;
+  totalKES: number;
+}
+
+/** One row per client, each opening that client's whole profit schedule. */
+const clientColumns: Column<ClientHolding>[] = [
+  { header: "Client", cell: (row) => row.name },
+  { header: "Placements", cell: (row) => row.placements, align: "right" },
+  { header: "Placed", cell: (row) => <Money kes={row.totalKES} />, align: "right" },
+  {
+    header: "",
+    align: "right",
+    cell: (row) => (
+      <ClientProfitScheduleButton
+        clientID={row.id}
+        clientName={row.name}
+        label="Profit schedule"
+      />
+    ),
+  },
+];
+
+const placementColumns = (
+  currency: string,
+  schedulable: boolean,
+): Column<AssetClassPlacement>[] => [
   { header: "Portfolio", cell: (row) => row.portfolio_name || shortId(row.portfolio_id) },
   { header: "Client", cell: (row) => row.client_name || shortId(row.client_id) },
   { header: "Custodian", cell: (row) => row.custodian },
@@ -117,4 +189,18 @@ const placementColumns = (currency: string): Column<AssetClassPlacement>[] => [
   { header: "Rate", cell: (row) => formatPercent(row.price_rate, 2), align: "right" },
   { header: "Placed", cell: (row) => formatDate(row.placement_date) },
   { header: "Maturity", cell: (row) => formatDate(row.maturity_date) },
+  ...(schedulable
+    ? [
+        {
+          header: "",
+          align: "right",
+          cell: (row: AssetClassPlacement) => (
+            <DepositProfitScheduleButton
+              orderID={row.order_id}
+              name={row.counterparty || row.instrument_id}
+            />
+          ),
+        } satisfies Column<AssetClassPlacement>,
+      ]
+    : []),
 ];

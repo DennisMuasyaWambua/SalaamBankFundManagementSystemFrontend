@@ -172,6 +172,13 @@ body {
   background: #fafcfc;
 }
 
+/* A totalled table — the profit schedule — closes with its own footing. */
+.table tfoot td {
+  border-top: 2px solid var(--color-line);
+  border-bottom: 0;
+  background: #fbfcfc;
+}
+
 .table tr:target {
   scroll-margin-top: 90px;
 }

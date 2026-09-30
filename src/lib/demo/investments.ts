@@ -50,40 +50,6 @@ export const SUKUK: DemoSukuk[] = [
   },
 ];
 
-export interface DemoFixedDeposit {
-  placement: string;
-  bank: string;
-  custodian: string;
-  principal: string;
-  rate: string;
-  start: string;
-  maturity: string;
-  accrued: string;
-}
-
-export const FIXED_DEPOSITS: DemoFixedDeposit[] = [
-  {
-    placement: "FD-0268",
-    bank: "NCBA",
-    custodian: "Custodian 1",
-    principal: "KSh 150M",
-    rate: "9.5%",
-    start: "18 Jun 26",
-    maturity: "18 Dec 26",
-    accrued: "KSh 4.2M",
-  },
-  {
-    placement: "FD-0271",
-    bank: "Bank X",
-    custodian: "Custodian 2",
-    principal: "KSh 100M",
-    rate: "10.2%",
-    start: "12 May 26",
-    maturity: "12 Nov 26",
-    accrued: "KSh 3.1M",
-  },
-];
-
 export interface DemoSpecialFund {
   id: string;
   portfolio: string;

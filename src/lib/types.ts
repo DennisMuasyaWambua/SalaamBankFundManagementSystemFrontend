@@ -737,6 +737,99 @@ export interface AssetClassSummary {
   placements: AssetClassPlacement[];
 }
 
+/**
+ * The rates one profit schedule was worked out under. These are the firm's
+ * defaults unless the placement carries terms of its own, which `overridden`
+ * reports.
+ */
+export interface ProfitScheduleTerms {
+  withholding_tax_pct: number;
+  final_withholding_tax_pct: number;
+  /** Per annum on the principal, charged a twelfth each month. */
+  custody_fee_pct: number;
+  vat_pct: number;
+  excise_duty_pct: number;
+  client_share_pct: number;
+  /** 360 for a USD placement, 365 for everything else. */
+  day_count_basis: number;
+  day_count: "exclusive" | "inclusive";
+  overridden: boolean;
+}
+
+/** What one month, or a run of them, comes to. */
+export interface ProfitScheduleFigures {
+  days: number;
+  gross_profit: number;
+  withholding_tax: number;
+  final_withholding_tax: number;
+  custody_fee: number;
+  vat: number;
+  excise_duty: number;
+  total_expenses: number;
+  net_distributable: number;
+  client_share: number;
+  firm_share: number;
+}
+
+/** One month of a placement's term. */
+export interface ProfitScheduleMonth extends ProfitScheduleFigures {
+  period: string;
+  label: string;
+  start: string;
+  end: string;
+  cumulative_gross: number;
+  /** True once the month ran to its end on or before the as-of date. */
+  elapsed: boolean;
+}
+
+/** GET /api/orders/{orderID}/profit-schedule */
+export interface FixedDepositProfitSchedule {
+  order_id: string;
+  instrument_id: string;
+  counterparty: string;
+  bank: string;
+  portfolio_id: string;
+  portfolio_name: string;
+  client_id: string;
+  client_name: string;
+  custodian: string;
+  currency: string;
+  principal: number;
+  principal_kes: number;
+  /** Shillings per unit of the placement's currency; 1 for a KES placement. */
+  kes_rate: number;
+  profit_rate: number;
+  placement_date: string;
+  maturity_date: string;
+  status: string;
+  as_of: string;
+  terms: ProfitScheduleTerms;
+  months: ProfitScheduleMonth[];
+  total: ProfitScheduleFigures;
+  earned_to_date: ProfitScheduleFigures;
+}
+
+/**
+ * GET /api/orders/fixed-deposit-schedule?client_id= — every fixed deposit one
+ * client holds, each with its own schedule, and those months combined. The
+ * combined figures are in shillings: a client may hold placements in more
+ * than one currency, and only a common currency can be added up.
+ */
+export interface ClientFixedDepositSchedule {
+  client_id: string;
+  client_name: string;
+  asset_class: string;
+  as_of: string;
+  currency: string;
+  mixed_currency: boolean;
+  currencies: string[];
+  principal_kes: number;
+  deposits: FixedDepositProfitSchedule[];
+  months: ProfitScheduleMonth[];
+  total: ProfitScheduleFigures;
+  earned_to_date: ProfitScheduleFigures;
+}
+
 export interface AllocationSlice {
   asset_class: string;
   amount: number;

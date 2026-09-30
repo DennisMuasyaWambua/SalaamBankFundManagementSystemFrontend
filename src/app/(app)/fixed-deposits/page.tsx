@@ -1,60 +1,41 @@
 import type { Metadata } from "next";
 import { OrderCaptureModal } from "@/components/investments/order-capture-modal";
-import { Card, Grid, KpiCard } from "@/components/ui/card";
-import { DataSourceNote } from "@/components/ui/feedback";
+import { ApiErrorPanel, DataSourceNote } from "@/components/ui/feedback";
 import { PageHeader } from "@/components/ui/page-header";
-import { DataTable, type Column } from "@/components/ui/table";
-import { FIXED_DEPOSITS, type DemoFixedDeposit } from "@/lib/demo/investments";
+import { BACKEND_ROUTES } from "@/lib/api/endpoints";
+import { getFromBackend } from "@/lib/api/server";
+import type { AssetClassSummary } from "@/lib/types";
+import { FixedDepositRegister } from "./fixed-deposit-register";
 
 export const metadata: Metadata = { title: "Fixed Deposits | Salaam Fund Management" };
 
-const columns: Column<DemoFixedDeposit>[] = [
-  { header: "Placement", cell: (row) => row.placement },
-  { header: "Bank", cell: (row) => row.bank },
-  { header: "Custodian", cell: (row) => row.custodian },
-  { header: "Principal", cell: (row) => row.principal, align: "right" },
-  { header: "Rate", cell: (row) => row.rate, align: "right" },
-  { header: "Start", cell: (row) => row.start },
-  { header: "Maturity", cell: (row) => row.maturity },
-  { header: "Accrued", cell: (row) => row.accrued, align: "right" },
-  {
-    header: "Action",
-    cell: () => (
-      <button type="button" className="btn-secondary" disabled>
-        Rollover
-      </button>
-    ),
-  },
-];
+/** The class name every fixed-deposit order is captured and reported under. */
+const FIXED_DEPOSIT = "Fixed Deposit";
 
-export default function FixedDepositsPage() {
+export default async function FixedDepositsPage() {
+  const summary = await getFromBackend<AssetClassSummary>(
+    BACKEND_ROUTES.orders.assetClassSummary(FIXED_DEPOSIT),
+  );
+
   return (
     <>
       <PageHeader
         title="Fixed Deposits & Placements"
-        description="Compare counterparties, place funds, track confirmations, profit accruals, maturity and rollover."
+        description="Every Wakala placement on the book, with the profit each earns month by month over its own term — gross profit, the withholding tax, custody fee, VAT and excise that come off it, and the split between client and firm."
         actions={
           <>
-            <DataSourceNote endpoint="GET /api/placements" />
+            <DataSourceNote live endpoint="GET /api/orders/asset-class-summary" />
             <OrderCaptureModal
               label="＋ New Placement"
               title="Fixed Deposit Placement"
-              assetClass="Fixed Deposit"
+              assetClass={FIXED_DEPOSIT}
               lockAssetClass
             />
           </>
         }
       />
-
-      <Grid cols={3}>
-        <KpiCard label="Total Placements" value="KSh 342.6M" />
-        <KpiCard label="Weighted Yield" value="9.8%" />
-        <KpiCard label="Maturing 30 Days" value="KSh 75M" />
-      </Grid>
-
-      <Card className="mt-3.5">
-        <DataTable columns={columns} rows={FIXED_DEPOSITS} rowKey={(row) => row.placement} />
-      </Card>
+      <ApiErrorPanel error={summary.error} forbidden={summary.forbidden} />
+      {summary.data ? <FixedDepositRegister summary={summary.data} /> : null}
     </>
   );
 }

@@ -174,6 +174,18 @@ export const BACKEND_ROUTES = {
     /** Every approved placement in one asset class, with its total. */
     assetClassSummary: (assetClass: string) =>
       `/api/orders/asset-class-summary?class=${encodeURIComponent(assetClass)}`, // orders:read
+    /** One fixed deposit's month-by-month profit schedule. */
+    profitSchedule: (id: string, asOf?: string) =>
+      `/api/orders/${id}/profit-schedule${asOf ? `?as_of=${encodeURIComponent(asOf)}` : ""}`, // orders:read
+    /** Every fixed deposit one client holds, scheduled and combined in KES.
+     *  Without a client, the whole book. */
+    fixedDepositSchedule: (clientID?: string, asOf?: string) => {
+      const query = new URLSearchParams();
+      if (clientID) query.set("client_id", clientID);
+      if (asOf) query.set("as_of", asOf);
+      const suffix = query.toString();
+      return `/api/orders/fixed-deposit-schedule${suffix ? `?${suffix}` : ""}`; // orders:read
+    },
     /** How each asset class is captured — what the capture form renders from. */
     captureSpec: "/api/orders/capture-spec", // orders:read
     create: "/api/orders", // orders:create
