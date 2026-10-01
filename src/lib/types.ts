@@ -833,6 +833,66 @@ export interface ClientFixedDepositSchedule {
   earned_to_date: ProfitScheduleFigures;
 }
 
+/** The periods the profit report can be read over. */
+export type ProfitPeriodName = "monthly" | "quarterly" | "semi-annual" | "annual";
+
+/**
+ * One placement's contribution to a period — what generated the profit. The
+ * figures are in shillings, so placements held in different currencies read
+ * side by side under the period they sit in.
+ */
+export interface ProfitReportSource extends ProfitScheduleFigures {
+  order_id: string;
+  instrument_id: string;
+  counterparty: string;
+  bank: string;
+  portfolio_id: string;
+  portfolio_name: string;
+  client_id: string;
+  client_name: string;
+  custodian: string;
+  currency: string;
+  principal: number;
+  principal_kes: number;
+  profit_rate: number;
+  placement_date: string;
+  maturity_date: string;
+}
+
+/** One row of the profit report: a month, quarter, half year or year. */
+export interface ProfitReportPeriod extends ProfitScheduleMonth {
+  sources: ProfitReportSource[];
+}
+
+/**
+ * GET /api/reports/portfolios/profit?client_id=&period= — the profit one
+ * client's holdings, or the whole book, generated over each period, the tax
+ * and expense taken off it, and the placements that earned it.
+ */
+export interface PortfolioProfitReport {
+  scope: "client" | "general";
+  client_id: string;
+  client_name: string;
+  asset_class: string;
+  period: ProfitPeriodName;
+  as_of: string;
+  currency: string;
+  mixed_currency: boolean;
+  currencies: string[];
+  principal_kes: number;
+  placement_count: number;
+  periods: ProfitReportPeriod[];
+  /** Each placement's own total over the whole span, largest first. */
+  sources: ProfitReportSource[];
+  total: ProfitScheduleFigures;
+  /**
+   * Counted month by month, so it is not the sum of the elapsed periods: a
+   * quarter two months into its run has earned something while the quarter
+   * itself has not finished.
+   */
+  earned_to_date: ProfitScheduleFigures;
+}
+
 export interface AllocationSlice {
   asset_class: string;
   amount: number;

@@ -256,6 +256,15 @@ export const BACKEND_ROUTES = {
   reports: {
     portfoliosPdf: "/api/reports/portfolios/pdf", // reports:generate
     portfoliosEmail: "/api/reports/portfolios/email", // reports:generate
+    /** Profit, tax and net by period. Without a client, the whole book. */
+    portfoliosProfit: (clientID?: string, period?: string, asOf?: string) => {
+      const query = new URLSearchParams();
+      if (clientID) query.set("client_id", clientID);
+      if (period) query.set("period", period);
+      if (asOf) query.set("as_of", asOf);
+      const suffix = query.toString();
+      return `/api/reports/portfolios/profit${suffix ? `?${suffix}` : ""}`; // reports:generate
+    },
   },
   admin: {
     users: "/api/admin/users", // admin:users

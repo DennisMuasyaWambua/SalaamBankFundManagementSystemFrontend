@@ -7,19 +7,39 @@ import { AssetMixPie, AssetMixBar } from "@/components/reports/asset-mix-charts"
 import { ESignPanel } from "@/components/sign/esign-panel";
 import { ReportLetterhead } from "@/components/reports/report-letterhead";
 import { ClientPortfolioStatement } from "../../../../components/reports/client-portfolio-statement";
+import { ProfitPeriodFilter } from "@/components/reports/profit-period-filter";
+import { ProfitReportPanel } from "@/components/reports/profit-report-panel";
 import { formatKsh } from "@/lib/format";
 import { getPortfolioReportData } from "@/lib/reports/portfolio-report";
 import { getClientStatementData } from "@/lib/reports/client-statement";
+import { getProfitReport, resolveProfitPeriod } from "@/lib/reports/profit-report";
 export const metadata: Metadata = { title: "Portfolio Statement | Salaam Fund Management" };
 
 const REPORT_TARGET_ID = "portfolio-report-content";
+const REPORT_PATH = "/reports/portfolios";
 
 interface PortfolioReportPageProps {
-  searchParams: Promise<{ client?: string }>;
+  searchParams: Promise<{ client?: string; period?: string }>;
 }
 
 export default async function PortfolioReportPage({ searchParams }: PortfolioReportPageProps) {
-  const { client: clientId } = await searchParams;
+  const { client: clientId, period: requestedPeriod } = await searchParams;
+  const period = resolveProfitPeriod(requestedPeriod);
+  const { data: profit, error: profitError } = await getProfitReport(clientId, period);
+
+  const profitSection = (
+    <Card
+      title="Profit generated"
+      className="mt-3.5"
+      action={<ProfitPeriodFilter basePath={REPORT_PATH} clientId={clientId} active={period} />}
+    >
+      {profit ? (
+        <ProfitReportPanel report={profit} />
+      ) : (
+        <p className="muted mt-0">{profitError ?? "The profit report could not be read."}</p>
+      )}
+    </Card>
+  );
 
   // ---- By client: one client's own statement --------------------------
   if (clientId) {
@@ -31,9 +51,10 @@ export default async function PortfolioReportPage({ searchParams }: PortfolioRep
           <ReportLetterhead reportTitle="Salaam Client Portfolio Holdings Report" />
           <PageHeader
             title="Client Portfolio Statement"
-            description={`Holdings and asset allocation for ${data.clientName}.`}
+            description={`Holdings, asset allocation and the profit generated for ${data.clientName}.`}
           />
           <ClientPortfolioStatement data={data} />
+          {profitSection}
         </div>
 
         <Card title="Authorize & Sign" className="mt-3.5">
@@ -59,7 +80,7 @@ export default async function PortfolioReportPage({ searchParams }: PortfolioRep
 
         <PageHeader
           title="Portfolio Statement"
-          description="Every portfolio in the register, then each client's holdings broken down by asset class."
+          description="Every portfolio in the register, each client's holdings broken down by asset class, then the profit the book generated."
         />
 
         <Card title="All portfolios" className="mt-3.5">
@@ -111,6 +132,8 @@ export default async function PortfolioReportPage({ searchParams }: PortfolioRep
             )}
           </Card>
         ))}
+
+        {profitSection}
       </div>
 
       <Card title="Authorize & Sign" className="mt-3.5">
