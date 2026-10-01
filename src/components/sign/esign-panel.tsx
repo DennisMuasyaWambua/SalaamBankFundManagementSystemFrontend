@@ -38,8 +38,26 @@ async function describeFailedResponse(res: Response): Promise<string> {
   } catch {
     // ignore
   }
+  // The service answers a failure as { "message": "..." }, and that sentence
+  // is written for whoever is reading it — show it rather than the envelope
+  // it arrived in.
+  if (body.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(body) as { message?: string };
+      if (parsed.message) return parsed.message;
+    } catch {
+      // Not the shape we hoped for; fall back to the raw body below.
+    }
+  }
   return body ? `${res.status} ${res.statusText}: ${body.slice(0, 200)}` : `${res.status} ${res.statusText}`;
 }
+
+/**
+ * The report kinds the service can build a document for and email. The rest
+ * can still be signed, printed and downloaded — there is no statement
+ * builder behind them yet, so offering to email one would only fail.
+ */
+const EMAILABLE_DOCUMENTS = new Set(["portfolios"]);
 
 function withQuery(path: string, query?: Record<string, string>): string {
   if (!query || Object.keys(query).length === 0) return path;
@@ -210,36 +228,45 @@ export function ESignPanel({ documentKey, documentLabel, scopeQuery }: ESignPane
             </button>
           </div>
 
-          <div className="flex w-full max-w-sm flex-wrap items-center justify-center gap-2">
-            <label htmlFor="recipient-email" className="sr-only">
-              Recipient email
-            </label>
-            <input
-              id="recipient-email"
-              type="email"
-              value={recipientEmail}
-              onChange={(event) => setRecipientEmail(event.target.value)}
-              placeholder="Send a copy to…"
-              className="min-w-0 flex-1 rounded-md border border-line bg-white px-3 py-2 text-[13px]"
-            />
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={handleEmailCopy}
-              disabled={emailStatus === "sending"}
-            >
-              {emailStatus === "sending" ? "Sending…" : "Email a copy"}
-            </button>
-          </div>
+          {EMAILABLE_DOCUMENTS.has(documentKey) ? (
+            <>
+              <div className="flex w-full max-w-sm flex-wrap items-center justify-center gap-2">
+                <label htmlFor="recipient-email" className="sr-only">
+                  Recipient email
+                </label>
+                <input
+                  id="recipient-email"
+                  type="email"
+                  value={recipientEmail}
+                  onChange={(event) => setRecipientEmail(event.target.value)}
+                  placeholder="Send a copy to…"
+                  className="min-w-0 flex-1 rounded-md border border-line bg-white px-3 py-2 text-[13px]"
+                />
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={handleEmailCopy}
+                  disabled={emailStatus === "sending"}
+                >
+                  {emailStatus === "sending" ? "Sending…" : "Email a copy"}
+                </button>
+              </div>
 
-          {emailStatus === "sent" ? (
-            <p className="text-[13px] text-green-700">Sent to {recipientEmail.trim()}.</p>
-          ) : null}
-          {emailStatus === "error" ? (
-            <p className="text-[13px] text-red-600">
-              Could not send. {emailError ?? "Try again."}
+              {emailStatus === "sent" ? (
+                <p className="text-[13px] text-green-700">Sent to {recipientEmail.trim()}.</p>
+              ) : null}
+              {emailStatus === "error" ? (
+                <p className="text-[13px] text-red-600">
+                  Could not send. {emailError ?? "Try again."}
+                </p>
+              ) : null}
+            </>
+          ) : (
+            <p className="muted mt-0 text-[13px]">
+              This report can be signed, printed and saved as a PDF. Emailing a copy is available on
+              the Portfolio Statement.
             </p>
-          ) : null}
+          )}
 
           <button
             type="button"
