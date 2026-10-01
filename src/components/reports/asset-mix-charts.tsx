@@ -82,7 +82,9 @@ export function AssetMixBar({ slices }: AssetMixBarProps) {
     <div className="flex flex-col justify-center gap-2.5">
       {slices.map((slice) => (
         <div key={slice.label} className="flex items-center gap-2 text-[12px]">
-          <span className="w-28 shrink-0 truncate">{slice.label}</span>
+          {/* The label takes the width its name needs: an asset class clipped
+              to an ellipsis is not something a filed report may do. */}
+          <span className="min-w-28 shrink-0">{slice.label}</span>
           <div className="h-3 flex-1 overflow-hidden rounded-full bg-bg">
             <div
               className="h-full rounded-full"

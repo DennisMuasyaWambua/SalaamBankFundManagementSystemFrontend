@@ -162,7 +162,7 @@ export function ProfitReportPanel({ report }: { report: PortfolioProfitReport })
         </p>
 
         <div className="overflow-x-auto">
-          <table className="table">
+          <table className="table table-dense">
             <thead>
               <tr>
                 <th>{periodHeading(report.period)}</th>
@@ -223,7 +223,7 @@ export function ProfitReportPanel({ report }: { report: PortfolioProfitReport })
                                 at {formatPercent(source.profit_rate, 2)}
                               </span>
                             </td>
-                            <td className="muted max-w-[16rem] truncate text-[12px]">
+                            <td className="muted text-[12px]">
                               {[general ? source.client_name : null, source.portfolio_name]
                                 .filter(Boolean)
                                 .join(" · ") || "—"}
@@ -268,7 +268,7 @@ export function ProfitReportPanel({ report }: { report: PortfolioProfitReport })
         </p>
 
         <div className="overflow-x-auto">
-          <table className="table">
+          <table className="table table-dense">
             <thead>
               <tr>
                 <th>Placement</th>

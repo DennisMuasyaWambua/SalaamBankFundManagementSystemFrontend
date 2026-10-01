@@ -179,6 +179,20 @@ body {
   background: #fbfcfc;
 }
 
+/* The widest report tables carry a dozen money columns — the profit statement
+   breaks every tax and fee out into its own. Tightening the cells fits them
+   all on screen at once, rather than leaving the right-hand ones behind a
+   sideways scroll where a reader never finds them. */
+.table-dense th,
+.table-dense td {
+  padding: 6px 5px;
+  font-size: 10px;
+}
+/* Headings wrap so a long one costs two lines rather than a column's width. */
+.table-dense th {
+  white-space: normal;
+}
+
 .table tr:target {
   scroll-margin-top: 90px;
 }
@@ -524,7 +538,11 @@ body {
 
 @media print {
   @page {
-    margin: 12mm 12mm 16mm;
+    /* Landscape: the reports carry wide, many-columned tables — the profit
+       statement alone runs to a dozen money columns — and portrait drops the
+       right-hand ones off the edge of the page. */
+    size: A4 landscape;
+    margin: 10mm 10mm 14mm;
 
     @bottom-center {
       content: "Salaam Investment Bank";
@@ -569,8 +587,30 @@ body {
     box-shadow: none;
     break-inside: avoid;
   }
+
+  /* A table that scrolls sideways on screen has to print whole: left as a
+     scroll container it is cropped at the page edge, losing the columns that
+     happen to fall past it rather than carrying them onto another page. */
+  .overflow-x-auto,
+  .overflow-y-auto,
+  .overflow-auto {
+    overflow: visible !important;
+  }
+
+  /* Fitted to the page rather than cropped. Labels wrap to whatever width is
+     left over; figures never do, since a wrapped number cannot be read. */
+  .table {
+    table-layout: auto;
+  }
   .table td,
   .table th {
-    font-size: 10px;
+    font-size: 9px;
+    padding: 3px 4px !important;
+    white-space: normal !important;
+  }
+  /* Figures never wrap — a number split over two lines cannot be read. A
+     heading may, and wrapping those is what buys the figures their width. */
+  .table td.text-right {
+    white-space: nowrap !important;
   }
 }
