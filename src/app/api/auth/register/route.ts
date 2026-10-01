@@ -7,17 +7,18 @@ export async function POST(request: Request) {
   const payload = await request.json();
 
   let result;
-  try {
-    result = await callBackend(BACKEND_ROUTES.auth.register, {
-      method: "POST",
-      body: JSON.stringify(payload),
-    });
-  } catch {
-    return NextResponse.json(
-      { message: `Cannot reach the fund management API at ${BACKEND_URL}. Is the Go service running?` },
-      { status: 502 },
-    );
-  }
+ try {
+  result = await callBackend(BACKEND_ROUTES.auth.register, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+} catch (err) {
+  console.error("REGISTRATION PROXY ERROR:", err);
+  return NextResponse.json(
+    { message: `Cannot reach the fund management API at ${BACKEND_URL}. Is the Go service running?` },
+    { status: 502 },
+  );
+}
 
   if (result.status >= 400) {
     return NextResponse.json(

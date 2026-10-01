@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Money } from "@/components/currency/currency-switcher";
 import { NewPortfolioWizard } from "@/components/portfolios/new-portfolio-wizard";
 import { AddCustodianModal, CustodianRegister } from "@/components/portfolios/custodian-register";
+import { PortfolioViewSwitcher } from "@/components/portfolios/portfolio-view-switcher";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
 import { ApiErrorPanel, DataSourceNote } from "@/components/ui/feedback";
 import { PageHeader } from "@/components/ui/page-header";
@@ -65,7 +66,11 @@ export default async function PortfoliosPage() {
         <KpiCard
           label="Custodians"
           value={activeCustodians}
-          hint={register.length > activeCustodians ? `${register.length - activeCustodians} inactive` : undefined}
+          hint={
+            register.length > activeCustodians
+              ? `${register.length - activeCustodians} inactive`
+              : undefined
+          }
         />
       </Grid>
 
