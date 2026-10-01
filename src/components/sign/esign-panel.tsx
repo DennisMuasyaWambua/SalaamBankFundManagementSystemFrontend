@@ -57,6 +57,7 @@ export function ESignPanel({ documentKey, documentLabel, scopeQuery }: ESignPane
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ name: string; at: string; image: string } | null>(null);
+  const [recipientEmail, setRecipientEmail] = useState("");
   const [emailStatus, setEmailStatus] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const [emailError, setEmailError] = useState<string | null>(null);
 
@@ -158,13 +159,23 @@ export function ESignPanel({ documentKey, documentLabel, scopeQuery }: ESignPane
 
   async function handleEmailCopy() {
     if (!done) return;
+    const recipient = recipientEmail.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) {
+      setEmailError("Enter a valid email address.");
+      setEmailStatus("error");
+      return;
+    }
     setEmailStatus("sending");
     setEmailError(null);
     try {
       const res = await fetch(withQuery(`/api/proxy/reports/${documentKey}/email`, scopeQuery), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ signer_name: done.name, signed_at: done.at }),
+        body: JSON.stringify({
+          recipient_email: recipient,
+          signer_name: done.name,
+          signed_at: done.at,
+        }),
       });
       if (!res.ok) throw new Error(await describeFailedResponse(res));
       setEmailStatus("sent");
@@ -197,18 +208,32 @@ export function ESignPanel({ documentKey, documentLabel, scopeQuery }: ESignPane
             <button type="button" className="btn-primary" onClick={() => window.print()}>
               Download PDF
             </button>
+          </div>
+
+          <div className="flex w-full max-w-sm flex-wrap items-center justify-center gap-2">
+            <label htmlFor="recipient-email" className="sr-only">
+              Recipient email
+            </label>
+            <input
+              id="recipient-email"
+              type="email"
+              value={recipientEmail}
+              onChange={(event) => setRecipientEmail(event.target.value)}
+              placeholder="Send a copy to…"
+              className="min-w-0 flex-1 rounded-md border border-line bg-white px-3 py-2 text-[13px]"
+            />
             <button
               type="button"
               className="btn-secondary"
               onClick={handleEmailCopy}
               disabled={emailStatus === "sending"}
             >
-              {emailStatus === "sending" ? "Sending…" : "Email me a copy"}
+              {emailStatus === "sending" ? "Sending…" : "Email a copy"}
             </button>
           </div>
 
           {emailStatus === "sent" ? (
-            <p className="text-[13px] text-green-700">Sent to your registered email.</p>
+            <p className="text-[13px] text-green-700">Sent to {recipientEmail.trim()}.</p>
           ) : null}
           {emailStatus === "error" ? (
             <p className="text-[13px] text-red-600">

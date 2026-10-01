@@ -253,6 +253,10 @@ export const BACKEND_ROUTES = {
     // is not client data, and any screen showing money may need it.
     rates: "/api/fx/rates",
   },
+  reports: {
+    portfoliosPdf: "/api/reports/portfolios/pdf", // reports:generate
+    portfoliosEmail: "/api/reports/portfolios/email", // reports:generate
+  },
   admin: {
     users: "/api/admin/users", // admin:users
     assignRole: (userID: number) => `/api/admin/users/${userID}/role`, // admin:users
