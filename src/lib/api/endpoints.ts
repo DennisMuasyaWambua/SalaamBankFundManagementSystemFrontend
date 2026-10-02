@@ -39,6 +39,11 @@ export const BACKEND_ROUTES = {
       placement && placement > 0
         ? `/api/clients/${id}/eligibility?placement=${placement}`
         : `/api/clients/${id}/eligibility`, // clients:read
+    // The onboarding process, one route per move a desk makes.
+    onboardingSubmit: (id: string) => `/api/clients/${id}/onboarding/submit`, // clients:write
+    onboardingDecision: (id: string) => `/api/clients/${id}/onboarding/decision`, // onboarding:approve
+    onboardingAgreement: (id: string) => `/api/clients/${id}/onboarding/agreement`, // onboarding:activate
+    onboardingActivate: (id: string) => `/api/clients/${id}/onboarding/activate`, // onboarding:activate
   },
   kyc: {
     monitor: "/api/kyc/monitor", // clients:read
@@ -301,6 +306,12 @@ export const PERMISSIONS = {
   accountingPost: "accounting:post",
   adminUsers: "admin:users",
   adminRoles: "admin:roles",
+
+  // The onboarding process puts its two decisions on desks that do not build
+  // client files: legal approves the onboarding, finance executes the
+  // agreement and puts the client on the books.
+  onboardingApprove: "onboarding:approve",
+  onboardingActivate: "onboarding:activate",
 
   // The two risk assessments are owned by different people on purpose:
   // Compliance screens the entity and decides on it, the Accountant prepares

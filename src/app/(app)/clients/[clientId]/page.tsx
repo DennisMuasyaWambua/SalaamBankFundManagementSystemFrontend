@@ -8,10 +8,13 @@ import { Pill, StatusPill } from "@/components/ui/pill";
 import { BACKEND_ROUTES } from "@/lib/api/endpoints";
 import { getFromBackend } from "@/lib/api/server";
 import { clientDisplayName, formatDate } from "@/lib/format";
+import { stageLabel } from "@/lib/onboarding";
 import type { ClientKyc, ClientProfile, Eligibility } from "@/lib/types";
 import { ClientDocuments } from "./client-documents";
-import { DecisionActions, DeleteClientButton } from "./decision-actions";
+import { DeleteClientButton } from "./decision-actions";
 import { EditClientButton, KycPanel } from "./kyc-panel";
+import { OnboardingActions } from "./onboarding-actions";
+import { OnboardingProgress } from "./onboarding-progress";
 import { RiskPanel } from "./risk-panel";
 
 export const metadata: Metadata = { title: "Client | Salaam Fund Management" };
@@ -63,6 +66,8 @@ export default async function ClientPage({ params }: { params: Promise<{ clientI
           </>
         }
       />
+
+      <OnboardingProgress client={client} />
 
       <Grid cols={4}>
         <KpiCard
@@ -333,10 +338,23 @@ export default async function ClientPage({ params }: { params: Promise<{ clientI
                   : []),
                 ["Remarks", client.remarks],
                 ["Decision", <StatusPill key="status" status={client.onboarding_status} />],
+                ...(hardCopy
+                  ? []
+                  : ([["Onboarding stage", stageLabel(client.onboarding_stage)]] as Array<
+                      [string, ReactNode]
+                    >)),
+                ...(client.agreement_recorded_at
+                  ? ([
+                      ["Client agreement", client.agreement_reference],
+                      ["Agreement signed by", client.agreement_signatory],
+                      ["Agreement executed", formatDate(client.agreement_executed_on)],
+                      ["Customer mandate", client.mandate_reference],
+                    ] as Array<[string, ReactNode]>)
+                  : []),
               ]}
             />
             <div className="mt-3">
-              <DecisionActions
+              <OnboardingActions
                 client={client}
                 kyc={assessment}
                 eligibility={eligibility.data}

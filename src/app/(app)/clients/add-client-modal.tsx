@@ -710,9 +710,11 @@ export function ClientFormModal({
       Object.values(owner).some((value) => value.trim()),
     );
 
-    // A new client cannot be approved before the copies are filed, so the
-    // approval is held back and sent after the uploads.
-    const holdApproval = source === "NEW" && status === "ACTIVE";
+    // A client onboarded here has their decision made by the process, so this
+    // form never sends one: it would be refused, and the form has no business
+    // overwriting where the file has got to. A pre-existing client is still
+    // recorded directly, decision and all.
+    const recordsDecision = source === "HARD_COPY";
 
     return {
       client_type: clientType,
@@ -741,7 +743,7 @@ export function ClientFormModal({
       has_prior_investment_experience: hasExperience,
       declaration_accepted: declarationAccepted,
       terms_accepted: termsAccepted,
-      onboarding_status: holdApproval ? "PENDING" : status,
+      ...(recordsDecision ? { onboarding_status: status } : {}),
     };
   }
 
@@ -806,7 +808,9 @@ export function ClientFormModal({
         const client = await createClient(body);
         clientId = client.client_id;
         setCreatedId(clientId);
-        approveAfter = source === "NEW" && status === "ACTIVE";
+        // Only a pre-existing client is approved from this form; one
+        // onboarded here is approved by the process, from their own page.
+        approveAfter = source === "HARD_COPY" && status === "ACTIVE";
         setApprovalPending(approveAfter);
       }
       const failures = await uploadQueued(clientId);
@@ -1380,29 +1384,38 @@ export function ClientFormModal({
               <Field label="Remarks" full>
                 <Textarea rows={2} {...field("remarks")} />
               </Field>
-              <Field
-                label="Decision"
-                full
-                hint={
-                  source === "HARD_COPY"
-                    ? "Approval needs the Part B and Part C signatures recorded above. A hard-copy client is gated on neither KYC nor screening."
-                    : editing
-                      ? `Approval needs the Part B and Part C signatures, a file scoring ${KYC_APPROVAL_THRESHOLD}% on the KYC checklist, and a cleared compliance screening.`
-                      : `A new client is saved as pending: approval also needs a file scoring ${KYC_APPROVAL_THRESHOLD}% and a cleared compliance screening, which is run from their page once Part C is signed.`
-                }
-              >
-                <Select
-                  id="onboarding-onboarding_status"
-                  value={status}
-                  onChange={(event) => setStatus(event.target.value as OnboardingStatus)}
+              {source === "HARD_COPY" ? (
+                <Field
+                  label="Decision"
+                  full
+                  hint="Approval needs the Part B and Part C signatures recorded above. A pre-existing client is recorded rather than onboarded, so it is gated on neither KYC nor screening."
                 >
-                  {STATUSES.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
+                  <Select
+                    id="onboarding-onboarding_status"
+                    value={status}
+                    onChange={(event) => setStatus(event.target.value as OnboardingStatus)}
+                  >
+                    {STATUSES.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              ) : (
+                // A client onboarded here is approved by the process, not on
+                // this form: the officer submits the file, compliance screens
+                // and assesses it, legal approves and finance activates.
+                // Offering a decision to pick here would promise something the
+                // service refuses.
+                <Field label="Decision" full>
+                  <p className="muted mt-0 mb-0">
+                    Saved as pending. Once the file is complete, submit it for screening from the
+                    client&rsquo;s page — compliance screens and assesses them, legal approves, and
+                    finance executes the agreement and activates the client.
+                  </p>
+                </Field>
+              )}
             </FormGrid>
           </Section>
         </fieldset>

@@ -10,6 +10,7 @@ import type {
   KycDocumentType,
   KycMonitorRow,
   KycSweepSummary,
+  OnboardingDecision,
 } from "@/lib/types";
 
 /** POST /api/clients — the whole onboarding form in one call. */
@@ -32,6 +33,67 @@ export function updateClient(clientID: string, payload: ClientFormPayload) {
  */
 export function deleteClient(clientID: string) {
   return api.delete<void>(APP_ROUTES.proxy(BACKEND_ROUTES.clients.update(clientID)));
+}
+
+/* ---- The onboarding process ---- */
+
+/**
+ * POST /api/clients/{id}/onboarding/submit — the onboarding officer hands a
+ * captured file to compliance. Refused while the documents are incomplete,
+ * which is what keeps the file with the officer until it is ready.
+ */
+export function submitClientOnboarding(clientID: string) {
+  return api.post<ClientProfile>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.clients.onboardingSubmit(clientID)),
+    {},
+  );
+}
+
+/**
+ * POST /api/clients/{id}/onboarding/decision — legal's decision: approve the
+ * file, send it back to be put right, or decline the client. Approving hands
+ * it to finance; it does not activate the client.
+ */
+export function decideClientOnboarding(
+  clientID: string,
+  payload: { decision: OnboardingDecision; note?: string },
+) {
+  return api.post<ClientProfile>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.clients.onboardingDecision(clientID)),
+    payload,
+  );
+}
+
+/**
+ * POST /api/clients/{id}/onboarding/agreement — finance records the executed
+ * client agreement and the customer mandate against an approved file.
+ */
+export function recordClientAgreement(
+  clientID: string,
+  payload: {
+    agreement_reference: string;
+    agreement_signatory: string;
+    agreement_executed_on: string;
+    mandate_reference: string;
+    mandate_recorded_on?: string;
+  },
+) {
+  return api.post<ClientProfile>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.clients.onboardingAgreement(clientID)),
+    payload,
+  );
+}
+
+/**
+ * POST /api/clients/{id}/onboarding/activate — finance puts an approved
+ * client with an executed agreement on the books. The one move that makes a
+ * client ACTIVE.
+ */
+export function activateClientOnboarding(clientID: string) {
+  return api.post<ClientProfile>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.clients.onboardingActivate(clientID)),
+    {},
+  );
 }
 
 export function addBankAccount(

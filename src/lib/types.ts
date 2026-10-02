@@ -44,6 +44,24 @@ export type ClientType = "INDIVIDUAL" | "CORPORATE" | "PENSION";
 /** Part D decision: ACTIVE is approved, REJECTED is declined. */
 export type OnboardingStatus = "PENDING" | "ACTIVE" | "SUSPENDED" | "REJECTED";
 /**
+ * The stages of "1.1 Client Onboarding Process", in the order a file moves
+ * through them. The onboarding officer captures and submits it, compliance
+ * screens then assesses, legal approves, and finance executes the agreement
+ * and activates — so a file is handed between desks rather than decided by
+ * whoever happens to be editing it.
+ */
+export type OnboardingStage =
+  | "CAPTURE"
+  | "SCREENING"
+  | "RISK_ASSESSMENT"
+  | "LEGAL_APPROVAL"
+  | "ACTIVATION"
+  | "ACTIVE"
+  | "ON_HOLD"
+  | "REJECTED";
+/** What legal records against a file in front of it. */
+export type OnboardingDecision = "APPROVE" | "REMEDIATE" | "REJECT";
+/**
  * NEW: onboarded through the system's form, approved only once the file
  * scores 98% on the KYC checklist. HARD_COPY: a pre-existing client captured
  * from a paper file — approved on paper before the system existed, so not
@@ -209,6 +227,20 @@ export interface ClientProfile {
   date_received?: string | null;
   remarks?: string;
   onboarding_status: OnboardingStatus | string;
+  /** Where the file sits in the onboarding process, and whose move it is.
+   *  onboarding_status stays the outcome; this is the journey. */
+  onboarding_stage?: OnboardingStage | string;
+  /** Why the file was held or sent back, as the officer who did it put it. */
+  onboarding_stage_note?: string;
+  // Activation: the agreement and mandate finance executes once legal has
+  // approved, separate from the Part B declaration and Part C terms.
+  agreement_reference?: string;
+  agreement_signatory?: string;
+  agreement_executed_on?: string | null;
+  mandate_reference?: string;
+  mandate_recorded_on?: string | null;
+  agreement_recorded_by?: number | null;
+  agreement_recorded_at?: string | null;
   created_at?: string;
   updated_at?: string;
   individual_details?: ClientIndividualDetail | null;

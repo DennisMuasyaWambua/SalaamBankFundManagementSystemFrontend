@@ -9,6 +9,7 @@ import { APP_ROUTES, BACKEND_ROUTES, PERMISSIONS } from "@/lib/api/endpoints";
 import { ApiError, api } from "@/lib/api/http";
 import { useAuth } from "@/lib/auth/auth-context";
 import { shortId } from "@/lib/format";
+import { stageLabel, stageOwner } from "@/lib/onboarding";
 import type { ClientProfile, ClientSummary } from "@/lib/types";
 import { ClientFormModal } from "./add-client-modal";
 
@@ -60,8 +61,32 @@ const columns: Column<ClientSummary>[] = [
   { header: "AUM", cell: (row) => <Money kes={row.aum} />, align: "right" },
   { header: "KYC", cell: (row) => <KycCell client={row} /> },
   { header: "Risk", cell: (row) => row.risk_tolerance || "—" },
+  {
+    // Where the file has got to and who is holding it. A pre-existing client
+    // never entered the process, so there is no stage to show for them.
+    header: "Onboarding",
+    cell: (row) =>
+      row.onboarding_source === "HARD_COPY" ? (
+        <span className="muted">—</span>
+      ) : (
+        <OnboardingStageCell client={row} />
+      ),
+  },
   { header: "Status", cell: (row) => <StatusPill status={row.onboarding_status} /> },
 ];
+
+/** The stage, and underneath it the desk the file is waiting on. */
+function OnboardingStageCell({ client }: { client: ClientSummary }) {
+  const stage = client.onboarding_stage ?? "CAPTURE";
+  const owner = stageOwner(stage);
+  const tone = stage === "ON_HOLD" ? "amber" : stage === "REJECTED" ? "red" : stage === "ACTIVE" ? "green" : "blue";
+  return (
+    <>
+      <Pill tone={tone}>{stageLabel(stage)}</Pill>
+      {owner !== "—" ? <div className="muted mt-0.5 text-[11px]">with {owner}</div> : null}
+    </>
+  );
+}
 
 /** Completeness as the approval gate scores it, with what is holding it back. */
 export function KycCell({ client }: { client: ClientSummary }) {
