@@ -47,7 +47,21 @@ const columns: Column<ClientSummary>[] = [
       </>
     ),
   },
-  { header: "Type", cell: (row) => <StatusPill status={row.client_type} /> },
+  {
+    // Type and origin together: a foreign corporate and a local one are held
+    // to different documents, so the register says which this is.
+    header: "Type",
+    cell: (row) => (
+      <>
+        <StatusPill status={row.client_type} />
+        {row.client_origin === "FOREIGN" ? (
+          <div className="mt-0.5">
+            <Pill tone="blue">Foreign</Pill>
+          </div>
+        ) : null}
+      </>
+    ),
+  },
   {
     header: "Source",
     cell: (row) =>

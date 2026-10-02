@@ -331,6 +331,18 @@ export default async function ClientPage({ params }: { params: Promise<{ clientI
                     ? `Pre-existing client, hard-copy file ${client.legacy_file_reference || "—"}`
                     : "Onboarded through the system",
                 ],
+                [
+                  "Local or foreign",
+                  client.client_origin === "FOREIGN" ? (
+                    <Pill key="origin" tone="blue">
+                      {isIndividual ? "Foreign — non-resident" : "Foreign — incorporated abroad"}
+                    </Pill>
+                  ) : (
+                    <Pill key="origin" tone="grey">
+                      {isIndividual ? "Local — resident" : "Local — incorporated in Kenya"}
+                    </Pill>
+                  ),
+                ],
                 ...(hardCopy
                   ? ([
                       ["Originally onboarded", formatDate(client.original_onboarding_date)],

@@ -20,6 +20,7 @@ import { useAuth } from "@/lib/auth/auth-context";
 import type {
   BeneficialOwnerPayload,
   ClientFormPayload,
+  ClientOrigin,
   ClientProfile,
   ClientType,
   InvestmentHorizon,
@@ -188,15 +189,33 @@ type DocumentSlot = {
   expires?: boolean;
 };
 
-function documentSlots(clientType: ClientType, owners: Owner[]): DocumentSlot[] {
+/**
+ * The copies a client of this type and origin is asked for. It mirrors the
+ * service's own checklist: a KRA PIN certificate is a Kenyan tax registration
+ * and a CR12 comes from the Kenyan registry, so a foreign client is offered
+ * neither slot — an upload against one would be refused anyway, and a slot
+ * that cannot be filled reads as a file that can never be completed.
+ */
+function documentSlots(
+  clientType: ClientType,
+  origin: ClientOrigin,
+  owners: Owner[],
+): DocumentSlot[] {
+  const foreign = origin === "FOREIGN";
+  const kraSlot: DocumentSlot[] = foreign
+    ? []
+    : [{ key: "kra", type: "KRA PIN Certificate", label: "KRA PIN certificate" }];
+
   if (clientType === "INDIVIDUAL") {
     return [
-      { key: "kra", type: "KRA PIN Certificate", label: "KRA PIN certificate" },
+      ...kraSlot,
       {
         key: "id",
         type: "National ID / Passport",
-        label: "Copy of national ID / passport",
-        hint: "Front and back of the ID, or the passport's bio page. Enter the expiry so monitoring can watch it.",
+        label: foreign ? "Copy of passport" : "Copy of national ID / passport",
+        hint: foreign
+          ? "The passport's bio page. Enter the expiry so monitoring can watch it."
+          : "Front and back of the ID, or the passport's bio page. Enter the expiry so monitoring can watch it.",
         expires: true,
       },
       {
@@ -208,14 +227,21 @@ function documentSlots(clientType: ClientType, owners: Owner[]): DocumentSlot[] 
     ];
   }
   return [
-    { key: "kra", type: "KRA PIN Certificate", label: "KRA PIN certificate" },
-    {
-      key: "cr12",
-      type: "CR12",
-      label: "CR12",
-      hint: "Enter the date the CR12 is treated as stale so monitoring can flag it.",
-      expires: true,
-    },
+    ...kraSlot,
+    foreign
+      ? {
+          key: "coi",
+          type: "Certificate of Incorporation",
+          label: "Certificate of incorporation",
+          hint: "From the registrar of the country the company is incorporated in, in place of a CR12.",
+        }
+      : {
+          key: "cr12",
+          type: "CR12",
+          label: "CR12",
+          hint: "Enter the date the CR12 is treated as stale so monitoring can flag it.",
+          expires: true,
+        },
     ...owners.map((owner, index) => ({
       key: `director:${owner.uid}`,
       type: "Director / Beneficial Owner ID" as const,
@@ -243,6 +269,9 @@ const EMPTY_BANK = {
 type TextFields = Omit<
   ClientFormPayload,
   | "client_type"
+  // Picked in Section 1 and kept in its own state, since the residency
+  // answer in Section 2 sets it too.
+  | "client_origin"
   | "onboarding_source"
   | "beneficial_owners"
   | "bank_account"
@@ -349,6 +378,7 @@ function Checkbox({
 /** What the form starts from: blank for a new client, the file for an existing one. */
 type FormState = {
   clientType: ClientType;
+  origin: ClientOrigin;
   source: OnboardingSource;
   text: Record<TextField, string>;
   owners: Owner[];
@@ -366,6 +396,7 @@ type FormState = {
 function blankState(): FormState {
   return {
     clientType: "INDIVIDUAL",
+    origin: "LOCAL",
     source: "NEW",
     text: initialText(),
     owners: [],
@@ -440,6 +471,7 @@ function stateFrom(client: ClientProfile): FormState {
   const knownRisks: string[] = RISK_LEVELS.map((option) => option.value);
   return {
     clientType: (client.client_type as ClientType) || "INDIVIDUAL",
+    origin: (client.client_origin as ClientOrigin) || "LOCAL",
     source: client.onboarding_source === "HARD_COPY" ? "HARD_COPY" : "NEW",
     text,
     owners: (corporate?.beneficial_owners ?? []).map((owner) => ({
@@ -546,6 +578,7 @@ export function ClientFormModal({
 
   // Section 1
   const [clientType, setClientType] = useState<ClientType>(initial.clientType);
+  const [origin, setOrigin] = useState<ClientOrigin>(initial.origin);
   const [source, setSource] = useState<OnboardingSource>(initial.source);
   // Every text blank of Sections 2–3 and Parts B–D
   const [text, setText] = useState<Record<TextField, string>>(initial.text);
@@ -635,7 +668,7 @@ export function ClientFormModal({
   /** Sends every copy not yet uploaded, one at a time; returns how many failed. */
   async function uploadQueued(clientId: string): Promise<number> {
     let failures = 0;
-    for (const slot of documentSlots(clientType, owners)) {
+    for (const slot of documentSlots(clientType, origin, owners)) {
       for (const item of queued[slot.key] ?? []) {
         if (item.status === "uploaded") continue;
         const description = slot.describeEach ? descriptions[item.id]?.trim() : slot.description;
@@ -718,6 +751,7 @@ export function ClientFormModal({
 
     return {
       client_type: clientType,
+      client_origin: origin,
       onboarding_source: source,
       ...(filled as Partial<ClientFormPayload>),
       ...(isIndividual
@@ -918,6 +952,31 @@ export function ClientFormModal({
                 </Select>
               </Field>
               <Field
+                label="Local or foreign"
+                hint={
+                  origin === "FOREIGN"
+                    ? "A foreign client is not asked for a KRA PIN. A foreign company files its own registrar's certificate of incorporation in place of a CR12."
+                    : clientType === "INDIVIDUAL"
+                      ? "Follows the residency recorded in Section 2; change it there or here."
+                      : "A company incorporated in Kenya. Its file is held to a KRA PIN and a CR12."
+                }
+              >
+                <Select
+                  id="onboarding-client_origin"
+                  value={origin}
+                  onChange={(event) => setOrigin(event.target.value as ClientOrigin)}
+                >
+                  <option value="LOCAL">
+                    {clientType === "INDIVIDUAL" ? "Local — resident" : "Local — incorporated in Kenya"}
+                  </option>
+                  <option value="FOREIGN">
+                    {clientType === "INDIVIDUAL"
+                      ? "Foreign — non-resident"
+                      : "Foreign — incorporated outside Kenya"}
+                  </option>
+                </Select>
+              </Field>
+              <Field
                 label="Onboarding"
                 hint={SOURCES.find((option) => option.value === source)?.hint}
               >
@@ -965,8 +1024,23 @@ export function ClientFormModal({
                 <Field label="Nationality">
                   <Input {...field("nationality")} />
                 </Field>
-                <Field label="Residency">
-                  <Select {...field("residency_status")}>
+                <Field
+                  label="Residency"
+                  hint="Sets local or foreign in Section 1, which decides the documents asked for."
+                >
+                  <Select
+                    {...field("residency_status")}
+                    onChange={(event) => {
+                      field("residency_status").onChange(event);
+                      // The same question, asked where the form already asks
+                      // it: a foreign national is a foreign client, and the
+                      // Section 1 answer follows rather than being typed
+                      // twice. It stays editable there for the foreign
+                      // national resident in Kenya, who does hold a KRA PIN.
+                      if (event.target.value === "FOREIGN_NATIONAL") setOrigin("FOREIGN");
+                      if (event.target.value === "RESIDENT") setOrigin("LOCAL");
+                    }}
+                  >
                     <option value="">Select…</option>
                     <option value="RESIDENT">Resident</option>
                     <option value="FOREIGN_NATIONAL">Foreign national</option>
@@ -1435,7 +1509,7 @@ export function ClientFormModal({
             }
           >
             <div className="grid grid-cols-1 gap-3">
-              {documentSlots(clientType, owners).map((slot) => (
+              {documentSlots(clientType, origin, owners).map((slot) => (
                 <FileDropZone
                   key={slot.key}
                   label={slot.label}

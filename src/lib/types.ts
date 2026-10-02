@@ -108,6 +108,17 @@ export interface ClientIndividualDetail {
 }
 
 export type ResidencyStatus = "RESIDENT" | "FOREIGN_NATIONAL";
+/**
+ * Whether the client is domestic or foreign, asked of every client type. It
+ * decides which identity documents their file is held to: a KRA PIN is a
+ * Kenyan tax registration and a CR12 comes from the Kenyan companies
+ * registry, so a foreign client is asked for a passport and their own
+ * registrar's certificate instead.
+ *
+ * For an individual this follows from the residency recorded in Section 2;
+ * a company is local where it is incorporated in Kenya.
+ */
+export type ClientOrigin = "LOCAL" | "FOREIGN";
 
 export interface CorporateBeneficialOwner {
   owner_id: string;
@@ -164,6 +175,8 @@ export type KycDocumentType =
   | "KRA PIN Certificate"
   | "National ID / Passport"
   | "CR12"
+  /** A foreign company's own registrar's certificate, in place of a CR12. */
+  | "Certificate of Incorporation"
   | "Director / Beneficial Owner ID"
   | "Other";
 
@@ -203,6 +216,8 @@ export interface ClientProfile {
   user_id?: number | null;
   portal_user?: User | null;
   client_type: ClientType | string;
+  /** Section 1: domestic or foreign, and what the KYC checklist turns on. */
+  client_origin?: ClientOrigin | string;
   onboarding_source?: OnboardingSource | string;
   legacy_file_reference?: string;
   original_onboarding_date?: string | null;
@@ -502,6 +517,8 @@ export interface ClientFormPayload {
   clear?: string[];
   // Section 1
   client_type?: ClientType;
+  /** Left blank on an individual, it follows from residency_status below. */
+  client_origin?: ClientOrigin;
   onboarding_source?: OnboardingSource;
   legacy_file_reference?: string;
   original_onboarding_date?: string;
