@@ -529,8 +529,10 @@ body {
    header and footer. */
 
 /* Printing ------------------------------------------------------
-   The report pages (#print-area) print only their own content, with
-   "Salaam Investment Bank" repeated in the bottom margin of every page. */
+   The report pages (#print-area) print only their own content. The head of a
+   report carries the firm's mark alone; where the firm is registered and how
+   to reach it sit in the bottom margin of every printed page, the way a
+   letterhead's own footer carries them. */
 
 .print-footer {
   display: none;
@@ -542,13 +544,21 @@ body {
        statement alone runs to a dozen money columns — and portrait drops the
        right-hand ones off the edge of the page. */
     size: A4 landscape;
-    margin: 10mm 10mm 14mm;
+    /* Deeper than the old 14mm: the footer is now the firm's particulars
+       rather than one line of its name. */
+    margin: 10mm 10mm 20mm;
 
     @bottom-center {
-      content: "Salaam Investment Bank";
-      font-size: 10px;
-      color: #6b7280;
+      content: "Salaam Investment Bank (K) Ltd · Britam Tower, 19th Floor, Hospital Road, Upperhill, P.O. BOX 1405 - 00100, Nairobi, Kenya";
+      font-size: 8px;
+      color: #1b3f8b;
     }
+  }
+
+  /* @page already repeats the particulars in the bottom margin of every
+     page; the on-screen block would print them once more at the end. */
+  .report-footer {
+    display: none !important;
   }
 
   .no-print {

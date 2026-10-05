@@ -165,6 +165,8 @@ export const BACKEND_ROUTES = {
     holdingsCSV: (id: string) => `/api/funds/${id}/holdings.csv`, // funds:read
     holdingsExcel: (id: string) => `/api/funds/${id}/holdings.xlsx`, // funds:read
     holdingsPDF: (id: string) => `/api/funds/${id}/holdings.pdf`, // funds:read
+    /** The fund divided among the people who own it. */
+    unitHolders: (id: string) => `/api/funds/${id}/unit-holders`, // funds:read
   },
   custodians: {
     list: "/api/custodians", // portfolios:read

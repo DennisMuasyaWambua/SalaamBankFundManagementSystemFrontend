@@ -94,6 +94,11 @@ function placementName(source: ProfitReportSource): string {
 export function ProfitReportPanel({ report }: { report: PortfolioProfitReport }) {
   const [open, setOpen] = useState<string | null>(null);
   const general = report.scope === "general";
+  // Days under profit over the whole report. Read off the last period's
+  // running count rather than the total, which the combined schedule leaves
+  // at nought: one placement's days added to another's would count the same
+  // calendar month twice.
+  const totalDays = report.periods[report.periods.length - 1]?.cumulative_days ?? 0;
 
   if (report.periods.length === 0) {
     return (
@@ -167,6 +172,12 @@ export function ProfitReportPanel({ report }: { report: PortfolioProfitReport })
               <tr>
                 <th>{periodHeading(report.period)}</th>
                 <th>Covering</th>
+                <th
+                  className="text-right"
+                  title="Days held in the period — profit accrues by the day"
+                >
+                  Days
+                </th>
                 {COLUMNS.map((column) => (
                   <th key={column.header} className="text-right" title={column.title}>
                     {column.header}
@@ -195,6 +206,7 @@ export function ProfitReportPanel({ report }: { report: PortfolioProfitReport })
                       <td className="muted whitespace-nowrap">
                         {formatDate(period.start)} → {formatDate(period.end)}
                       </td>
+                      <td className="whitespace-nowrap text-right">{period.days}</td>
                       {COLUMNS.map((column) => (
                         <td
                           key={column.header}
@@ -228,6 +240,9 @@ export function ProfitReportPanel({ report }: { report: PortfolioProfitReport })
                                 .filter(Boolean)
                                 .join(" · ") || "—"}
                             </td>
+                            <td className="whitespace-nowrap text-right text-[12px]">
+                              {source.days}
+                            </td>
                             {COLUMNS.map((column) => (
                               <td
                                 key={column.header}
@@ -248,6 +263,7 @@ export function ProfitReportPanel({ report }: { report: PortfolioProfitReport })
               <tr className="font-semibold">
                 <td>Total</td>
                 <td />
+                <td className="whitespace-nowrap text-right">{totalDays}</td>
                 {COLUMNS.map((column) => (
                   <td key={column.header} className="whitespace-nowrap text-right">
                     <Money kes={column.pick(report.total)} />

@@ -17,6 +17,24 @@ export function resolveProfitPeriod(value: string | undefined): ProfitPeriodName
 }
 
 /**
+ * Who a report is being read for. The internal one is the detailed
+ * statement the desk works from — every tax and expense on its own line.
+ * The client one is the short version that goes out: what the client made,
+ * and nothing about the firm's own costs.
+ */
+export type ReportAudience = "internal" | "client";
+
+export const REPORT_AUDIENCES: Array<{ value: ReportAudience; label: string; hint: string }> = [
+  { value: "internal", label: "Internal", hint: "Detailed — every tax, fee and share" },
+  { value: "client", label: "Client", hint: "Brief — what the client earned" },
+];
+
+/** Reads the audience out of the URL, falling back to the internal view. */
+export function resolveReportAudience(value: string | undefined): ReportAudience {
+  return value === "client" ? "client" : "internal";
+}
+
+/**
  * The profit a client's holdings generated, or the whole book's when no
  * client is given, rolled up to the given period.
  */

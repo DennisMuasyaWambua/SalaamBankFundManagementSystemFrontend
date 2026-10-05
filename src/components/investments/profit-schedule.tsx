@@ -174,6 +174,11 @@ export function ProfitScheduleTable({
   // The dates a month covers matter while reading what was earned; once the
   // deductions are on screen they are only noise.
   const covering = active === "gross";
+  // Days held over the whole schedule. Taken from the last month's running
+  // count rather than from the total, which a combined schedule leaves at
+  // nought: adding one placement's days to another's would count a calendar
+  // month twice.
+  const totalDays = months[months.length - 1]?.cumulative_days ?? 0;
 
   return (
     <>
@@ -197,6 +202,17 @@ export function ProfitScheduleTable({
             <tr>
               <th>Month</th>
               {covering ? <th>Covering</th> : null}
+              <th className="text-right" title="Days held in the month — profit accrues by the day">
+                Days
+              </th>
+              {covering ? (
+                <th
+                  className="text-right"
+                  title="Days held from the start of the term to the end of this month"
+                >
+                  Days to date
+                </th>
+              ) : null}
               {columns.map((column) => (
                 <th key={column.header} className="text-right" title={column.title}>
                   {column.header}
@@ -213,6 +229,10 @@ export function ProfitScheduleTable({
                   <td className="whitespace-nowrap muted">
                     {formatDate(month.start)} → {formatDate(month.end)}
                   </td>
+                ) : null}
+                <td className="text-right whitespace-nowrap">{month.days}</td>
+                {covering ? (
+                  <td className="text-right whitespace-nowrap muted">{month.cumulative_days}</td>
                 ) : null}
                 {columns.map((column) => (
                   <td
@@ -235,6 +255,8 @@ export function ProfitScheduleTable({
           <tfoot>
             <tr className="font-semibold">
               <td>Total</td>
+              {covering ? <td /> : null}
+              <td className="text-right whitespace-nowrap">{totalDays}</td>
               {covering ? <td /> : null}
               {columns.map((column) => (
                 <td key={column.header} className="text-right whitespace-nowrap">

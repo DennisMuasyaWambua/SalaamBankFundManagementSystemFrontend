@@ -13,12 +13,15 @@ import type { ProfitPeriodName } from "@/lib/types";
 export function ProfitPeriodFilter({
   basePath,
   clientId,
+  view,
   active,
 }: {
   /** e.g. "/reports/portfolios". */
   basePath: string;
   /** Carried through so switching period does not drop the client scope. */
   clientId?: string;
+  /** Carried through so switching period does not drop the internal/client view. */
+  view?: string;
   active: ProfitPeriodName;
 }) {
   return (
@@ -30,6 +33,7 @@ export function ProfitPeriodFilter({
       {PROFIT_PERIODS.map((period) => {
         const query = new URLSearchParams();
         if (clientId) query.set("client", clientId);
+        if (view) query.set("view", view);
         query.set("period", period.value);
         const current = period.value === active;
 

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Card } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
 import { ESignPanel } from "@/components/sign/esign-panel";
-import { ReportLetterhead } from "@/components/reports/report-letterhead";
+import { ReportFooter, ReportLetterhead } from "@/components/reports/report-letterhead";
 import { KycStatementView } from "@/components/reports/kyc-statement-view";
 import { getKycStatementData } from "@/lib/reports/kyc-statement";
 
@@ -20,7 +20,6 @@ export default async function KycReportPage({ searchParams }: KycReportPageProps
 
   return (
     <div id="print-area">
-      <div className="print-footer">Salaam Investment Bank</div>
       <div id={REPORT_TARGET_ID}>
         <ReportLetterhead
           reportTitle={clientId ? "Salaam Client KYC Statement" : "Salaam KYC Statement"}
@@ -34,6 +33,7 @@ export default async function KycReportPage({ searchParams }: KycReportPageProps
           }
         />
         <KycStatementView data={data} />
+        <ReportFooter />
       </div>
 
       <Card title="Authorize & Sign" className="mt-3.5">

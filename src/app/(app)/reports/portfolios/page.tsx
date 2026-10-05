@@ -5,36 +5,67 @@ import { DataTable } from "@/components/ui/table";
 import { portfolioColumns } from "@/components/portfolios/portfolio-columns";
 import { AssetMixPie, AssetMixBar } from "@/components/reports/asset-mix-charts";
 import { ESignPanel } from "@/components/sign/esign-panel";
-import { ReportLetterhead } from "@/components/reports/report-letterhead";
+import { ReportFooter, ReportLetterhead } from "@/components/reports/report-letterhead";
 import { ClientPortfolioStatement } from "../../../../components/reports/client-portfolio-statement";
+import { ClientProfitStatement } from "@/components/reports/client-profit-statement";
 import { ProfitPeriodFilter } from "@/components/reports/profit-period-filter";
 import { ProfitReportPanel } from "@/components/reports/profit-report-panel";
+import { ReportAudienceToggle } from "@/components/reports/report-audience-toggle";
 import { formatKsh } from "@/lib/format";
 import { getPortfolioReportData } from "@/lib/reports/portfolio-report";
 import { getClientStatementData } from "@/lib/reports/client-statement";
-import { getProfitReport, resolveProfitPeriod } from "@/lib/reports/profit-report";
+import {
+  getProfitReport,
+  resolveProfitPeriod,
+  resolveReportAudience,
+} from "@/lib/reports/profit-report";
 export const metadata: Metadata = { title: "Portfolio Statement | Salaam Fund Management" };
 
 const REPORT_TARGET_ID = "portfolio-report-content";
 const REPORT_PATH = "/reports/portfolios";
 
 interface PortfolioReportPageProps {
-  searchParams: Promise<{ client?: string; period?: string }>;
+  searchParams: Promise<{ client?: string; period?: string; view?: string }>;
 }
 
 export default async function PortfolioReportPage({ searchParams }: PortfolioReportPageProps) {
-  const { client: clientId, period: requestedPeriod } = await searchParams;
+  const { client: clientId, period: requestedPeriod, view } = await searchParams;
   const period = resolveProfitPeriod(requestedPeriod);
+  const audience = resolveReportAudience(view);
+  const forClient = audience === "client";
   const { data: profit, error: profitError } = await getProfitReport(clientId, period);
+
+  const audienceToggle = (
+    <ReportAudienceToggle
+      basePath={REPORT_PATH}
+      clientId={clientId}
+      period={period}
+      active={audience}
+    />
+  );
 
   const profitSection = (
     <Card
-      title="Profit generated"
+      title={forClient ? "The profit your holdings earned" : "Profit generated"}
       className="mt-3.5"
-      action={<ProfitPeriodFilter basePath={REPORT_PATH} clientId={clientId} active={period} />}
+      action={
+        <div className="flex flex-wrap items-center gap-2">
+          <ProfitPeriodFilter
+            basePath={REPORT_PATH}
+            clientId={clientId}
+            view={audience}
+            active={period}
+          />
+          {audienceToggle}
+        </div>
+      }
     >
       {profit ? (
-        <ProfitReportPanel report={profit} />
+        forClient ? (
+          <ClientProfitStatement report={profit} />
+        ) : (
+          <ProfitReportPanel report={profit} />
+        )
       ) : (
         <p className="muted mt-0">{profitError ?? "The profit report could not be read."}</p>
       )}
@@ -46,15 +77,25 @@ export default async function PortfolioReportPage({ searchParams }: PortfolioRep
     const data = await getClientStatementData(clientId);
     return (
       <div id="print-area">
-        <div className="print-footer">Salaam Investment Bank</div>
         <div id={REPORT_TARGET_ID}>
-          <ReportLetterhead reportTitle="Salaam Client Portfolio Holdings Report" />
-          <PageHeader
-            title="Client Portfolio Statement"
-            description={`Holdings, asset allocation and the profit generated for ${data.clientName}.`}
+          <ReportLetterhead
+            reportTitle={
+              forClient ? "Salaam Client Profit Statement" : "Salaam Client Portfolio Holdings Report"
+            }
           />
-          <ClientPortfolioStatement data={data} />
+          <PageHeader
+            title={forClient ? "Your Profit Statement" : "Client Portfolio Statement"}
+            description={
+              forClient
+                ? `What ${data.clientName} earned, period by period.`
+                : `Holdings, asset allocation and the profit generated for ${data.clientName}.`
+            }
+          />
+          {/* The brief version is the profit and nothing else: a client
+              statement answers what they made, not how the book is kept. */}
+          {forClient ? null : <ClientPortfolioStatement data={data} />}
           {profitSection}
+          <ReportFooter />
         </div>
 
         <Card title="Authorize & Sign" className="mt-3.5">
@@ -74,25 +115,32 @@ export default async function PortfolioReportPage({ searchParams }: PortfolioRep
 
   return (
     <div id="print-area">
-      <div className="print-footer">Salaam Investment Bank</div>
       <div id={REPORT_TARGET_ID}>
-        <ReportLetterhead reportTitle="Salaam Portfolio Holdings Report" />
-
-        <PageHeader
-          title="Portfolio Statement"
-          description="Every portfolio in the register, each client's holdings broken down by asset class, then the profit the book generated."
+        <ReportLetterhead
+          reportTitle={forClient ? "Salaam Profit Statement" : "Salaam Portfolio Holdings Report"}
         />
 
-        <Card title="All portfolios" className="mt-3.5">
-          <DataTable
-            columns={portfolioColumns}
-            rows={portfolios}
-            rowKey={(row) => row.id}
-            empty="No portfolios yet."
-          />
-        </Card>
+        <PageHeader
+          title={forClient ? "Profit Statement" : "Portfolio Statement"}
+          description={
+            forClient
+              ? "What the book earned, period by period."
+              : "Every portfolio in the register, each client's holdings broken down by asset class, then the profit the book generated."
+          }
+        />
 
-        {clientGroups.map((group) => (
+        {forClient ? null : (
+          <Card title="All portfolios" className="mt-3.5">
+            <DataTable
+              columns={portfolioColumns}
+              rows={portfolios}
+              rowKey={(row) => row.id}
+              empty="No portfolios yet."
+            />
+          </Card>
+        )}
+
+        {(forClient ? [] : clientGroups).map((group) => (
           <Card key={group.clientId} title={group.clientName} className="mt-3.5">
             <div className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-3 text-[13px]">
               {group.portfolios.map((portfolio) => (
@@ -134,6 +182,7 @@ export default async function PortfolioReportPage({ searchParams }: PortfolioRep
         ))}
 
         {profitSection}
+        <ReportFooter />
       </div>
 
       <Card title="Authorize & Sign" className="mt-3.5">

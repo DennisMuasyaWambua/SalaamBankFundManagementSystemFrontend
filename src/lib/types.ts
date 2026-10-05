@@ -823,6 +823,55 @@ export interface ProfitScheduleFigures {
   firm_share: number;
 }
 
+/**
+ * One participant's position in a fund: the units they hold, what a unit is
+ * worth, and their share of what the fund earned.
+ */
+export interface FundUnitHolder {
+  client_id: string;
+  client_name: string;
+  portfolio_id: string | null;
+  units: number;
+  participation_pct: number;
+  unit_price: number;
+  /** Units × unit price at the last valuation. */
+  value: number;
+  joined_on: string;
+  exited_on: string | null;
+  active: boolean;
+  /** Movements inside the statement window, where one was given. */
+  joined_in_period: boolean;
+  exited_in_period: boolean;
+  profit_share: number;
+  profit_share_to_date: number;
+}
+
+/** GET /api/funds/{fundID}/unit-holders */
+export interface FundUnitHolderStatement {
+  fund_id: string;
+  fund_code: string;
+  fund_name: string;
+  /** The fund's base currency, which the unit price and valuation are in. */
+  currency: string;
+  /** Always KES: placements may span currencies and only one can be added up. */
+  profit_currency: string;
+  from: string;
+  as_of: string;
+  valuation_date: string;
+  net_asset_value: number;
+  total_units: number;
+  unit_price: number;
+  /** True where no final valuation stands behind the unit price. */
+  indicative: boolean;
+  fund_profit: ProfitScheduleFigures;
+  fund_profit_to_date: ProfitScheduleFigures;
+  /** What is left for the holders once the firm has taken its share. */
+  distributable: number;
+  distributable_to_date: number;
+  holder_count: number;
+  holders: FundUnitHolder[];
+}
+
 /** One month of a placement's term. */
 export interface ProfitScheduleMonth extends ProfitScheduleFigures {
   period: string;
@@ -830,6 +879,12 @@ export interface ProfitScheduleMonth extends ProfitScheduleFigures {
   start: string;
   end: string;
   cumulative_gross: number;
+  /**
+   * Days held from the start of the term to the end of this month. Profit
+   * accrues by the day, so this is the count the cumulative gross beside it
+   * was worked out over.
+   */
+  cumulative_days: number;
   /** True once the month ran to its end on or before the as-of date. */
   elapsed: boolean;
 }

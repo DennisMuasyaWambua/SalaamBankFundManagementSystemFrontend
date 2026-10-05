@@ -1,6 +1,7 @@
 import { BACKEND_ROUTES } from "@/lib/api/endpoints";
 import { getFromBackend } from "@/lib/api/server";
 import { isRec, num, pretty, str, toList, type Rec } from "@/components/reports/statement-parts";
+import type { FundUnitHolderStatement } from "@/lib/types";
 
 export interface HoldingRow {
   code: string;
@@ -20,6 +21,12 @@ export interface FundBlock {
   name: string;
   details: Array<{ label: string; value: string }>;
   participants: Rec[];
+  /**
+   * The fund divided among its unit holders. Null where the endpoint could
+   * not be read, in which case the statement falls back to the untyped
+   * participants list.
+   */
+  unitHolders: FundUnitHolderStatement | null;
   holdings: HoldingRow[];
   mix: Array<{ label: string; value: number }>;
   total: number;
@@ -134,9 +141,10 @@ export async function getFundStatementData(clientId?: string): Promise<FundState
       const id = str(f, ["id", "fund_id"]);
       if (!id) return null;
 
-      const [detailJson, holdingsJson] = await Promise.all([
+      const [detailJson, holdingsJson, unitHoldersJson] = await Promise.all([
         fetchJson(`/api/funds/${id}`),
         fetchJson(`/api/funds/${id}/holdings`),
+        fetchJson(BACKEND_ROUTES.funds.unitHolders(id)),
       ]);
       const detail: Rec = isRec(detailJson) ? detailJson : {};
       const fund: Rec = { ...f, ...(isRec(detail.fund) ? detail.fund : detail) };
@@ -182,11 +190,25 @@ export async function getFundStatementData(clientId?: string): Promise<FundState
         ["Permitted asset classes", permitted],
       ];
 
+      // Scoped to one client, the statement shows only their own holding of
+      // the fund — the other owners are none of their business — but the
+      // fund-level figures above it stay whole.
+      let unitHolders = (isRec(unitHoldersJson)
+        ? (unitHoldersJson as unknown as FundUnitHolderStatement)
+        : null);
+      if (unitHolders && clientId) {
+        unitHolders = {
+          ...unitHolders,
+          holders: unitHolders.holders.filter((holder) => holder.client_id === clientId),
+        };
+      }
+
       return {
         id,
         name,
         details: candidates.filter(([, v]) => v).map(([label, value]) => ({ label, value })),
         participants: participants.map((p) => ({ client_name: participantName(p), ...p })),
+        unitHolders,
         holdings,
         mix,
         total: holdings.reduce((sum, h) => sum + h.marketValue, 0),
