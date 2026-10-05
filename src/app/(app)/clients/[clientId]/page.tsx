@@ -9,7 +9,7 @@ import { BACKEND_ROUTES } from "@/lib/api/endpoints";
 import { getFromBackend } from "@/lib/api/server";
 import { clientDisplayName, formatDate } from "@/lib/format";
 import { stageLabel } from "@/lib/onboarding";
-import type { ClientKyc, ClientProfile, Eligibility } from "@/lib/types";
+import type { AmlAssessmentView, ClientKyc, ClientProfile, Eligibility } from "@/lib/types";
 import { ClientDocuments } from "./client-documents";
 import { DeleteClientButton } from "./decision-actions";
 import { EditClientButton, KycPanel } from "./kyc-panel";
@@ -27,10 +27,11 @@ export const metadata: Metadata = { title: "Client | Salaam Fund Management" };
  */
 export default async function ClientPage({ params }: { params: Promise<{ clientId: string }> }) {
   const { clientId } = await params;
-  const [profile, kyc, eligibility] = await Promise.all([
+  const [profile, kyc, eligibility, amlRisk] = await Promise.all([
     getFromBackend<ClientProfile>(BACKEND_ROUTES.clients.detail(clientId)),
     getFromBackend<ClientKyc>(BACKEND_ROUTES.clients.kyc(clientId)),
     getFromBackend<Eligibility>(BACKEND_ROUTES.clients.eligibility(clientId)),
+    getFromBackend<AmlAssessmentView[]>(BACKEND_ROUTES.amlRisk.forClient(clientId)),
   ]);
 
   if (profile.forbidden || !profile.data) {
@@ -105,7 +106,11 @@ export default async function ClientPage({ params }: { params: Promise<{ clientI
       </Grid>
 
       <div className="mt-3.5">
-        <RiskPanel clientID={clientId} eligibility={eligibility.data} />
+        <RiskPanel
+          clientID={clientId}
+          eligibility={eligibility.data}
+          amlAssessments={amlRisk.data ?? []}
+        />
       </div>
 
       {assessment && assessment.alerts.length > 0 ? (

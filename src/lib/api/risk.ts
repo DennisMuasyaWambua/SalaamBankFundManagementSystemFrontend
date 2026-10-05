@@ -1,6 +1,10 @@
 import { api } from "./http";
 import { APP_ROUTES, BACKEND_ROUTES } from "./endpoints";
 import type {
+  AmlAssessmentView,
+  AmlDimension,
+  AmlRiskFactor,
+  AmlRiskGrid,
   Eligibility,
   FinancialFiguresPayload,
   FinancialCheck,
@@ -310,5 +314,103 @@ export function rejectKycException(exceptionID: string, reason: string) {
 export function acknowledgeKycException(exceptionID: string) {
   return api.post<KycException>(
     APP_ROUTES.proxy(BACKEND_ROUTES.kycExceptions.acknowledge(exceptionID)),
+  );
+}
+
+/* ---- The customer AML/CFT/CPF assessment ---- */
+
+/** What a save may change on a draft. Ratings carry only what was touched. */
+export interface AmlAssessmentPayload {
+  entity_name?: string;
+  customer_type?: string;
+  nationality?: string;
+  identity_number?: string;
+  tax_number?: string;
+  nature_of_business?: string;
+  kyc_documents_received?: boolean;
+  source_of_wealth?: string;
+  introduced_by?: string;
+  next_review_date?: string;
+  monitoring_frequency?: string;
+  flags_raised?: string;
+  suspicious_transactions_filed?: string;
+  ratings?: Array<{ factor_code: string; rating: number; note?: string }>;
+}
+
+/**
+ * The weighted risk grid. Anyone who may read an assessment may read this —
+ * an assessor has to see what a factor counts for to rate it honestly — but
+ * the two writes below sit behind aml_risk:configure, which only
+ * administrators and the risk/compliance desk hold.
+ */
+export function getAmlRiskGrid(includeInactive = false) {
+  const suffix = includeInactive ? "?include_inactive=true" : "";
+  return api.get<AmlRiskGrid>(APP_ROUTES.proxy(BACKEND_ROUTES.amlRisk.factors) + suffix);
+}
+
+/** Retune one factor. */
+export function updateAmlRiskFactor(
+  factorID: string,
+  payload: {
+    name?: string;
+    description?: string;
+    weight?: number;
+    active?: boolean;
+    sort_order?: number;
+  },
+) {
+  return api.patch<AmlRiskFactor>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.amlRisk.updateFactor(factorID)),
+    payload,
+  );
+}
+
+/** Add a factor the template did not carry. */
+export function createAmlRiskFactor(payload: {
+  dimension: AmlDimension;
+  code: string;
+  name: string;
+  description?: string;
+  weight?: number;
+  sort_order?: number;
+}) {
+  return api.post<AmlRiskFactor>(APP_ROUTES.proxy(BACKEND_ROUTES.amlRisk.createFactor), payload);
+}
+
+/** A client's assessments, newest first. */
+export function listClientAmlAssessments(clientID: string) {
+  return api.get<AmlAssessmentView[]>(APP_ROUTES.proxy(BACKEND_ROUTES.amlRisk.forClient(clientID)));
+}
+
+/** Open an assessment, with the grid laid out and identification prefilled. */
+export function startAmlAssessment(clientID: string) {
+  return api.post<AmlAssessmentView>(APP_ROUTES.proxy(BACKEND_ROUTES.amlRisk.start(clientID)));
+}
+
+export function getAmlAssessment(assessmentID: string) {
+  return api.get<AmlAssessmentView>(APP_ROUTES.proxy(BACKEND_ROUTES.amlRisk.detail(assessmentID)));
+}
+
+/** Save the assessor's work. Rescored server-side on every save. */
+export function updateAmlAssessment(assessmentID: string, payload: AmlAssessmentPayload) {
+  return api.patch<AmlAssessmentView>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.amlRisk.update(assessmentID)),
+    payload,
+  );
+}
+
+/** Hand a finished assessment to the reviewer. Every factor must be rated. */
+export function submitAmlAssessment(assessmentID: string) {
+  return api.post<AmlAssessmentView>(APP_ROUTES.proxy(BACKEND_ROUTES.amlRisk.submit(assessmentID)));
+}
+
+/** The second pair of eyes. Never the officer who prepared it. */
+export function reviewAmlAssessment(
+  assessmentID: string,
+  payload: { decision: "APPROVE" | "REJECT"; designation?: string; note?: string },
+) {
+  return api.post<AmlAssessmentView>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.amlRisk.review(assessmentID)),
+    payload,
   );
 }

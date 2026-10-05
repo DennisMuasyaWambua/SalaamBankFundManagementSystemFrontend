@@ -131,6 +131,23 @@ export const BACKEND_ROUTES = {
       `/api/financial-risk/${id}/checks/${key}/evidence`, // financial_risk:assess (write) / :read (download)
     review: (id: string) => `/api/financial-risk/${id}/review`, // financial_risk:review
   },
+  /**
+   * The customer AML/CFT/CPF assessment, and the weighted factor grid it
+   * scores against. Reading the grid rides on aml_risk:read — an assessor
+   * has to see what each factor counts for — but changing it is held apart
+   * under aml_risk:configure.
+   */
+  amlRisk: {
+    factors: "/api/aml-risk/factors", // aml_risk:read
+    createFactor: "/api/aml-risk/factors", // aml_risk:configure
+    updateFactor: (id: string) => `/api/aml-risk/factors/${id}`, // aml_risk:configure
+    forClient: (clientID: string) => `/api/clients/${clientID}/aml-risk`, // aml_risk:read
+    start: (clientID: string) => `/api/clients/${clientID}/aml-risk`, // aml_risk:assess
+    detail: (id: string) => `/api/aml-risk/assessments/${id}`, // aml_risk:read
+    update: (id: string) => `/api/aml-risk/assessments/${id}`, // aml_risk:assess
+    submit: (id: string) => `/api/aml-risk/assessments/${id}/submit`, // aml_risk:assess
+    review: (id: string) => `/api/aml-risk/assessments/${id}/review`, // aml_risk:review
+  },
   /** The KYC override a new client below the threshold needs. */
   kycExceptions: {
     list: "/api/kyc-exceptions", // clients:read
@@ -324,6 +341,16 @@ export const PERMISSIONS = {
   financialRiskRead: "financial_risk:read",
   financialRiskAssess: "financial_risk:assess",
   financialRiskReview: "financial_risk:review",
+
+  // The customer AML/CFT/CPF assessment run at onboarding. Configuring the
+  // weighted grid it scores against is held apart from assessing against it:
+  // an assessor who could move the weights could make any customer come out
+  // wherever suited them, so only administrators and the risk/compliance
+  // desk hold aml_risk:configure.
+  amlRiskRead: "aml_risk:read",
+  amlRiskAssess: "aml_risk:assess",
+  amlRiskReview: "aml_risk:review",
+  amlRiskConfigure: "aml_risk:configure",
 
   kycExceptionRequest: "kyc:exception_request",
   kycExceptionApprove: "kyc:exception_approve",

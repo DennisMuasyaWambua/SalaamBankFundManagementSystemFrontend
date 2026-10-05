@@ -70,6 +70,15 @@ export const NAVIGATION: NavSection[] = [
         icon: "⌸",
         permission: PERMISSIONS.financialRiskRead,
       },
+      {
+        // The weighted grid every customer AML assessment scores against.
+        // Readable by anyone who assesses; editable only by an administrator
+        // or the risk/compliance desk.
+        label: "AML Risk Model",
+        href: "/risk/aml-model",
+        icon: "⚖",
+        permission: PERMISSIONS.amlRiskRead,
+      },
       { label: "KYC Monitoring", href: "/kyc", icon: "⚑", permission: PERMISSIONS.clientsRead },
       { label: "CMA / RBA Compliance", href: "/compliance", icon: "✓", permission: PERMISSIONS.complianceRead },
     ],

@@ -823,6 +823,127 @@ export interface ProfitScheduleFigures {
   firm_share: number;
 }
 
+/* ---- Customer AML/CFT/CPF risk assessment ---------------------------- */
+
+/** The four dimensions the assessment groups its factors under. */
+export type AmlDimension = "CUSTOMER" | "PRODUCT" | "GEOGRAPHIC" | "TRANSACTIONAL";
+
+/** Where an assessment has got to. */
+export type AmlAssessmentStatus = "DRAFT" | "SUBMITTED" | "REVIEWED" | "REJECTED";
+
+/**
+ * One line of the risk grid: what is rated, and what it counts for within
+ * its dimension. The weight is relative — the dimension divides by the total
+ * of its own weights — and only administrators and the risk/compliance desk
+ * may change it.
+ */
+export interface AmlRiskFactor {
+  id: string;
+  dimension: AmlDimension;
+  code: string;
+  name: string;
+  description: string;
+  weight: number;
+  active: boolean;
+  sort_order: number;
+  updated_by: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AmlDimensionWeights {
+  dimension: AmlDimension;
+  name: string;
+  factors: AmlRiskFactor[];
+  total_weight: number;
+}
+
+/** One row of the due diligence table the score lands in. */
+export interface AmlRiskBand {
+  level: "LOW" | "MEDIUM" | "HIGH";
+  range: string;
+  from: number;
+  to: number;
+  due_diligence: string;
+}
+
+/** GET /api/aml-risk/factors */
+export interface AmlRiskGrid {
+  dimensions: AmlDimensionWeights[];
+  bands: AmlRiskBand[];
+}
+
+/** One factor as a given assessment rated it, at the weight it then carried. */
+export interface AmlAssessmentRating {
+  id: string;
+  assessment_id: string;
+  factor_id: string;
+  factor_code: string;
+  dimension: AmlDimension;
+  factor_name: string;
+  weight: number;
+  /** 0 until rated; then 1 low, 2 medium, 3 high. */
+  rating: number;
+  note: string;
+  sort_order: number;
+}
+
+export interface AmlAssessedDimension {
+  dimension: AmlDimension;
+  name: string;
+  ratings: AmlAssessmentRating[];
+  total_weight: number;
+  score: number;
+}
+
+/** GET /api/aml-risk/assessments/{id} */
+export interface AmlAssessmentView {
+  id: string;
+  client_id: string;
+  client_name: string;
+
+  institution_name: string;
+  assessment_date: string;
+  assessed_by_id: number;
+  assessed_by: string;
+
+  entity_name: string;
+  customer_type: string;
+  nationality: string;
+  identity_number: string;
+  tax_number: string;
+  nature_of_business: string;
+  kyc_documents_received: boolean;
+  source_of_wealth: string;
+  introduced_by: string;
+
+  customer_score: number;
+  product_score: number;
+  geographic_score: number;
+  transactional_score: number;
+  total_score: number;
+  risk_level: "LOW" | "MEDIUM" | "HIGH" | "";
+  due_diligence: string;
+
+  next_review_date: string | null;
+  monitoring_frequency: string;
+  flags_raised: string;
+  suspicious_transactions_filed: string;
+
+  status: AmlAssessmentStatus;
+  submitted_at: string | null;
+  reviewed_by: number | null;
+  reviewed_by_name: string;
+  reviewer_designation: string;
+  reviewed_at: string | null;
+  review_note: string;
+
+  dimensions: AmlAssessedDimension[];
+  bands: AmlRiskBand[];
+  /** Factors added to the grid since this assessment was opened. */
+  unrated_factors: AmlRiskFactor[];
+}
+
 /**
  * One participant's position in a fund: the units they hold, what a unit is
  * worth, and their share of what the fund earned.
