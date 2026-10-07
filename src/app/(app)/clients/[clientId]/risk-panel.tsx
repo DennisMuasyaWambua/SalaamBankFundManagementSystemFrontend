@@ -14,7 +14,6 @@ import {
   approveKycException,
   rejectKycException,
   requestKycException,
-  startAmlAssessment,
   startScreening,
 } from "@/lib/api/risk";
 import { useAuth } from "@/lib/auth/auth-context";
@@ -51,7 +50,6 @@ export function RiskPanel({
   const [message, setMessage] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
   const [starting, setStarting] = useState(false);
-  const [startingAml, setStartingAml] = useState(false);
 
   if (!eligibility) {
     return (
@@ -66,7 +64,6 @@ export function RiskPanel({
 
   const canScreen = can(PERMISSIONS.complianceRiskScreen);
   const canRequestException = can(PERMISSIONS.kycExceptionRequest);
-  const canAssessAml = can(PERMISSIONS.amlRiskAssess);
   const { kyc, compliance, financial } = eligibility;
 
   // The one that counts is the latest reviewed; failing that, whatever is
@@ -85,19 +82,6 @@ export function RiskPanel({
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : "A screening could not be started");
       setStarting(false);
-    }
-  }
-
-  async function beginAmlAssessment() {
-    setStartingAml(true);
-    try {
-      const view = await startAmlAssessment(clientID);
-      router.push(`/risk/aml/${view.id}`);
-    } catch (cause) {
-      setError(
-        cause instanceof ApiError ? cause.message : "The assessment could not be started",
-      );
-      setStartingAml(false);
     }
   }
 
@@ -136,15 +120,6 @@ export function RiskPanel({
               <Link className="btn-secondary no-underline" href={`/risk/aml/${currentAml.id}`}>
                 Open the AML assessment
               </Link>
-            ) : canAssessAml ? (
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={beginAmlAssessment}
-                disabled={startingAml}
-              >
-                {startingAml ? "Starting…" : "Start the AML assessment"}
-              </button>
             ) : null}
             {!eligibility.advisory && !kyc.met && canRequestException ? (
               <button type="button" className="btn-secondary" onClick={() => setAsking(true)}>
@@ -206,7 +181,7 @@ export function RiskPanel({
                 ? `AML/CFT/CPF assessment — ${reviewedAml.risk_level.toLowerCase()} risk`
                 : openAml
                   ? `AML/CFT/CPF assessment — ${openAml.status.toLowerCase()}`
-                  : "AML/CFT/CPF assessment — not started"
+                  : "AML/CFT/CPF assessment — not yet computed"
             }
             detail={
               reviewedAml
@@ -220,8 +195,8 @@ export function RiskPanel({
                     .filter(Boolean)
                     .join(" · ")
                 : openAml
-                  ? "Prepared and reviewed before onboarding is approved"
-                  : "Run at onboarding, against the firm's weighted risk grid"
+                  ? "Computed from the client's file; reviewed before onboarding is approved"
+                  : "Computed automatically once the client's details are saved"
             }
           />
           <Row

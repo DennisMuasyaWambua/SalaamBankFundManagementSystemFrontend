@@ -141,7 +141,9 @@ export const BACKEND_ROUTES = {
     factors: "/api/aml-risk/factors", // aml_risk:read
     createFactor: "/api/aml-risk/factors", // aml_risk:configure
     updateFactor: (id: string) => `/api/aml-risk/factors/${id}`, // aml_risk:configure
+    setRules: (id: string) => `/api/aml-risk/factors/${id}/rules`, // aml_risk:configure
     forClient: (clientID: string) => `/api/clients/${clientID}/aml-risk`, // aml_risk:read
+    /** Manual recompute — saving the onboarding form already triggers one. */
     start: (clientID: string) => `/api/clients/${clientID}/aml-risk`, // aml_risk:assess
     detail: (id: string) => `/api/aml-risk/assessments/${id}`, // aml_risk:read
     update: (id: string) => `/api/aml-risk/assessments/${id}`, // aml_risk:assess

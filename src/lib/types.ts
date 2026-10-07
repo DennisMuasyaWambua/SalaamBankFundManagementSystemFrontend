@@ -129,6 +129,8 @@ export interface CorporateBeneficialOwner {
   id_passport_number?: string;
   residential_address?: string;
   ownership_percentage?: number;
+  /** Feeds Political Exposure: any one owner being a PEP is enough. */
+  is_pep?: boolean;
 }
 
 /** Section 3 of the onboarding form; a pension scheme's disclosures live here too. */
@@ -263,6 +265,19 @@ export interface ClientProfile {
   bank_accounts?: ClientBankAccount[];
   documents?: KycDocumentChecklist[];
   investment_goals?: ClientInvestmentObjective[];
+  aml_profile?: ClientAmlProfile | null;
+}
+
+/** The AML/CFT/CPF risk inputs captured alongside the rest of the form. */
+export interface ClientAmlProfile {
+  client_id: string;
+  is_pep: boolean;
+  source_of_funds_category: SourceOfFundsCategory | "";
+  expected_product: ExpectedProduct | "";
+  transaction_countries: string;
+  expected_activity_amount: number;
+  transaction_pattern: TransactionPattern | "";
+  updated_at: string;
 }
 
 export interface IPSMandate {
@@ -500,7 +515,54 @@ export interface BeneficialOwnerPayload {
   id_passport_number?: string;
   residential_address?: string;
   ownership_percentage?: number;
+  /** Feeds the Political Exposure factor: any one owner being a PEP is enough. */
+  is_pep?: boolean;
 }
+
+/** One of SourceOfFundsCategories — a classification, not a risk judgement. */
+export type SourceOfFundsCategory =
+  | "SALARY"
+  | "BUSINESS_INCOME"
+  | "INVESTMENT_INCOME"
+  | "INHERITANCE_GIFT"
+  | "SHAREHOLDERS_FUNDS"
+  | "LOAN_BORROWING"
+  | "SALE_OF_ASSETS"
+  | "PENSION_RETIREMENT"
+  | "OTHER";
+
+export const SOURCE_OF_FUNDS_CATEGORIES: SourceOfFundsCategory[] = [
+  "SALARY",
+  "BUSINESS_INCOME",
+  "INVESTMENT_INCOME",
+  "INHERITANCE_GIFT",
+  "SHAREHOLDERS_FUNDS",
+  "LOAN_BORROWING",
+  "SALE_OF_ASSETS",
+  "PENSION_RETIREMENT",
+  "OTHER",
+];
+
+/** One of ExpectedProducts — the same instrument codes used across the book. */
+export type ExpectedProduct = "FD" | "SK" | "UT" | "EQ" | "PR" | "OTHER";
+
+export const EXPECTED_PRODUCTS: Array<{ value: ExpectedProduct; label: string }> = [
+  { value: "FD", label: "Fixed Deposit" },
+  { value: "SK", label: "Sukuk" },
+  { value: "UT", label: "Unit Trust" },
+  { value: "EQ", label: "Equity" },
+  { value: "PR", label: "Property" },
+  { value: "OTHER", label: "Other / multiple" },
+];
+
+export type TransactionPattern = "REGULAR" | "LUMP_SUM" | "IRREGULAR" | "OTHER";
+
+export const TRANSACTION_PATTERNS: TransactionPattern[] = [
+  "REGULAR",
+  "LUMP_SUM",
+  "IRREGULAR",
+  "OTHER",
+];
 
 /**
  * The CLIENT ONBOARDING FORM as the API takes it — one field per blank, in
@@ -562,6 +624,19 @@ export interface ClientFormPayload {
   // Both sections
   kra_pin?: string;
   source_of_funds?: string;
+
+  // AML/CFT/CPF risk inputs. Fixed classification buckets, not risk
+  // judgements — saving the form recomputes the customer's AML/CFT/CPF
+  // assessment from whichever of these are filled in. is_pep here is the
+  // client's (or, for a corporate, the primary contact's) own flag; each
+  // beneficial owner carries their own on BeneficialOwnerPayload.
+  is_pep?: boolean;
+  source_of_funds_category?: SourceOfFundsCategory | "";
+  expected_product?: ExpectedProduct | "";
+  transaction_countries?: string;
+  expected_activity_amount?: number;
+  transaction_pattern?: TransactionPattern | "";
+
   bank_account?: {
     bank_name: string;
     account_name?: string;
@@ -837,6 +912,21 @@ export type AmlAssessmentStatus = "DRAFT" | "SUBMITTED" | "REVIEWED" | "REJECTED
  * of its own weights — and only administrators and the risk/compliance desk
  * may change it.
  */
+/** How a factor's rating is computed from the client's own data. */
+export type AmlRuleType = "LOOKUP" | "THRESHOLD";
+
+/** One row of a factor's scoring table — the firm's own risk policy. */
+export interface AmlRiskFactorRule {
+  id: string;
+  factor_id: string;
+  /** LOOKUP only: matched case-insensitively, trimmed. */
+  match_value: string;
+  /** THRESHOLD only: inclusive upper bound; null is the catch-all band. */
+  upper_bound: number | null;
+  rating: number;
+  sort_order: number;
+}
+
 export interface AmlRiskFactor {
   id: string;
   dimension: AmlDimension;
@@ -844,6 +934,10 @@ export interface AmlRiskFactor {
   name: string;
   description: string;
   weight: number;
+  rule_type: AmlRuleType;
+  /** Applied when the captured value matches nothing in rules. */
+  default_rating: number;
+  rules: AmlRiskFactorRule[];
   active: boolean;
   sort_order: number;
   updated_by: number | null;
@@ -882,9 +976,10 @@ export interface AmlAssessmentRating {
   dimension: AmlDimension;
   factor_name: string;
   weight: number;
-  /** 0 until rated; then 1 low, 2 medium, 3 high. */
+  /** 1 low, 2 medium, 3 high — always computed, never hand-picked. */
   rating: number;
-  note: string;
+  /** What the rating was computed from, e.g. "Computed from CORPORATE". */
+  basis: string;
   sort_order: number;
 }
 
@@ -940,8 +1035,6 @@ export interface AmlAssessmentView {
 
   dimensions: AmlAssessedDimension[];
   bands: AmlRiskBand[];
-  /** Factors added to the grid since this assessment was opened. */
-  unrated_factors: AmlRiskFactor[];
 }
 
 /**

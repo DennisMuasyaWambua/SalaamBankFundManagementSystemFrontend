@@ -5,6 +5,7 @@ import type {
   AmlDimension,
   AmlRiskFactor,
   AmlRiskGrid,
+  AmlRuleType,
   Eligibility,
   FinancialFiguresPayload,
   FinancialCheck,
@@ -317,44 +318,41 @@ export function acknowledgeKycException(exceptionID: string) {
   );
 }
 
-/* ---- The customer AML/CFT/CPF assessment ---- */
+/* ---- The customer AML/CFT/CPF assessment ----
+   Every rating on it is computed from the client's own file against the
+   rules below — saving the onboarding form is what scores it. Nothing here
+   lets an assessor pick a rating by hand; what is left to fill in by hand is
+   the identification detail the client's file does not carry, and the
+   monitoring/review block. */
 
-/** What a save may change on a draft. Ratings carry only what was touched. */
+/** What the assessor may still change on a draft by hand. */
 export interface AmlAssessmentPayload {
-  entity_name?: string;
-  customer_type?: string;
-  nationality?: string;
-  identity_number?: string;
-  tax_number?: string;
-  nature_of_business?: string;
-  kyc_documents_received?: boolean;
-  source_of_wealth?: string;
   introduced_by?: string;
   next_review_date?: string;
   monitoring_frequency?: string;
   flags_raised?: string;
   suspicious_transactions_filed?: string;
-  ratings?: Array<{ factor_code: string; rating: number; note?: string }>;
 }
 
 /**
  * The weighted risk grid. Anyone who may read an assessment may read this —
  * an assessor has to see what a factor counts for to rate it honestly — but
- * the two writes below sit behind aml_risk:configure, which only
- * administrators and the risk/compliance desk hold.
+ * the writes below sit behind aml_risk:configure, which only administrators
+ * and the risk/compliance desk hold.
  */
 export function getAmlRiskGrid(includeInactive = false) {
   const suffix = includeInactive ? "?include_inactive=true" : "";
   return api.get<AmlRiskGrid>(APP_ROUTES.proxy(BACKEND_ROUTES.amlRisk.factors) + suffix);
 }
 
-/** Retune one factor. */
+/** Retune one factor's weight, default rating or active state. */
 export function updateAmlRiskFactor(
   factorID: string,
   payload: {
     name?: string;
     description?: string;
     weight?: number;
+    default_rating?: number;
     active?: boolean;
     sort_order?: number;
   },
@@ -365,6 +363,21 @@ export function updateAmlRiskFactor(
   );
 }
 
+/**
+ * Replace a factor's whole scoring table — the firm's policy for what counts
+ * as low, medium or high within whatever the factor reads. Taken as a whole
+ * set, same as the weights draft.
+ */
+export function setAmlRiskFactorRules(
+  factorID: string,
+  rules: Array<{ match_value?: string; upper_bound?: number | null; rating: number }>,
+) {
+  return api.put<AmlRiskFactor>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.amlRisk.setRules(factorID)),
+    rules,
+  );
+}
+
 /** Add a factor the template did not carry. */
 export function createAmlRiskFactor(payload: {
   dimension: AmlDimension;
@@ -372,6 +385,8 @@ export function createAmlRiskFactor(payload: {
   name: string;
   description?: string;
   weight?: number;
+  rule_type?: AmlRuleType;
+  default_rating?: number;
   sort_order?: number;
 }) {
   return api.post<AmlRiskFactor>(APP_ROUTES.proxy(BACKEND_ROUTES.amlRisk.createFactor), payload);
@@ -382,8 +397,13 @@ export function listClientAmlAssessments(clientID: string) {
   return api.get<AmlAssessmentView[]>(APP_ROUTES.proxy(BACKEND_ROUTES.amlRisk.forClient(clientID)));
 }
 
-/** Open an assessment, with the grid laid out and identification prefilled. */
-export function startAmlAssessment(clientID: string) {
+/**
+ * Rescans the client's current file and recomputes their assessment.
+ * Saving the onboarding form already does this — this is a manual refresh,
+ * for when the risk desk retunes a rule and an existing draft should pick up
+ * the new policy without the clerk resaving the form.
+ */
+export function recomputeAmlAssessment(clientID: string) {
   return api.post<AmlAssessmentView>(APP_ROUTES.proxy(BACKEND_ROUTES.amlRisk.start(clientID)));
 }
 
@@ -391,7 +411,7 @@ export function getAmlAssessment(assessmentID: string) {
   return api.get<AmlAssessmentView>(APP_ROUTES.proxy(BACKEND_ROUTES.amlRisk.detail(assessmentID)));
 }
 
-/** Save the assessor's work. Rescored server-side on every save. */
+/** Save the assessor's notes — identification detail and the monitoring block. */
 export function updateAmlAssessment(assessmentID: string, payload: AmlAssessmentPayload) {
   return api.patch<AmlAssessmentView>(
     APP_ROUTES.proxy(BACKEND_ROUTES.amlRisk.update(assessmentID)),

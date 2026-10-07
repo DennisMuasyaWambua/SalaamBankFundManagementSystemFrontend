@@ -8,6 +8,7 @@ import { Pill, type PillTone } from "@/components/ui/pill";
 import { PERMISSIONS } from "@/lib/api/endpoints";
 import { ApiError } from "@/lib/api/http";
 import {
+  recomputeAmlAssessment,
   reviewAmlAssessment,
   submitAmlAssessment,
   updateAmlAssessment,
@@ -20,16 +21,17 @@ import type { AmlAssessmentView } from "@/lib/types";
 /**
  * One customer AML/CFT/CPF risk assessment.
  *
- * Each factor is rated 1 low, 2 medium or 3 high. A dimension's score is the
- * weighted mean of its factors — so a factor the risk desk has weighted
- * heavily moves its dimension further — and the four dimensions added give a
- * total between 4 and 12, which falls into the band that decides the due
- * diligence the customer is taken on under.
+ * Every rating on it is computed, not picked: each factor reads one field of
+ * the client's own captured data and looks it up against that factor's rule
+ * table. A dimension's score is the weighted mean of its factors, and the
+ * four dimensions added give a total between 4 and 12, which falls into the
+ * band that decides the due diligence the customer is taken on under.
  *
- * The weights are shown but never editable here. They are the firm's
- * calibration of its own model, set on the AML risk model screen by
- * administrators and the risk/compliance desk; an assessor who could move
- * them could make any customer score whatever suited.
+ * Saving the client's onboarding details recomputes this whole document, so
+ * nothing on it is editable except the identification detail the client's
+ * file does not carry (who introduced them) and the monitoring/review block.
+ * To change a rating, correct the client's file and save it, or — if the
+ * figure itself looks wrong — retune the rule on the AML Risk Model screen.
  */
 
 const LEVEL_TONES: Record<string, PillTone> = {
@@ -51,7 +53,7 @@ const RATING_LABELS: Record<number, string> = {
   3: "3 · High",
 };
 
-const IDENTIFICATION_FIELDS = [
+const IDENTIFICATION_FIELDS: Array<[keyof AmlAssessmentView, string]> = [
   ["entity_name", "Full name / entity name"],
   ["customer_type", "Customer type"],
   ["nationality", "Nationality / country of incorporation"],
@@ -59,8 +61,7 @@ const IDENTIFICATION_FIELDS = [
   ["tax_number", "KRA no. / TIN"],
   ["nature_of_business", "Nature of business"],
   ["source_of_wealth", "Source of wealth / funds"],
-  ["introduced_by", "Introduced by"],
-] as const;
+];
 
 const MONITORING_FREQUENCIES = ["Annually", "Semi-annually", "Quarterly", "Monthly"];
 
@@ -78,16 +79,6 @@ export function AmlAssessment({ assessment }: { assessment: AmlAssessmentView })
   // The officer who prepared it is not the one who reviews it; the server
   // enforces this too, so the button is hidden rather than left to fail.
   const ownWork = user?.id === assessment.assessed_by_id;
-
-  const rated = assessment.dimensions.reduce(
-    (count, dimension) => count + dimension.ratings.filter((row) => row.rating > 0).length,
-    0,
-  );
-  const total = assessment.dimensions.reduce(
-    (count, dimension) => count + dimension.ratings.length,
-    0,
-  );
-  const complete = rated === total && assessment.unrated_factors.length === 0;
 
   async function save(payload: AmlAssessmentPayload, done: string) {
     setBusy(true);
@@ -128,16 +119,16 @@ export function AmlAssessment({ assessment }: { assessment: AmlAssessmentView })
         <KpiCard
           label="Total score"
           value={assessment.total_score ? assessment.total_score.toFixed(2) : "—"}
-          hint={`${rated} of ${total} factor(s) rated · scale 4–12`}
+          hint="Computed from the client's file · scale 4–12"
         />
         <KpiCard
           label="Risk level"
           value={assessment.risk_level || "Not yet scored"}
           tone={assessment.risk_level === "LOW" ? "positive" : undefined}
-          hint={assessment.due_diligence || "Rate every factor to place the customer in a band"}
+          hint={assessment.due_diligence || "—"}
         />
         <KpiCard
-          label="Assessed by"
+          label="Computed by"
           value={assessment.assessed_by || "—"}
           hint={`${formatDate(assessment.assessment_date)} · ${assessment.institution_name}`}
         />
@@ -151,7 +142,7 @@ export function AmlAssessment({ assessment }: { assessment: AmlAssessmentView })
                 } on ${formatDate(assessment.reviewed_at)}`
               : awaitingReview
                 ? "Waiting on a second pair of eyes"
-                : "Being prepared"
+                : "Computed — recomputes on every save of the client's file"
           }
         />
       </Grid>
@@ -162,24 +153,34 @@ export function AmlAssessment({ assessment }: { assessment: AmlAssessmentView })
         className="mt-3.5"
         title="Risk assessment dimensions"
         action={
-          <span className="muted text-[11px]">
-            Weights are set on the AML risk model screen, not here
-          </span>
+          editable ? (
+            <button
+              type="button"
+              className="btn-secondary !py-1 !px-2 text-[11px]"
+              disabled={busy}
+              onClick={() =>
+                run(
+                  () => recomputeAmlAssessment(assessment.client_id),
+                  "Recomputed from the client's current file.",
+                  "Could not recompute the assessment",
+                )
+              }
+            >
+              Recompute now
+            </button>
+          ) : (
+            <span className="muted text-[11px]">Computed from the client&rsquo;s file</span>
+          )
         }
       >
         <p className="muted mt-0">
-          Rate every factor 1 (low), 2 (medium) or 3 (high). A dimension scores the weighted mean of
-          its factors, so a factor carrying more weight pulls its dimension further; the four
-          dimensions added give the total.
+          Every rating here is computed, not picked: each factor reads one field of the
+          client&rsquo;s file and looks it up against the policy set on the AML Risk Model
+          screen. A dimension scores the weighted mean of its factors, so a factor carrying more
+          weight pulls its dimension further; the four dimensions added give the total. To
+          change a rating, correct the client&rsquo;s file and save it — this document
+          recomputes from scratch every time.
         </p>
-
-        {assessment.unrated_factors.length ? (
-          <p className="mt-0 text-[12px]" style={{ color: "#b45309" }}>
-            Added to the grid since this assessment was opened, and not yet on it:{" "}
-            {assessment.unrated_factors.map((factor) => factor.name).join(", ")}. Open a fresh
-            assessment to rate against the current grid.
-          </p>
-        ) : null}
 
         <div className="flex flex-col gap-3">
           {assessment.dimensions.map((dimension) => (
@@ -202,20 +203,30 @@ export function AmlAssessment({ assessment }: { assessment: AmlAssessmentView })
                       </th>
                       <th className="text-right">Share</th>
                       <th>Rating</th>
-                      <th>Note</th>
+                      <th>Computed from</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {dimension.ratings.map((row) => (
-                      <RatingRow
-                        key={row.id}
-                        row={row}
-                        totalWeight={dimension.total_weight}
-                        editable={editable}
-                        busy={busy}
-                        onSave={save}
-                      />
-                    ))}
+                    {dimension.ratings.map((row) => {
+                      const share = dimension.total_weight > 0
+                        ? (row.weight / dimension.total_weight) * 100
+                        : 0;
+                      return (
+                        <tr key={row.id}>
+                          <td>
+                            <span className="font-semibold">{row.factor_name}</span>
+                          </td>
+                          <td className="text-right">{row.weight}</td>
+                          <td className="muted text-right">{share.toFixed(1)}%</td>
+                          <td>
+                            <Pill tone={row.rating === 1 ? "green" : row.rating === 2 ? "amber" : "red"}>
+                              {RATING_LABELS[row.rating] ?? "—"}
+                            </Pill>
+                          </td>
+                          <td className="muted text-[12px]">{row.basis || "—"}</td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -305,8 +316,7 @@ export function AmlAssessment({ assessment }: { assessment: AmlAssessmentView })
             <button
               type="button"
               className="btn-primary"
-              disabled={busy || !complete}
-              title={complete ? "" : "Every factor has to be rated first"}
+              disabled={busy}
               onClick={() =>
                 run(
                   () => submitAmlAssessment(assessment.id),
@@ -317,11 +327,6 @@ export function AmlAssessment({ assessment }: { assessment: AmlAssessmentView })
             >
               {busy ? "Working…" : "Submit for review"}
             </button>
-            {!complete ? (
-              <span className="muted ml-2 text-[12px]">
-                {total - rated} factor(s) still to rate.
-              </span>
-            ) : null}
           </div>
         ) : null}
 
@@ -337,8 +342,8 @@ export function AmlAssessment({ assessment }: { assessment: AmlAssessmentView })
                 run(
                   () => reviewAmlAssessment(assessment.id, payload),
                   payload.decision === "APPROVE"
-                    ? "Approved. The onboarding file moves on once the financial assessment is reviewed too."
-                    : "Rejected and sent back.",
+                    ? "Approved. The client moves to screening automatically once their KYC documents are complete too."
+                    : "Rejected. Correct the client's file and save it to recompute a fresh draft.",
                   "The decision could not be recorded",
                 )
               }
@@ -350,85 +355,8 @@ export function AmlAssessment({ assessment }: { assessment: AmlAssessmentView })
   );
 }
 
-/** One factor's row: its weight, its share of the dimension, and its rating. */
-function RatingRow({
-  row,
-  totalWeight,
-  editable,
-  busy,
-  onSave,
-}: {
-  row: AmlAssessmentView["dimensions"][number]["ratings"][number];
-  totalWeight: number;
-  editable: boolean;
-  busy: boolean;
-  onSave: (payload: AmlAssessmentPayload, done: string) => void;
-}) {
-  const [note, setNote] = useState(row.note);
-  const share = totalWeight > 0 ? (row.weight / totalWeight) * 100 : 0;
-
-  return (
-    <tr>
-      <td>
-        <span className="font-semibold">{row.factor_name}</span>
-      </td>
-      <td className="text-right">{row.weight}</td>
-      <td className="muted text-right">{share.toFixed(1)}%</td>
-      <td>
-        {editable ? (
-          <Select
-            className="w-auto"
-            value={row.rating > 0 ? String(row.rating) : ""}
-            disabled={busy}
-            onChange={(event) =>
-              onSave(
-                {
-                  ratings: [{ factor_code: row.factor_code, rating: Number(event.target.value), note }],
-                },
-                `${row.factor_name} rated.`,
-              )
-            }
-          >
-            <option value="">Not yet rated</option>
-            {[1, 2, 3].map((value) => (
-              <option key={value} value={value}>
-                {RATING_LABELS[value]}
-              </option>
-            ))}
-          </Select>
-        ) : row.rating > 0 ? (
-          <Pill tone={row.rating === 1 ? "green" : row.rating === 2 ? "amber" : "red"}>
-            {RATING_LABELS[row.rating]}
-          </Pill>
-        ) : (
-          <span className="muted">Not rated</span>
-        )}
-      </td>
-      <td>
-        {editable ? (
-          <Input
-            placeholder="Why this rating"
-            value={note}
-            disabled={busy || row.rating === 0}
-            onChange={(event) => setNote(event.target.value)}
-            onBlur={() => {
-              if (note !== row.note && row.rating > 0) {
-                onSave(
-                  { ratings: [{ factor_code: row.factor_code, rating: row.rating, note }] },
-                  "Note saved.",
-                );
-              }
-            }}
-          />
-        ) : (
-          <span className="muted">{row.note || "—"}</span>
-        )}
-      </td>
-    </tr>
-  );
-}
-
-/** The template's customer identification block. */
+/** The template's customer identification block — read-only, computed from
+ * the client's file, except for "introduced by" which the file never holds. */
 function IdentificationCard({
   assessment,
   editable,
@@ -440,11 +368,7 @@ function IdentificationCard({
   busy: boolean;
   onSave: (payload: AmlAssessmentPayload, done: string) => void;
 }) {
-  const [draft, setDraft] = useState<Record<string, string>>(() =>
-    Object.fromEntries(
-      IDENTIFICATION_FIELDS.map(([key]) => [key, String(assessment[key] ?? "")]),
-    ),
-  );
+  const [introducedBy, setIntroducedBy] = useState(assessment.introduced_by);
 
   return (
     <Card
@@ -457,28 +381,31 @@ function IdentificationCard({
       }
     >
       <p className="muted mt-0">
-        Taken from the client&rsquo;s own file when the assessment was opened, and kept as it stood:
-        a later edit to the client record does not reach back into a document already made.
+        Read off the client&rsquo;s own file at the moment this assessment was computed, so a later
+        edit to the client record does not reach back into a document already made.
       </p>
       <FormGrid>
         {IDENTIFICATION_FIELDS.map(([key, label]) => (
-          <Field key={key} label={label}>
-            {editable ? (
-              <Input
-                value={draft[key] ?? ""}
-                disabled={busy}
-                onChange={(event) => setDraft({ ...draft, [key]: event.target.value })}
-                onBlur={() => {
-                  if (draft[key] !== String(assessment[key] ?? "")) {
-                    onSave({ [key]: draft[key] } as AmlAssessmentPayload, `${label} saved.`);
-                  }
-                }}
-              />
-            ) : (
-              <span className="text-[13px]">{String(assessment[key] ?? "") || "—"}</span>
-            )}
+          <Field key={String(key)} label={label}>
+            <span className="text-[13px]">{String(assessment[key] ?? "") || "—"}</span>
           </Field>
         ))}
+        <Field label="Introduced by" hint="The client's file does not carry this — filled in by hand.">
+          {editable ? (
+            <Input
+              value={introducedBy}
+              disabled={busy}
+              onChange={(event) => setIntroducedBy(event.target.value)}
+              onBlur={() => {
+                if (introducedBy !== assessment.introduced_by) {
+                  onSave({ introduced_by: introducedBy }, "Introduced by saved.");
+                }
+              }}
+            />
+          ) : (
+            <span className="text-[13px]">{assessment.introduced_by || "—"}</span>
+          )}
+        </Field>
       </FormGrid>
     </Card>
   );

@@ -23,14 +23,22 @@ import type {
   ClientOrigin,
   ClientProfile,
   ClientType,
+  ExpectedProduct,
   InvestmentHorizon,
   InvestmentObjectiveName,
   KycDocumentType,
   OnboardingSource,
   OnboardingStatus,
   RiskTolerance,
+  SourceOfFundsCategory,
+  TransactionPattern,
 } from "@/lib/types";
-import { KYC_APPROVAL_THRESHOLD } from "@/lib/types";
+import {
+  EXPECTED_PRODUCTS,
+  KYC_APPROVAL_THRESHOLD,
+  SOURCE_OF_FUNDS_CATEGORIES,
+  TRANSACTION_PATTERNS,
+} from "@/lib/types";
 
 /*
  * The CLIENT ONBOARDING FORM, section by section. Section 1 picks the client
@@ -159,6 +167,8 @@ type Owner = {
   id_passport_number: string;
   residential_address: string;
   ownership_percentage: string;
+  /** Feeds Political Exposure: any one owner being a PEP is enough. */
+  is_pep: boolean;
 };
 
 let ownerSeq = 0;
@@ -170,6 +180,7 @@ const newOwner = (): Owner => ({
   id_passport_number: "",
   residential_address: "",
   ownership_percentage: "",
+  is_pep: false,
 });
 
 /**
@@ -284,6 +295,10 @@ type TextFields = Omit<
   | "company_seal_affixed"
   | "terms_accepted"
   | "onboarding_status"
+  // AML/CFT/CPF inputs kept in their own state: is_pep is a checkbox,
+  // expected_activity_amount a number, same reason as the fields above.
+  | "is_pep"
+  | "expected_activity_amount"
   // Not a field on the form but the list of fields an edit emptied, worked
   // out from what the form held when it opened.
   | "clear"
@@ -327,6 +342,10 @@ function initialText(): Record<TextField, string> {
     nature_of_business: "",
     kra_pin: "",
     source_of_funds: "",
+    source_of_funds_category: "",
+    expected_product: "",
+    transaction_countries: "",
+    transaction_pattern: "",
     other_objective: "",
     prior_investment_experience: "",
     declaration_signatory_name: "",
@@ -338,6 +357,15 @@ function initialText(): Record<TextField, string> {
     legacy_file_reference: "",
     original_onboarding_date: "",
   };
+}
+
+/** Renders a classification code ("BUSINESS_INCOME") the way a reader would say it. */
+function titleCaseOption(value: string): string {
+  return value
+    .toLowerCase()
+    .split("_")
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
 }
 
 function Section({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
@@ -391,6 +419,8 @@ type FormState = {
   sealAffixed: boolean;
   termsAccepted: boolean;
   status: OnboardingStatus;
+  isPEP: boolean;
+  expectedActivityAmount: string;
 };
 
 function blankState(): FormState {
@@ -409,6 +439,8 @@ function blankState(): FormState {
     sealAffixed: false,
     termsAccepted: false,
     status: "PENDING",
+    isPEP: false,
+    expectedActivityAmount: "",
   };
 }
 
@@ -453,6 +485,10 @@ function stateFrom(client: ClientProfile): FormState {
   put("nature_of_business", corporate?.nature_of_business);
   put("kra_pin", individual?.kra_pin ?? corporate?.kra_pin);
   put("source_of_funds", individual?.source_of_funds ?? corporate?.source_of_funds);
+  put("source_of_funds_category", client.aml_profile?.source_of_funds_category);
+  put("expected_product", client.aml_profile?.expected_product);
+  put("transaction_countries", client.aml_profile?.transaction_countries);
+  put("transaction_pattern", client.aml_profile?.transaction_pattern);
   put(
     "other_objective",
     client.investment_goals?.find((goal) => goal.objective_name === "Other")?.details,
@@ -485,6 +521,7 @@ function stateFrom(client: ClientProfile): FormState {
         owner.ownership_percentage === undefined || owner.ownership_percentage === null
           ? ""
           : String(owner.ownership_percentage),
+      is_pep: owner.is_pep ?? false,
     })),
     objectives: new Set(
       (client.investment_goals ?? []).map((goal) => goal.objective_name as InvestmentObjectiveName),
@@ -501,6 +538,13 @@ function stateFrom(client: ClientProfile): FormState {
     sealAffixed: client.company_seal_affixed ?? false,
     termsAccepted: client.terms_accepted ?? false,
     status: (client.onboarding_status as OnboardingStatus) || "PENDING",
+    isPEP: client.aml_profile?.is_pep ?? false,
+    expectedActivityAmount:
+      client.aml_profile?.expected_activity_amount === undefined ||
+      client.aml_profile?.expected_activity_amount === null ||
+      client.aml_profile?.expected_activity_amount === 0
+        ? ""
+        : String(client.aml_profile.expected_activity_amount),
   };
 }
 
@@ -597,6 +641,13 @@ export function ClientFormModal({
   const [authorisedConfirmed, setAuthorisedConfirmed] = useState(initial.authorisedConfirmed);
   const [sealAffixed, setSealAffixed] = useState(initial.sealAffixed);
   const [termsAccepted, setTermsAccepted] = useState(initial.termsAccepted);
+  // AML/CFT/CPF inputs: fixed classification buckets, not risk judgements —
+  // saving the form recomputes the customer's AML/CFT/CPF assessment from
+  // whichever of these, and the text ones above, are filled in.
+  const [isPEP, setIsPEP] = useState(initial.isPEP);
+  const [expectedActivityAmount, setExpectedActivityAmount] = useState(
+    initial.expectedActivityAmount,
+  );
   // Part D
   const [status, setStatus] = useState<OnboardingStatus>(initial.status);
   // Part D documents checklist: queued copies per slot, and the description
@@ -740,7 +791,7 @@ export function ClientFormModal({
 
     const bankFilled = Object.values(bank).some((value) => value.trim());
     const ownersFilled = owners.filter((owner) =>
-      Object.values(owner).some((value) => value.trim()),
+      Object.values(owner).some((value) => (typeof value === "string" ? value.trim() : value)),
     );
 
     // A client onboarded here has their decision made by the process, so this
@@ -766,6 +817,7 @@ export function ClientFormModal({
               ownership_percentage: owner.ownership_percentage.trim()
                 ? Number(owner.ownership_percentage)
                 : 0,
+              is_pep: owner.is_pep,
             })),
             authorised_signatory_confirmed: authorisedConfirmed,
             company_seal_affixed: sealAffixed,
@@ -778,6 +830,10 @@ export function ClientFormModal({
       declaration_accepted: declarationAccepted,
       terms_accepted: termsAccepted,
       ...(recordsDecision ? { onboarding_status: status } : {}),
+      is_pep: isPEP,
+      ...(expectedActivityAmount.trim()
+        ? { expected_activity_amount: Number(expectedActivityAmount) }
+        : {}),
     };
   }
 
@@ -1255,6 +1311,12 @@ export function ClientFormModal({
                         />
                       </Field>
                     </FormGrid>
+                    <Checkbox
+                      checked={owner.is_pep}
+                      onChange={(checked) => updateOwner(index, { is_pep: checked })}
+                    >
+                      This director / beneficial owner is a politically exposed person.
+                    </Checkbox>
                   </div>
                 ))}
               </div>
@@ -1373,6 +1435,95 @@ export function ClientFormModal({
                   <Textarea rows={2} {...field("prior_investment_experience")} />
                 </Field>
               ) : null}
+            </FormGrid>
+          </Section>
+
+          <Section
+            title="AML / CFT / CPF risk inputs"
+            note="Fixed classification buckets, not risk judgements — the risk desk sets what each one counts for on the AML Risk Model screen. Saving this form computes the customer's AML/CFT/CPF assessment from whichever of these are filled in."
+          >
+            <Checkbox id="onboarding-is_pep" checked={isPEP} onChange={setIsPEP}>
+              {isIndividual
+                ? "The client is a politically exposed person."
+                : "The primary contact is a politically exposed person."}
+              {!isIndividual
+                ? " Each director/beneficial owner has their own flag below."
+                : ""}
+            </Checkbox>
+            <FormGrid>
+              <Field label="Source of funds category">
+                <Select
+                  value={text.source_of_funds_category}
+                  onChange={(event) =>
+                    setText((current) => ({
+                      ...current,
+                      source_of_funds_category: event.target.value as SourceOfFundsCategory | "",
+                    }))
+                  }
+                >
+                  <option value="">Not classified</option>
+                  {SOURCE_OF_FUNDS_CATEGORIES.map((value) => (
+                    <option key={value} value={value}>
+                      {titleCaseOption(value)}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Product expected at onboarding">
+                <Select
+                  value={text.expected_product}
+                  onChange={(event) =>
+                    setText((current) => ({
+                      ...current,
+                      expected_product: event.target.value as ExpectedProduct | "",
+                    }))
+                  }
+                >
+                  <option value="">Not stated</option>
+                  {EXPECTED_PRODUCTS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field
+                label="Expected annual activity (KES)"
+                hint="What the client expects to place or move through the firm in a year."
+              >
+                <Input
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={expectedActivityAmount}
+                  onChange={(event) => setExpectedActivityAmount(event.target.value)}
+                />
+              </Field>
+              <Field label="How the client expects to transact">
+                <Select
+                  value={text.transaction_pattern}
+                  onChange={(event) =>
+                    setText((current) => ({
+                      ...current,
+                      transaction_pattern: event.target.value as TransactionPattern | "",
+                    }))
+                  }
+                >
+                  <option value="">Not stated</option>
+                  {TRANSACTION_PATTERNS.map((value) => (
+                    <option key={value} value={value}>
+                      {titleCaseOption(value)}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field
+                label="Other countries funds will move through"
+                full
+                hint="Besides the country of residence/incorporation above. Comma-separated."
+              >
+                <Input {...field("transaction_countries")} placeholder="e.g. Uganda, Tanzania" />
+              </Field>
             </FormGrid>
           </Section>
 
