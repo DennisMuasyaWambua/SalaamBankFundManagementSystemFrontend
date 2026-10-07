@@ -268,7 +268,7 @@ function FactorRows({
         </td>
         <td>
           <button type="button" className="btn-secondary !py-1 !px-2 text-[11px]" onClick={onToggle}>
-            {open ? "Hide rules" : `Rules (${factor.rules.length})`}
+            {open ? "Hide rules" : `Rules (${(factor.rules ?? []).length})`}
           </button>
         </td>
       </tr>
@@ -302,9 +302,12 @@ function RuleEditor({
 }) {
   const router = useRouter();
   const isThreshold = factor.rule_type === "THRESHOLD";
+  // The API may hand back no rules at all for a freshly created factor —
+  // normalised defensively here regardless of what the backend sends.
+  const existingRules = factor.rules ?? [];
   const [rows, setRows] = useState<AmlRiskFactorRule[]>(() =>
-    factor.rules.length
-      ? factor.rules.map((rule) => ({ ...rule }))
+    existingRules.length
+      ? existingRules.map((rule) => ({ ...rule }))
       : [
           isThreshold
             ? { id: "", factor_id: factor.id, match_value: "", upper_bound: null, rating: 2, sort_order: 0 }
