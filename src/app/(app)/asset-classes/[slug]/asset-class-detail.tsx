@@ -178,7 +178,7 @@ const placementColumns = (
   { header: "Placement", cell: (row) => row.counterparty || row.instrument_id },
   {
     header: "Amount",
-    cell: (row) => formatMoney(row.amount, row.currency || "KES"),
+    cell: (row) => formatMoney(row.amount, row.currency || "USD"),
     align: "right",
   },
   {

@@ -110,7 +110,7 @@ const columns = (currency: string): Column<AssetClassPlacement>[] => [
   { header: "Custodian", cell: (row) => row.custodian },
   {
     header: "Principal",
-    cell: (row) => formatMoney(row.amount, row.currency || "KES"),
+    cell: (row) => formatMoney(row.amount, row.currency || "USD"),
     align: "right",
   },
   {

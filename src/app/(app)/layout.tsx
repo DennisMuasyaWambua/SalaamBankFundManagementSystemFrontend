@@ -9,7 +9,7 @@ import { getLiveSession } from "@/lib/auth/live-session";
 import type { AssetClassRegister, ExchangeRateSet } from "@/lib/types";
 
 /** Every screen offers the same display currencies; the API tracks more. */
-const DISPLAY_CURRENCIES = ["USD"];
+const DISPLAY_CURRENCIES = ["KES"];
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   // Live rather than the cookie snapshot: a role assigned after sign-in must

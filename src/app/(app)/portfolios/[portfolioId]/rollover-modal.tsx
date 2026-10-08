@@ -59,7 +59,7 @@ function RolloverDialog({
   const [custodians, setCustodians] = useState<Custodian[]>([]);
   const [instrument, setInstrument] = useState(order.instrument_id);
   const [amount, setAmount] = useState(String(order.amount));
-  const [currency, setCurrency] = useState(order.currency || "KES");
+  const [currency, setCurrency] = useState(order.currency || "USD");
   const [priceRate, setPriceRate] = useState(order.price_rate ? String(order.price_rate) : "");
   const [placementDate, setPlacementDate] = useState(
     order.maturity_date ?? new Date().toISOString().slice(0, 10),
@@ -121,7 +121,7 @@ function RolloverDialog({
       open
       onClose={onClose}
       title={`Roll over ${order.counterparty || order.instrument_id}`}
-      description={`Closes this placement — ${formatMoney(order.amount, order.currency || "KES")} at ${(order.price_rate ?? 0).toFixed(2)}% — and raises its successor. The matured placement's own record is untouched; only its status changes.`}
+      description={`Closes this placement — ${formatMoney(order.amount, order.currency || "USD")} at ${(order.price_rate ?? 0).toFixed(2)}% — and raises its successor. The matured placement's own record is untouched; only its status changes.`}
       footer={
         <>
           <button type="button" className="btn-secondary" onClick={onClose}>

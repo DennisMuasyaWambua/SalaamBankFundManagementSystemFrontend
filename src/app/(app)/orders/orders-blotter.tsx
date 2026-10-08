@@ -101,7 +101,7 @@ const columns = (currency: string): Column<OrderSummary>[] => [
   { header: "Side", cell: (row) => row.side },
   {
     header: "Amount",
-    cell: (row) => formatMoney(row.amount, row.currency || "KES"),
+    cell: (row) => formatMoney(row.amount, row.currency || "USD"),
     align: "right",
   },
   {

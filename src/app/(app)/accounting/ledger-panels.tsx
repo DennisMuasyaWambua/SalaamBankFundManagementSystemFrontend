@@ -563,7 +563,7 @@ function AddAccountModal({
         </Field>
         <Field label="Currency" hint="MULTI where the account holds more than one.">
           <Select value={currency} onChange={(event) => setCurrency(event.target.value)}>
-            {["MULTI", "KES", "USD", "GBP", "EUR"].map((option) => (
+            {["MULTI", "USD", "KES", "GBP", "EUR"].map((option) => (
               <option key={option}>{option}</option>
             ))}
           </Select>

@@ -77,7 +77,7 @@ function EditPortfolioDialog({
   // than offered as fields to change.
   const financialsLocked =
     (portfolio.current_allocation_version ?? 0) > 0 || (portfolio.orders?.length ?? 0) > 0;
-  const [currency, setCurrency] = useState(portfolio.currency ?? "KES");
+  const [currency, setCurrency] = useState(portfolio.currency ?? "USD");
   const [placement, setPlacement] = useState(
     portfolio.placement_amount != null ? String(portfolio.placement_amount) : "",
   );
@@ -208,7 +208,7 @@ function EditPortfolioDialog({
               label="Currency"
               hint="Frozen: an allocation has been saved or an order raised against this placement."
             >
-              <p className="m-0 font-semibold">{portfolio.currency ?? "KES"}</p>
+              <p className="m-0 font-semibold">{portfolio.currency ?? "USD"}</p>
             </Field>
             <Field label="Placement amount" hint="Frozen for the same reason.">
               <p className="m-0 font-semibold">

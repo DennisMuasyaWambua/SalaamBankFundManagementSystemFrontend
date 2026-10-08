@@ -2646,8 +2646,8 @@ export interface FundView extends Fund {
   participant_count: number;
   class_mix: FundClassMixRow[];
   last_valuation?: FundValuation;
-  /** AUM converted from the fund's own base currency to shillings, live. */
-  aum_kes: number;
+  /** AUM converted from the fund's own base currency to US dollars, live. */
+  aum_usd: number;
 }
 
 /**

@@ -67,14 +67,23 @@ function RateNote() {
 
   if (!activeRate) return null;
 
-  const note = `1 ${activeRate.currency} = ${activeRate.kes_per_unit} ${BASE_CURRENCY} · ${rateSet?.source ?? ""}${
+  const baseRate = rateSet?.rates.find((rate) => rate.currency === BASE_CURRENCY);
+  // CBK quotes everything against the shilling, so the figure worth stating
+  // is the cross rate into the display currency, not the raw CBK number on
+  // its own — that number is "1 {currency} = N KES", not "= N {BASE}".
+  const crossRate =
+    baseRate && baseRate.kes_per_unit > 0 ? activeRate.kes_per_unit / baseRate.kes_per_unit : null;
+
+  const note = `1 ${activeRate.currency} = ${crossRate?.toFixed(4) ?? "?"} ${BASE_CURRENCY} (CBK: 1 ${
+    activeRate.currency
+  } = ${activeRate.kes_per_unit} KES) · ${rateSet?.source ?? ""}${
     rateSet?.fetched_at ? ` · retrieved ${new Date(rateSet.fetched_at).toLocaleString("en-KE")}` : ""
   }`;
 
   return (
     <span className="flex items-center gap-2">
       <span className="muted" title={note}>
-        CBK {activeRate.kes_per_unit} · {formatDate(activeRate.rate_date)}
+        {crossRate?.toFixed(4) ?? "—"} · {formatDate(activeRate.rate_date)}
       </span>
       {activeRate.stale ? (
         <Pill tone="amber">
@@ -86,12 +95,15 @@ function RateNote() {
 }
 
 /**
- * A shilling amount rendered in the display currency.
+ * A dollar amount rendered in the display currency.
  *
- * Takes the KES figure the API returned and converts for display only, so the
- * underlying number is never rounded into storage.
+ * Takes the USD figure the API returned and converts for display only, so
+ * the underlying number is never rounded into storage. The prop is still
+ * named `kes` — a holdover from when the books were kept in shillings — but
+ * every value passed through it is USD; renaming the prop at every one of
+ * its call sites is tracked separately from this currency change.
  */
-export function Money({ kes }: { kes: number }) {
+export function Money({ kes: amount }: { kes: number }) {
   const { currency, convert } = useCurrency();
-  return <>{formatMoney(convert(kes), currency)}</>;
+  return <>{formatMoney(convert(amount), currency)}</>;
 }

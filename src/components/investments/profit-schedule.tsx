@@ -298,7 +298,7 @@ function TermsNote({ terms, currency }: { terms: ProfitScheduleTerms; currency?:
 /* ---- One deposit ---- */
 
 export function DepositProfitSchedule({ schedule }: { schedule: FixedDepositProfitSchedule }) {
-  const currency = schedule.currency || "KES";
+  const currency = schedule.currency || "USD";
   const money = inCurrency(currency);
   const text = (value: number) => formatMoney(value, currency);
   return (
@@ -426,7 +426,7 @@ export function ClientProfitSchedule({ schedule }: { schedule: ClientFixedDeposi
       <Card className="mt-3.5" title="By placement">
         <div className="flex flex-col gap-2">
           {schedule.deposits.map((deposit) => {
-            const money = inCurrency(deposit.currency || "KES");
+            const money = inCurrency(deposit.currency || "USD");
             const open = openDeposit === deposit.order_id;
             return (
               <div key={deposit.order_id} className="border border-line rounded-lg p-3">

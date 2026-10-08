@@ -46,7 +46,7 @@ const columns: Column<PortfolioSummary>[] = [
   },
   {
     header: "Placed",
-    cell: (row) => formatMoney(row.placement_amount ?? 0, row.currency || "KES"),
+    cell: (row) => formatMoney(row.placement_amount ?? 0, row.currency || "USD"),
     align: "right",
   },
   { header: "AUM", cell: (row) => <Money kes={row.aum} />, align: "right" },

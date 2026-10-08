@@ -32,7 +32,7 @@ const OTHER_LABEL = "Other";
 type AllocationRow = ShareRow & { label: string };
 
 /** The dashboard offers shillings and dollars; the API tracks more. */
-const DISPLAY_CURRENCIES = ["USD"];
+const DISPLAY_CURRENCIES = ["KES"];
 
 /** Below this the ledger and the approved orders are treated as agreeing. */
 const RESIDUAL_TOLERANCE = 0.01;
@@ -279,11 +279,11 @@ export default async function DashboardPage() {
       </SplitGrid>
 
       <p className="muted mt-3.5 mb-0">
-        Balances are held in shillings. Selecting {DISPLAY_CURRENCIES.join(" or ")} converts the
+        Balances are held in US dollars. Selecting {DISPLAY_CURRENCIES.join(" or ")} converts the
         figures above for display at the Central Bank of Kenya&apos;s indicative mean rate for the
         date shown beside the selector — rates are published on business days, so a Monday shows
         Friday&apos;s. Nothing is stored converted.
-        {fx.error ? " The rate could not be reached, so only shillings are available." : ""}
+        {fx.error ? " The rate could not be reached, so only dollars are available." : ""}
       </p>
     </CurrencyProvider>
   );

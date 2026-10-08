@@ -21,7 +21,7 @@ const TYPES: TransactionType[] = [
   "JOURNAL",
 ];
 
-const CURRENCIES = ["KES", "USD", "GBP", "EUR"];
+const CURRENCIES = ["USD", "KES", "GBP", "EUR"];
 
 const ASSET_CLASSES = [
   "Sukuk",
@@ -69,7 +69,7 @@ export function TransactionModal({
   const [txnDate, setTxnDate] = useState(new Date().toISOString().slice(0, 10));
   const [portfolioId, setPortfolioId] = useState(portfolios[0]?.id ?? "");
   const [counterPortfolioId, setCounterPortfolioId] = useState("");
-  const [currency, setCurrency] = useState("KES");
+  const [currency, setCurrency] = useState("USD");
   const [amount, setAmount] = useState("");
   const [fxRate, setFxRate] = useState("1");
   const [reference, setReference] = useState("");
@@ -83,7 +83,7 @@ export function TransactionModal({
   const isJournal = type === "JOURNAL";
   const isTransfer = type === "TRANSFER";
   const isInvestment = type === "INVESTMENT";
-  const isForeign = currency !== "KES";
+  const isForeign = currency !== "USD";
 
   const counterOptions = portfolios.filter((option) => option.id !== portfolioId);
 
@@ -214,7 +214,7 @@ export function TransactionModal({
             value={currency}
             onChange={(event) => {
               setCurrency(event.target.value);
-              if (event.target.value === "KES") setFxRate("1");
+              if (event.target.value === "USD") setFxRate("1");
             }}
           >
             {CURRENCIES.map((option) => (

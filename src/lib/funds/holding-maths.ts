@@ -34,7 +34,7 @@ export const INSTRUMENTS: InstrumentRule[] = [
   { code: "PR", label: "Property", perHundred: false, rateRequired: false },
 ];
 
-export const CURRENCIES = ["KES", "USD", "GBP", "EUR"];
+export const CURRENCIES = ["USD", "KES", "GBP", "EUR"];
 
 export function instrumentRule(code: string): InstrumentRule {
   return INSTRUMENTS.find((row) => row.code === code) ?? INSTRUMENTS[0];
@@ -96,7 +96,7 @@ export function emptyLine(id: string, defaults: Partial<HoldingLine> = {}): Hold
     holding: "",
     marketPrice: "",
     averageCost: "",
-    currency: "KES",
+    currency: "USD",
     exchangeRate: "1",
     marketValue: "",
     bookValue: "",

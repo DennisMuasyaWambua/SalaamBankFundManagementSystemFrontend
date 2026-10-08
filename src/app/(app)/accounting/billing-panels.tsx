@@ -35,7 +35,7 @@ import type {
 import { ExportBar, MetricLine, Panel } from "./panel-shell";
 import { usePanelData } from "./use-panel-data";
 
-const CURRENCIES = ["KES", "USD", "GBP", "EUR"];
+const CURRENCIES = ["USD", "KES", "GBP", "EUR"];
 
 function balance(row: { amount: number; paid: number }): number {
   return Math.max(0, row.amount - row.paid);
@@ -43,7 +43,7 @@ function balance(row: { amount: number; paid: number }): number {
 
 /** The document currency is only annotated when it is not the base currency. */
 function amountLabel(value: number, currency: string): string {
-  return currency && currency !== "KES" ? `${formatNumber(value)} ${currency}` : formatKsh(value);
+  return currency && currency !== "USD" ? `${formatNumber(value)} ${currency}` : formatKsh(value);
 }
 
 function accountLabel(accounts: LedgerAccount[], code: string): string {
@@ -577,7 +577,7 @@ function InvoiceModal({
   const [customer, setCustomer] = useState("");
   const [kind, setKind] = useState("");
   const [income, setIncome] = useState(incomeAccounts[0]?.code ?? "");
-  const [currency, setCurrency] = useState("KES");
+  const [currency, setCurrency] = useState("USD");
   const [amount, setAmount] = useState("");
   const [dueDate, setDueDate] = useState("");
   const [description, setDescription] = useState("");
@@ -690,7 +690,7 @@ function BillModal({
   const [supplier, setSupplier] = useState("");
   const [category, setCategory] = useState("");
   const [expense, setExpense] = useState(expenseAccounts[0]?.code ?? "");
-  const [currency, setCurrency] = useState("KES");
+  const [currency, setCurrency] = useState("USD");
   const [amount, setAmount] = useState("");
   const [dueDate, setDueDate] = useState("");
   const [description, setDescription] = useState("");

@@ -225,7 +225,7 @@ export function FundDetail({
       <Grid cols={4}>
         <KpiCard
           label="AUM"
-          value={<Money kes={fund.aum_kes} />}
+          value={<Money kes={fund.aum_usd} />}
           hint={fund.last_valuation_on ? `As at ${formatDate(fund.last_valuation_on)}` : "Never valued"}
         />
         <KpiCard label="Participants" value={fund.participant_count} hint={fund.fund_type.toLowerCase()} />

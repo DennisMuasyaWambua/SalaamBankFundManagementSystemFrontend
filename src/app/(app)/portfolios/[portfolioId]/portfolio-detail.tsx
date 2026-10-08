@@ -58,7 +58,7 @@ function buildFixedDepositColumns({
     { header: "Placement", cell: (row) => row.counterparty || row.instrument_id },
     {
       header: "Principal",
-      cell: (row) => formatMoney(row.amount, row.currency || "KES"),
+      cell: (row) => formatMoney(row.amount, row.currency || "USD"),
       align: "right",
     },
     { header: "Rate", cell: (row) => formatPercent(row.price_rate, 2), align: "right" },
@@ -200,7 +200,7 @@ export function PortfolioDetail({
     try {
       await liquidateOrder(liquidatingOrder.id);
       setMessage(
-        `${liquidatingOrder.counterparty || liquidatingOrder.instrument_id} liquidated — ${formatMoney(liquidatingOrder.amount, liquidatingOrder.currency || "KES")} freed to cash.`,
+        `${liquidatingOrder.counterparty || liquidatingOrder.instrument_id} liquidated — ${formatMoney(liquidatingOrder.amount, liquidatingOrder.currency || "USD")} freed to cash.`,
       );
       setLiquidatingOrder(null);
       router.refresh();
@@ -219,7 +219,7 @@ export function PortfolioDetail({
         <KpiCard label="Cash balance" value={<Money kes={portfolio.cash_balance} />} />
         <KpiCard
           label="Placed"
-          value={formatMoney(portfolio.placement_amount ?? 0, portfolio.currency || "KES")}
+          value={formatMoney(portfolio.placement_amount ?? 0, portfolio.currency || "USD")}
         />
         <KpiCard
           label="Risk at opening"
@@ -273,7 +273,7 @@ export function PortfolioDetail({
             <Detail label="Manager" value={portfolio.manager_name || "—"} />
             <Detail label="Mandate" value={portfolio.mandate_type || "—"} />
             <Detail label="Custodian" value={portfolio.custodian || "—"} />
-            <Detail label="Currency" value={portfolio.currency || "KES"} />
+            <Detail label="Currency" value={portfolio.currency || "USD"} />
             <Detail
               label="Allocation"
               value={
@@ -425,7 +425,7 @@ export function PortfolioDetail({
           }
         >
           <p className="m-0">
-            {formatMoney(liquidatingOrder.amount, liquidatingOrder.currency || "KES")} will be freed
+            {formatMoney(liquidatingOrder.amount, liquidatingOrder.currency || "USD")} will be freed
             to cash. This cannot be undone — a liquidated placement is not reopened, only rolled over
             or raised afresh.
           </p>

@@ -1,4 +1,4 @@
-/** Display helpers. The books are kept in Kenyan shillings. */
+/** Display helpers. The books are kept in US dollars. */
 
 /** How each currency is prefixed on screen. */
 const CURRENCY_PREFIX: Record<string, string> = {
@@ -19,15 +19,21 @@ export function currencyPrefix(currency: string): string {
  */
 export function formatMoney(
   amount: number | null | undefined,
-  currency = "KES",
+  currency = "USD",
 ): string {
   if (amount === null || amount === undefined || Number.isNaN(amount)) return "—";
   const prefix = currencyPrefix(currency);
   return `${prefix} ${amount.toLocaleString("en-KE")}`;
 }
 
+/**
+ * @deprecated Named for the shilling from when that was the base currency.
+ * Every value passed through it is now USD — see formatMoney's own default.
+ * Kept because dozens of call sites still use the old name; rename it at
+ * them is tracked separately from this currency change.
+ */
 export function formatKsh(amount: number | null | undefined): string {
-  return formatMoney(amount, "KES");
+  return formatMoney(amount, "USD");
 }
 
 export function formatNumber(amount: number | null | undefined): string {
