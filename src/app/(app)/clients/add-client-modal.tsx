@@ -2,6 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
+import { AmlQuestions } from "@/components/clients/aml-questions";
+import { AmlScorePanel } from "@/components/clients/aml-score-panel";
 import { FileDropZone, queueFile, type QueuedFile } from "@/components/ui/file-drop";
 import {
   Field,
@@ -18,6 +20,7 @@ import { PERMISSIONS } from "@/lib/api/endpoints";
 import { ApiError } from "@/lib/api/http";
 import { useAuth } from "@/lib/auth/auth-context";
 import type {
+  AmlAnswers,
   BeneficialOwnerPayload,
   ClientFormPayload,
   ClientOrigin,
@@ -299,6 +302,9 @@ type TextFields = Omit<
   // expected_activity_amount a number, same reason as the fields above.
   | "is_pep"
   | "expected_activity_amount"
+  // Answers to the senior risk desk's questions: a map keyed by factor code,
+  // rendered from the risk model rather than written out on the form.
+  | "aml_answers"
   // Not a field on the form but the list of fields an edit emptied, worked
   // out from what the form held when it opened.
   | "clear"
@@ -421,6 +427,8 @@ type FormState = {
   status: OnboardingStatus;
   isPEP: boolean;
   expectedActivityAmount: string;
+  /** Answers to the senior risk desk's questions, keyed by factor code. */
+  amlAnswers: AmlAnswers;
 };
 
 function blankState(): FormState {
@@ -441,6 +449,7 @@ function blankState(): FormState {
     status: "PENDING",
     isPEP: false,
     expectedActivityAmount: "",
+    amlAnswers: {},
   };
 }
 
@@ -539,6 +548,9 @@ function stateFrom(client: ClientProfile): FormState {
     termsAccepted: client.terms_accepted ?? false,
     status: (client.onboarding_status as OnboardingStatus) || "PENDING",
     isPEP: client.aml_profile?.is_pep ?? false,
+    amlAnswers: Object.fromEntries(
+      (client.aml_answers ?? []).map((answer) => [answer.factor_code, answer.value]),
+    ) as AmlAnswers,
     expectedActivityAmount:
       client.aml_profile?.expected_activity_amount === undefined ||
       client.aml_profile?.expected_activity_amount === null ||
@@ -645,6 +657,11 @@ export function ClientFormModal({
   // saving the form recomputes the customer's AML/CFT/CPF assessment from
   // whichever of these, and the text ones above, are filled in.
   const [isPEP, setIsPEP] = useState(initial.isPEP);
+  // Answers to the questions the senior risk officer added, keyed by factor
+  // code. An empty string is "not stated", which the API reads as clearing
+  // the answer — so an edit that blanks one puts the factor back to its
+  // default rating rather than leaving the old answer behind.
+  const [amlAnswers, setAmlAnswers] = useState<AmlAnswers>(initial.amlAnswers);
   const [expectedActivityAmount, setExpectedActivityAmount] = useState(
     initial.expectedActivityAmount,
   );
@@ -834,6 +851,7 @@ export function ClientFormModal({
       ...(expectedActivityAmount.trim()
         ? { expected_activity_amount: Number(expectedActivityAmount) }
         : {}),
+      ...(Object.keys(amlAnswers).length > 0 ? { aml_answers: amlAnswers } : {}),
     };
   }
 
@@ -1525,6 +1543,34 @@ export function ClientFormModal({
                 <Input {...field("transaction_countries")} placeholder="e.g. Uganda, Tanzania" />
               </Field>
             </FormGrid>
+
+            <AmlQuestions
+              answers={amlAnswers}
+              onChange={(factorCode, value) =>
+                setAmlAnswers((current) => ({ ...current, [factorCode]: value }))
+              }
+            />
+
+            <AmlScorePanel
+              input={{
+                client_type: clientType,
+                // The factor reads one country: whichever of the two this
+                // client type's section is showing.
+                country: isIndividual
+                  ? text.nationality
+                  : text.place_of_incorporation,
+                is_pep: isPEP,
+                beneficial_owner_is_pep: !isIndividual && owners.some((owner) => owner.is_pep),
+                source_of_funds_category: text.source_of_funds_category,
+                expected_product: text.expected_product,
+                transaction_countries: text.transaction_countries,
+                expected_activity_amount: expectedActivityAmount.trim()
+                  ? Number(expectedActivityAmount)
+                  : 0,
+                transaction_pattern: text.transaction_pattern,
+                aml_answers: amlAnswers,
+              }}
+            />
           </Section>
 
           {/* ---- PART B: DECLARATIONS AND AUTHORIZATIONS ---- */}

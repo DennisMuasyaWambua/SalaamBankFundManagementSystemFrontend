@@ -41,6 +41,9 @@ export const BACKEND_ROUTES = {
         : `/api/clients/${id}/eligibility`, // clients:read
     // The onboarding process, one route per move a desk makes.
     onboardingSubmit: (id: string) => `/api/clients/${id}/onboarding/submit`, // clients:write
+    /** The risk officer's verdict on what the AML grid scored the client. */
+    onboardingRiskDecision: (id: string) =>
+      `/api/clients/${id}/onboarding/risk-decision`, // onboarding:risk_decide
     onboardingDecision: (id: string) => `/api/clients/${id}/onboarding/decision`, // onboarding:approve
     onboardingAgreement: (id: string) => `/api/clients/${id}/onboarding/agreement`, // onboarding:activate
     onboardingActivate: (id: string) => `/api/clients/${id}/onboarding/activate`, // onboarding:activate
@@ -142,6 +145,14 @@ export const BACKEND_ROUTES = {
     createFactor: "/api/aml-risk/factors", // aml_risk:configure
     updateFactor: (id: string) => `/api/aml-risk/factors/${id}`, // aml_risk:configure
     setRules: (id: string) => `/api/aml-risk/factors/${id}/rules`, // aml_risk:configure
+    /**
+     * The questions the senior risk desk has added to the onboarding form.
+     * The clerk reads these to know what to collect; what any answer counts
+     * for stays behind aml_risk:configure.
+     */
+    questions: "/api/aml-risk/questions", // aml_risk:read
+    /** Scores the onboarding form as it stands, writing nothing. */
+    preview: "/api/aml-risk/preview", // aml_risk:read
     forClient: (clientID: string) => `/api/clients/${clientID}/aml-risk`, // aml_risk:read
     /** Manual recompute — saving the onboarding form already triggers one. */
     start: (clientID: string) => `/api/clients/${clientID}/aml-risk`, // aml_risk:assess
@@ -149,6 +160,21 @@ export const BACKEND_ROUTES = {
     update: (id: string) => `/api/aml-risk/assessments/${id}`, // aml_risk:assess
     submit: (id: string) => `/api/aml-risk/assessments/${id}/submit`, // aml_risk:assess
     review: (id: string) => `/api/aml-risk/assessments/${id}/review`, // aml_risk:review
+  },
+  /**
+   * What the desks have handed the signed-in user. Every route is scoped to
+   * the caller, so none of them carries a permission.
+   */
+  notifications: {
+    list: (includeRead = false, limit = 0) => {
+      const query = new URLSearchParams();
+      if (includeRead) query.set("include_read", "true");
+      if (limit > 0) query.set("limit", String(limit));
+      const suffix = query.toString();
+      return suffix ? `/api/notifications?${suffix}` : "/api/notifications";
+    },
+    read: (id: string) => `/api/notifications/${id}/read`,
+    readAll: "/api/notifications/read-all",
   },
   /** The KYC override a new client below the threshold needs. */
   kycExceptions: {
@@ -328,9 +354,10 @@ export const PERMISSIONS = {
   adminUsers: "admin:users",
   adminRoles: "admin:roles",
 
-  // The onboarding process puts its two decisions on desks that do not build
-  // client files: legal approves the onboarding, finance executes the
-  // agreement and puts the client on the books.
+  // The onboarding chain puts each decision on a desk that does not build
+  // client files: the risk officer decides on the AML score, and legal's
+  // approval is what puts the client on the books.
+  onboardingRiskDecide: "onboarding:risk_decide",
   onboardingApprove: "onboarding:approve",
   onboardingActivate: "onboarding:activate",
 

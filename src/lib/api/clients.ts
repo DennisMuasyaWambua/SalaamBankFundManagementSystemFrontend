@@ -11,6 +11,7 @@ import type {
   KycMonitorRow,
   KycSweepSummary,
   OnboardingDecision,
+  RiskDecision,
 } from "@/lib/types";
 
 /** POST /api/clients — the whole onboarding form in one call. */
@@ -38,9 +39,10 @@ export function deleteClient(clientID: string) {
 /* ---- The onboarding process ---- */
 
 /**
- * POST /api/clients/{id}/onboarding/submit — the onboarding officer hands a
- * captured file to compliance. Refused while the documents are incomplete,
- * which is what keeps the file with the officer until it is ready.
+ * POST /api/clients/{id}/onboarding/submit — the onboarding clerk hands a
+ * captured file to the risk desk. Refused while the documents are incomplete,
+ * which is what keeps the file with the clerk until it is ready. Submitting
+ * scores the client's AML assessment and notifies the risk officer.
  */
 export function submitClientOnboarding(clientID: string) {
   return api.post<ClientProfile>(
@@ -50,9 +52,24 @@ export function submitClientOnboarding(clientID: string) {
 }
 
 /**
+ * POST /api/clients/{id}/onboarding/risk-decision — the risk officer's
+ * verdict on the AML/CFT/CPF score in front of them. Approving hands the file
+ * to legal and notifies them; rejecting ends the onboarding.
+ */
+export function decideClientRisk(
+  clientID: string,
+  payload: { decision: RiskDecision; note?: string },
+) {
+  return api.post<ClientProfile>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.clients.onboardingRiskDecision(clientID)),
+    payload,
+  );
+}
+
+/**
  * POST /api/clients/{id}/onboarding/decision — legal's decision: approve the
- * file, send it back to be put right, or decline the client. Approving hands
- * it to finance; it does not activate the client.
+ * file, send it back to be put right, or decline the client. Legal's approval
+ * is the move that puts the client on the books.
  */
 export function decideClientOnboarding(
   clientID: string,

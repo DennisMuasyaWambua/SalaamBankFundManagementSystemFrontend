@@ -45,22 +45,30 @@ export type ClientType = "INDIVIDUAL" | "CORPORATE" | "PENSION";
 export type OnboardingStatus = "PENDING" | "ACTIVE" | "SUSPENDED" | "REJECTED";
 /**
  * The stages of "1.1 Client Onboarding Process", in the order a file moves
- * through them. The onboarding officer captures and submits it, compliance
- * screens then assesses, legal approves, and finance executes the agreement
- * and activates — so a file is handed between desks rather than decided by
- * whoever happens to be editing it.
+ * through them. Three desks, in a line: the onboarding clerk captures the
+ * file and submits it, the risk officer decides on what the AML grid scored
+ * it, and legal approves — and that approval is what puts the client on the
+ * books. A file is handed between desks rather than decided by whoever
+ * happens to be editing it.
+ *
+ * SCREENING, RISK_ASSESSMENT and ACTIVATION are stages of the older
+ * five-step process, kept in the union only so a file captured under it
+ * still renders. The backend moves such files onto this chain at boot.
  */
 export type OnboardingStage =
   | "CAPTURE"
-  | "SCREENING"
-  | "RISK_ASSESSMENT"
+  | "RISK_REVIEW"
   | "LEGAL_APPROVAL"
-  | "ACTIVATION"
   | "ACTIVE"
   | "ON_HOLD"
-  | "REJECTED";
+  | "REJECTED"
+  | "SCREENING"
+  | "RISK_ASSESSMENT"
+  | "ACTIVATION";
 /** What legal records against a file in front of it. */
 export type OnboardingDecision = "APPROVE" | "REMEDIATE" | "REJECT";
+/** The risk officer's verdict on the score in front of them. */
+export type RiskDecision = "APPROVE" | "REJECT";
 /**
  * NEW: onboarded through the system's form, approved only once the file
  * scores 98% on the KYC checklist. HARD_COPY: a pre-existing client captured
@@ -266,6 +274,8 @@ export interface ClientProfile {
   documents?: KycDocumentChecklist[];
   investment_goals?: ClientInvestmentObjective[];
   aml_profile?: ClientAmlProfile | null;
+  /** Answers to the questions the senior risk desk added to the form. */
+  aml_answers?: ClientAmlAnswer[] | null;
 }
 
 /** The AML/CFT/CPF risk inputs captured alongside the rest of the form. */
@@ -570,6 +580,12 @@ export const TRANSACTION_PATTERNS: TransactionPattern[] = [
  * out keeps its value on file. Dates are `YYYY-MM-DD`.
  */
 export interface ClientFormPayload {
+  /**
+   * Answers to the questions the senior risk officer added, by factor code.
+   * Only the keys sent are written; a key with a blank value clears that
+   * answer, which then scores at the factor's default rating again.
+   */
+  aml_answers?: AmlAnswers;
   /**
    * Fields to empty, named by their JSON key. A blank value means "keep what
    * is on file", so an edit that carries only what changed needs this to say
@@ -927,6 +943,15 @@ export interface AmlRiskFactorRule {
   sort_order: number;
 }
 
+/** One row of a factor's scoring table, as it is sent to the server. */
+export interface AmlFactorRuleInput {
+  /** LOOKUP only. */
+  match_value?: string;
+  /** THRESHOLD only; omit or null for the catch-all band. */
+  upper_bound?: number | null;
+  rating: number;
+}
+
 export interface AmlRiskFactor {
   id: string;
   dimension: AmlDimension;
@@ -940,6 +965,17 @@ export interface AmlRiskFactor {
   rules: AmlRiskFactorRule[];
   active: boolean;
   sort_order: number;
+
+  /**
+   * BUILT_IN is one of the template's own factors, wired in code to a field
+   * already on the onboarding form. CUSTOM is one the senior risk officer
+   * added together with the question that feeds it.
+   */
+  source: "BUILT_IN" | "CUSTOM";
+  /** CUSTOM only: the question as the clerk is asked it, and how it is answered. */
+  prompt: string;
+  input_type: AmlInputType | "";
+
   updated_by: number | null;
   created_at: string;
   updated_at: string;
@@ -989,6 +1025,75 @@ export interface AmlAssessedDimension {
   ratings: AmlAssessmentRating[];
   total_weight: number;
   score: number;
+}
+
+/**
+ * What the onboarding form tabulates as it is filled in: the same dimensions,
+ * scores and band a saved assessment carries, computed server-side from the
+ * form's current values with nothing written and no client needed yet.
+ */
+export interface AmlPreview {
+  dimensions: AmlAssessedDimension[];
+  bands: AmlRiskBand[];
+  customer_score: number;
+  product_score: number;
+  geographic_score: number;
+  transactional_score: number;
+  total_score: number;
+  risk_level: "LOW" | "MEDIUM" | "HIGH" | "";
+  due_diligence: string;
+}
+
+/** How a custom onboarding question is answered. */
+export type AmlInputType = "SELECT" | "NUMBER" | "BOOLEAN";
+
+/**
+ * One question the senior risk officer added to the onboarding form, as the
+ * form needs it to render the field.
+ *
+ * For a SELECT the options are the factor's own scoring rows, so every
+ * answer on offer is one the senior officer has already decided the risk of.
+ */
+export interface AmlQuestion {
+  factor_code: string;
+  dimension: AmlDimension;
+  name: string;
+  prompt: string;
+  input_type: AmlInputType;
+  /** SELECT only; empty for the other input types. */
+  options: string[];
+}
+
+/**
+ * Answers to the senior risk desk's questions, keyed by factor code. Sent
+ * with the client save and with the preview, so the figure the clerk watches
+ * is the one that gets recorded.
+ */
+export type AmlAnswers = Record<string, string>;
+
+/** One client's answer to one of the senior risk desk's questions. */
+export interface ClientAmlAnswer {
+  client_id: string;
+  factor_code: string;
+  value: string;
+  updated_at: string;
+}
+
+/** The AML-relevant part of the onboarding form, as the preview takes it. */
+export interface AmlPreviewPayload {
+  client_type?: string;
+  /** Nationality for an individual, place of incorporation for a corporate. */
+  country?: string;
+  is_pep?: boolean;
+  /** Whether any director or beneficial owner on the form is flagged. */
+  beneficial_owner_is_pep?: boolean;
+  source_of_funds_category?: string;
+  expected_product?: string;
+  transaction_countries?: string;
+  expected_activity_amount?: number;
+  transaction_pattern?: string;
+  /** Answers to the senior risk desk's own questions, by factor code. */
+  aml_answers?: AmlAnswers;
 }
 
 /** GET /api/aml-risk/assessments/{id} */
@@ -2666,4 +2771,34 @@ export interface ImportSummary {
   created: number;
   errors: number;
   rows: ImportRowResult[];
+}
+
+/* ---- Notifications ---- */
+
+/**
+ * One message waiting for the signed-in user. Notifications are addressed to
+ * a desk rather than a person, so `role` says which hat it arrived under, and
+ * `link` is where the work actually is.
+ */
+export interface Notification {
+  id: string;
+  user_id: number;
+  role: string;
+  kind: "CLIENT_CAPTURED" | "RISK_DECIDED" | "LEGAL_DECIDED" | "RETURNED" | string;
+  title: string;
+  message: string;
+  link: string;
+  client_id: string;
+  client_name: string;
+  actor_id: number | null;
+  actor_name: string;
+  read_at: string | null;
+  /** When the matching email went out, or null if it never did. */
+  emailed_at: string | null;
+  created_at: string;
+}
+
+export interface NotificationList {
+  unread: number;
+  notifications: Notification[];
 }

@@ -7,6 +7,7 @@ import { CurrencySwitcher } from "@/components/currency/currency-switcher";
 import { logout } from "@/lib/api/auth";
 import { useCurrentUser } from "@/lib/auth/auth-context";
 import { GlobalSearch } from "./global-search";
+import { NotificationBell } from "./notification-bell";
 
 export function Topbar() {
   const user = useCurrentUser();
@@ -29,7 +30,7 @@ export function Topbar() {
       <GlobalSearch />
       <div className="flex gap-4 items-center">
         <CurrencySwitcher />
-        <span className="pill pill-red">7 alerts</span>
+        <NotificationBell />
         <Link href="/account" className="text-right leading-tight no-underline text-inherit" title="Account & security">
           <b className="block">{user.name}</b>
           <span className="muted">{user.role?.name ?? "Staff"}</span>

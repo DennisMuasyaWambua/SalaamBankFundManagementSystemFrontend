@@ -72,8 +72,9 @@ export const NAVIGATION: NavSection[] = [
       },
       {
         // The weighted grid every customer AML assessment scores against.
-        // Readable by anyone who assesses; editable only by an administrator
-        // or the risk/compliance desk.
+        // Readable by anyone who assesses; the weights and the value→rating
+        // tables are set only by an administrator or the senior risk officer,
+        // so the officer deciding on a score cannot move what produced it.
         label: "AML Risk Model",
         href: "/risk/aml-model",
         icon: "⚖",

@@ -2,12 +2,12 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import Link from "next/link";
 import { FormError } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
 import {
   activateClientOnboarding,
   decideClientOnboarding,
+  decideClientRisk,
   recordClientAgreement,
   submitClientOnboarding,
   updateClient,
@@ -22,6 +22,7 @@ import {
   type Eligibility,
   type KycAssessment,
   type OnboardingDecision,
+  type RiskDecision,
 } from "@/lib/types";
 
 /**
@@ -47,6 +48,7 @@ export function OnboardingActions({
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [decision, setDecision] = useState<OnboardingDecision | null>(null);
+  const [riskDecision, setRiskDecision] = useState<RiskDecision | null>(null);
   const [agreement, setAgreement] = useState(false);
 
   const stage = client.onboarding_stage ?? "CAPTURE";
@@ -73,7 +75,7 @@ export function OnboardingActions({
     return <LegacyDecision client={client} pending={pending} run={run} error={error} />;
   }
 
-  /* ---- 1. Onboarding officer: submit once the documents are complete ---- */
+  /* ---- 1. Onboarding clerk: capture, then submit ---- */
   if (stage === "CAPTURE" || stage === "ON_HOLD") {
     const kycMet = kyc?.meets_threshold ?? false;
     if (!can(PERMISSIONS.clientsWrite)) {
@@ -88,14 +90,14 @@ export function OnboardingActions({
             disabled={pending}
             title={
               kycMet
-                ? "Hand the file to compliance for screening"
+                ? "Score the client's AML risk and hand the file to the risk desk"
                 : `The file scores ${kyc?.score ?? 0}% — submitting needs ${KYC_APPROVAL_THRESHOLD}%`
             }
             onClick={() =>
               run(() => submitClientOnboarding(client.client_id), "The file could not be submitted")
             }
           >
-            {pending ? "Submitting…" : "Submit for screening"}
+            {pending ? "Submitting…" : "Submit to the risk desk"}
           </button>
         </div>
         {!kycMet ? (
@@ -105,8 +107,8 @@ export function OnboardingActions({
           </p>
         ) : (
           <p className="muted mt-2 mb-0">
-            Compliance screens the client next, then assesses them. The file comes back here only
-            if legal sends it back.
+            Submitting scores the client against the AML grid and tells the risk officer the file is
+            waiting. It comes back here only if the risk desk or legal sends it back.
           </p>
         )}
         <FormError message={error} />
@@ -114,23 +116,55 @@ export function OnboardingActions({
     );
   }
 
-  /* ---- 2. Compliance: screening, then the assessment ---- */
-  if (stage === "SCREENING" || stage === "RISK_ASSESSMENT") {
-    const screening = stage === "SCREENING";
+  /* ---- 2. Risk officer: approve or reject on the AML score ---- */
+  // SCREENING and RISK_ASSESSMENT are stages of the older process; the
+  // backend moves a file off them at boot, and the risk desk is where it
+  // lands, so they are treated as the same step here.
+  if (stage === "RISK_REVIEW" || stage === "SCREENING" || stage === "RISK_ASSESSMENT") {
+    if (!can(PERMISSIONS.onboardingRiskDecide)) {
+      return <WaitingOn owner="Risk officer" error={error} />;
+    }
     return (
       <div>
-        <p className="muted mt-0 mb-2">
-          {screening
-            ? "With compliance to screen for adverse findings. The file moves on by itself once the screening is decided — cleared sends it to the risk assessment, anything else holds it here."
-            : "With compliance for the AML, sanctions/PEP, source-of-funds and risk assessment. Reviewing the assessment sends the file to legal."}
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={pending}
+            onClick={() => setRiskDecision("APPROVE")}
+            title="Accept the client's risk rating and hand the file to legal"
+          >
+            Approve risk
+          </button>
+          <button
+            type="button"
+            className="btn-danger"
+            disabled={pending}
+            onClick={() => setRiskDecision("REJECT")}
+          >
+            Reject
+          </button>
+        </div>
+        <p className="muted mt-2 mb-0">
+          Decide on the AML/CFT/CPF score below. Approving tells legal the file is with them;
+          rejecting ends the onboarding.
         </p>
-        <Link
-          href={screening ? "/risk/compliance" : "/risk/financial"}
-          className="btn-secondary inline-block text-center no-underline"
-        >
-          {screening ? "Open compliance screening" : "Open the risk assessment"}
-        </Link>
         <FormError message={error} />
+
+        {riskDecision ? (
+          <RiskDecisionDialog
+            decision={riskDecision}
+            pending={pending}
+            onClose={() => setRiskDecision(null)}
+            onSubmit={async (note) => {
+              const ok = await run(
+                () => decideClientRisk(client.client_id, { decision: riskDecision, note }),
+                "The decision could not be recorded",
+              );
+              if (ok) setRiskDecision(null);
+            }}
+          />
+        ) : null}
       </div>
     );
   }
@@ -149,7 +183,7 @@ export function OnboardingActions({
             className="btn-primary"
             disabled={pending}
             onClick={() => setDecision("APPROVE")}
-            title="Approve the onboarding and hand the file to finance"
+            title="Approve the onboarding and put the client on the books"
           >
             Approve
           </button>
@@ -171,8 +205,8 @@ export function OnboardingActions({
           </button>
         </div>
         <p className="muted mt-2 mb-0">
-          Approving does not activate the client — finance executes the agreement and mandate, then
-          puts them on the books.
+          Approving puts the client on the books. The client agreement and customer mandate are
+          executed with them afterwards and recorded by finance.
           {blocked ? " The compliance screening on file is not cleared, so approval will be refused." : ""}
         </p>
         <FormError message={error} />
@@ -195,70 +229,34 @@ export function OnboardingActions({
     );
   }
 
-  /* ---- 4. Finance: the agreement and mandate, then activation ---- */
+  /* ---- A file left on the retired activation stage ---- */
+  // Legal's approval is what activates a client now, so nothing new reaches
+  // here and the backend moves any such file back to legal at boot. Kept so
+  // a file read before that migration ran can still be finished.
   if (stage === "ACTIVATION") {
     if (!can(PERMISSIONS.onboardingActivate)) {
       return <WaitingOn owner="Finance" error={error} />;
     }
-    const recorded = Boolean(client.agreement_recorded_at);
     return (
       <div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            className={recorded ? "btn-secondary" : "btn-primary"}
-            disabled={pending}
-            onClick={() => setAgreement(true)}
-          >
-            {recorded ? "Amend agreement & mandate" : "Record agreement & mandate"}
-          </button>
-          <button
-            type="button"
-            className="btn-primary"
-            disabled={pending || !recorded}
-            title={
-              recorded
-                ? "Put the client on the books"
-                : "Record the executed agreement and mandate first"
-            }
-            onClick={() =>
-              run(
-                () => activateClientOnboarding(client.client_id),
-                "The client could not be activated",
-              )
-            }
-          >
-            {pending ? "Working…" : "Activate client"}
-          </button>
-        </div>
-        {recorded ? (
-          <p className="muted mt-2 mb-0">
-            Agreement {client.agreement_reference} signed by {client.agreement_signatory}
-            {client.agreement_executed_on ? ` on ${client.agreement_executed_on}` : ""} · mandate{" "}
-            {client.mandate_reference}.
-          </p>
-        ) : (
-          <p className="muted mt-2 mb-0">
-            Legal has approved this client. Execute the client agreement and customer mandate,
-            record them here, then activate.
-          </p>
-        )}
+        <button
+          type="button"
+          className="btn-primary"
+          disabled={pending}
+          onClick={() =>
+            run(
+              () => activateClientOnboarding(client.client_id),
+              "The client could not be activated",
+            )
+          }
+        >
+          {pending ? "Working…" : "Activate client"}
+        </button>
+        <p className="muted mt-2 mb-0">
+          This file is on the retired activation stage of the older onboarding process. Activating
+          finishes it; the agreement and mandate can be recorded afterwards.
+        </p>
         <FormError message={error} />
-
-        {agreement ? (
-          <AgreementDialog
-            client={client}
-            pending={pending}
-            onClose={() => setAgreement(false)}
-            onSubmit={async (payload) => {
-              const ok = await run(
-                () => recordClientAgreement(client.client_id, payload),
-                "The agreement could not be recorded",
-              );
-              if (ok) setAgreement(false);
-            }}
-          />
-        ) : null}
       </div>
     );
   }
@@ -273,34 +271,82 @@ export function OnboardingActions({
     );
   }
 
-  // ACTIVE: the process is behind them, and suspending or reinstating is an
-  // ordinary operational move rather than part of onboarding.
-  if (!can(PERMISSIONS.clientsWrite)) return null;
+  // ACTIVE: onboarding is behind them. Suspending or reinstating is an
+  // ordinary operational move, and the client agreement and customer mandate
+  // are executed with a client who is already live — so finance records them
+  // here rather than at a stage the client waits behind.
+  const canWrite = can(PERMISSIONS.clientsWrite);
+  const canRecordAgreement = can(PERMISSIONS.onboardingActivate);
+  if (!canWrite && !canRecordAgreement) return null;
+
   const suspended = client.onboarding_status === "SUSPENDED";
+  const recorded = Boolean(client.agreement_recorded_at);
+
   return (
     <div>
-      <button
-        type="button"
-        className={suspended ? "btn-primary" : "btn-secondary"}
-        disabled={pending}
-        onClick={() =>
-          run(
-            () =>
-              updateClient(client.client_id, {
-                onboarding_status: suspended ? "ACTIVE" : "SUSPENDED",
-              }),
-            "The client could not be updated",
-          )
-        }
-      >
-        {pending ? "Saving…" : suspended ? "Reinstate" : "Suspend"}
-      </button>
-      <p className="muted mt-2 mb-0">
-        {suspended
-          ? "This client is suspended. Reinstating puts them back on the books."
-          : "This client has been through onboarding and is on the books."}
-      </p>
+      <div className="flex flex-wrap gap-2">
+        {canWrite ? (
+          <button
+            type="button"
+            className={suspended ? "btn-primary" : "btn-secondary"}
+            disabled={pending}
+            onClick={() =>
+              run(
+                () =>
+                  updateClient(client.client_id, {
+                    onboarding_status: suspended ? "ACTIVE" : "SUSPENDED",
+                  }),
+                "The client could not be updated",
+              )
+            }
+          >
+            {pending ? "Saving…" : suspended ? "Reinstate" : "Suspend"}
+          </button>
+        ) : null}
+        {canRecordAgreement ? (
+          <button
+            type="button"
+            className={recorded ? "btn-secondary" : "btn-primary"}
+            disabled={pending}
+            onClick={() => setAgreement(true)}
+          >
+            {recorded ? "Amend agreement & mandate" : "Record agreement & mandate"}
+          </button>
+        ) : null}
+      </div>
+
+      {recorded ? (
+        <p className="muted mt-2 mb-0">
+          Agreement {client.agreement_reference} signed by {client.agreement_signatory}
+          {client.agreement_executed_on ? ` on ${client.agreement_executed_on}` : ""} · mandate{" "}
+          {client.mandate_reference}.
+        </p>
+      ) : (
+        <p className="muted mt-2 mb-0">
+          {suspended
+            ? "This client is suspended. Reinstating puts them back on the books."
+            : "This client has been through onboarding and is on the books."}
+          {canRecordAgreement
+            ? " The executed client agreement and customer mandate are not yet recorded."
+            : ""}
+        </p>
+      )}
       <FormError message={error} />
+
+      {agreement ? (
+        <AgreementDialog
+          client={client}
+          pending={pending}
+          onClose={() => setAgreement(false)}
+          onSubmit={async (payload) => {
+            const ok = await run(
+              () => recordClientAgreement(client.client_id, payload),
+              "The agreement could not be recorded",
+            );
+            if (ok) setAgreement(false);
+          }}
+        />
+      ) : null}
     </div>
   );
 }
@@ -321,22 +367,90 @@ const DECISION_COPY: Record<OnboardingDecision, { title: string; blurb: string; 
   APPROVE: {
     title: "Approve this onboarding?",
     blurb:
-      "The file goes to finance to execute the client agreement and customer mandate. The client is not on the books until finance activates them.",
+      "This puts the client on the books. The client agreement and customer mandate are executed with them afterwards and recorded by finance.",
     cta: "Approve",
   },
   REMEDIATE: {
     title: "Send this file back?",
     blurb:
-      "It returns to the onboarding officer to be put right, and they are told what you say here.",
+      "It returns to the onboarding clerk to be put right, and they are told what you say here.",
     cta: "Send back",
   },
   REJECT: {
     title: "Decline this client?",
     blurb:
-      "The process ends and the file is kept as a record. The onboarding officer is told why.",
+      "The process ends and the file is kept as a record. The onboarding clerk is told why.",
     cta: "Decline",
   },
 };
+
+const RISK_DECISION_COPY: Record<RiskDecision, { title: string; blurb: string; cta: string }> = {
+  APPROVE: {
+    title: "Accept this client's risk rating?",
+    blurb:
+      "The file goes to legal, who are told it is with them. The rating stands as the assessment recorded against the client.",
+    cta: "Approve risk",
+  },
+  REJECT: {
+    title: "Reject this client on risk?",
+    blurb:
+      "The onboarding ends here and the client is declined. The clerk who built the file is told why.",
+    cta: "Reject",
+  },
+};
+
+/** The risk officer's verdict. Rejecting a client has to say why. */
+function RiskDecisionDialog({
+  decision,
+  pending,
+  onClose,
+  onSubmit,
+}: {
+  decision: RiskDecision;
+  pending: boolean;
+  onClose: () => void;
+  onSubmit: (note: string) => void;
+}) {
+  const [note, setNote] = useState("");
+  const copy = RISK_DECISION_COPY[decision];
+  const needsNote = decision === "REJECT";
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={copy.title}
+      description={copy.blurb}
+      footer={
+        <>
+          <button type="button" className="btn-secondary" onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className={decision === "REJECT" ? "btn-danger" : "btn-primary"}
+            disabled={pending || (needsNote && note.trim() === "")}
+            onClick={() => onSubmit(note.trim())}
+          >
+            {pending ? "Recording…" : copy.cta}
+          </button>
+        </>
+      }
+    >
+      <label className="mb-1 block text-[13px] font-medium" htmlFor="risk-decision-note">
+        {needsNote ? "Why is this client rejected?" : "Note (optional)"}
+      </label>
+      <textarea
+        id="risk-decision-note"
+        className="textarea"
+        rows={4}
+        value={note}
+        onChange={(event) => setNote(event.target.value)}
+        placeholder={needsNote ? "The clerk who built the file is sent this." : ""}
+      />
+    </Modal>
+  );
+}
 
 function DecisionDialog({
   decision,

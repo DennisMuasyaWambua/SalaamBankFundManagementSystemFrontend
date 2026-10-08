@@ -153,7 +153,7 @@ export default async function PortfolioReportPage({ searchParams }: PortfolioRep
             </div>
 
             {group.slices.length ? (
-              <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+              <div className="grid grid-cols-1 gap-6 md:grid-cols-2">                                                                                     
                 <div className="flex flex-col items-center gap-3">
                   <AssetMixPie slices={group.slices} size={160} />
                   <ul className="w-full max-w-xs space-y-1 text-[13px]">

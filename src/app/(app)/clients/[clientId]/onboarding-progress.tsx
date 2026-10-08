@@ -11,10 +11,11 @@ import type { ClientProfile } from "@/lib/types";
 /**
  * Where the file has got to, and whose move it is now.
  *
- * A client onboarded here is handed between four desks in turn, and until now
- * nothing on screen said which one was holding it. The strip reads left to
- * right: steps behind the file are done, the one it is on is marked, and the
- * line underneath names the desk everyone else is waiting on.
+ * A client onboarded here is handed between three desks in turn — clerk, risk
+ * officer, legal — and nothing else on screen says which one is holding the
+ * file. The strip reads left to right: steps behind the file are done, the one
+ * it is on is marked, and the line underneath names the desk everyone else is
+ * waiting on.
  *
  * A pre-existing hard-copy client is left out entirely — they were taken on
  * before the system existed, so there is no process to show.
@@ -37,7 +38,7 @@ export function OnboardingProgress({ client }: { client: ClientProfile }) {
             {declined
               ? "This file was declined and the process ended."
               : held
-                ? "A screening came back against this client. Compliance reviews it before the file goes any further."
+                ? "Something came back against this client. The risk desk looks at it again before the file goes any further."
                 : stage === "ACTIVE"
                   ? "The client is on the books."
                   : `Waiting on ${owner}.`}
@@ -51,8 +52,8 @@ export function OnboardingProgress({ client }: { client: ClientProfile }) {
       <div className="lifecycle-steps">
         {ONBOARDING_STEPS.map((step, index) => {
           // Off the happy path, nothing reads as done: a declined file stopped
-          // and a held one is back with compliance, so marking steps complete
-          // would overstate where either has got to.
+          // and a held one is back with the risk desk, so marking steps
+          // complete would overstate where either has got to.
           const done = current >= 0 && index < current;
           const active = step.stage === stage;
           return (

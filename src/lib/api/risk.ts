@@ -3,6 +3,11 @@ import { APP_ROUTES, BACKEND_ROUTES } from "./endpoints";
 import type {
   AmlAssessmentView,
   AmlDimension,
+  AmlFactorRuleInput,
+  AmlInputType,
+  AmlPreview,
+  AmlPreviewPayload,
+  AmlQuestion,
   AmlRiskFactor,
   AmlRiskGrid,
   AmlRuleType,
@@ -368,17 +373,23 @@ export function updateAmlRiskFactor(
  * as low, medium or high within whatever the factor reads. Taken as a whole
  * set, same as the weights draft.
  */
-export function setAmlRiskFactorRules(
-  factorID: string,
-  rules: Array<{ match_value?: string; upper_bound?: number | null; rating: number }>,
-) {
+export function setAmlRiskFactorRules(factorID: string, rules: AmlFactorRuleInput[]) {
   return api.put<AmlRiskFactor>(
     APP_ROUTES.proxy(BACKEND_ROUTES.amlRisk.setRules(factorID)),
     rules,
   );
 }
 
-/** Add a factor the template did not carry. */
+/**
+ * Add a factor the template did not carry.
+ *
+ * Giving a `prompt` makes it a question the clerk is asked at onboarding —
+ * which is how the senior risk desk decides what is collected from a client,
+ * not merely what an answer counts for. The input type then settles the rule
+ * type, so the two cannot be set against each other. Send `rules` alongside
+ * for a SELECT: its rows are both the scoring table and the list of answers
+ * the form offers, so a SELECT without them is a question with no options.
+ */
 export function createAmlRiskFactor(payload: {
   dimension: AmlDimension;
   code: string;
@@ -386,10 +397,31 @@ export function createAmlRiskFactor(payload: {
   description?: string;
   weight?: number;
   rule_type?: AmlRuleType;
+  prompt?: string;
+  input_type?: AmlInputType;
+  rules?: AmlFactorRuleInput[];
   default_rating?: number;
   sort_order?: number;
 }) {
   return api.post<AmlRiskFactor>(APP_ROUTES.proxy(BACKEND_ROUTES.amlRisk.createFactor), payload);
+}
+
+/**
+ * The questions the senior risk desk has added to the onboarding form, in
+ * grid order. A SELECT question whose factor has no scoring table yet is left
+ * out by the server: it has no answers to offer.
+ */
+export function listAmlOnboardingQuestions() {
+  return api.get<AmlQuestion[]>(APP_ROUTES.proxy(BACKEND_ROUTES.amlRisk.questions));
+}
+
+/**
+ * Scores the onboarding form as it currently stands — no client needed, and
+ * nothing written. The same server-side scoring the save itself runs, so what
+ * the form tabulates is what gets recorded.
+ */
+export function previewAmlAssessment(payload: AmlPreviewPayload) {
+  return api.post<AmlPreview>(APP_ROUTES.proxy(BACKEND_ROUTES.amlRisk.preview), payload);
 }
 
 /** A client's assessments, newest first. */

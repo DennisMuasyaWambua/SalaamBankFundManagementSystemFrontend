@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { AmlAddQuestion } from "@/components/clients/aml-add-question";
 import { Card } from "@/components/ui/card";
 import { FormError, FormSuccess, Input, Select } from "@/components/ui/form";
 import { Pill } from "@/components/ui/pill";
@@ -107,6 +108,19 @@ export function AmlRiskModel({ grid }: { grid: AmlRiskGrid }) {
         </Card>
       ))}
 
+      {canConfigure ? (
+        <AmlAddQuestion
+          onDone={(text) => {
+            setMessage(text);
+            setError(null);
+          }}
+          onFailed={(text) => {
+            setError(text);
+            setMessage(null);
+          }}
+        />
+      ) : null}
+
       <Card className="mt-3.5" title="Due diligence bands">
         <p className="muted mt-0">
           Each dimension scores 1–3, and the four added give a total of 4–12. Where that total lands
@@ -193,6 +207,11 @@ function FactorRows({
         <td>
           <span className="font-semibold">{factor.name}</span>
           <div className="muted text-[11px]">{factor.code}</div>
+          {factor.source === "CUSTOM" && factor.prompt ? (
+            <div className="muted mt-0.5 text-[11px] italic">
+              Asked at onboarding: &ldquo;{factor.prompt}&rdquo;
+            </div>
+          ) : null}
         </td>
         <td className="muted text-[12px]">{factor.description || "—"}</td>
         <td className="text-right">
