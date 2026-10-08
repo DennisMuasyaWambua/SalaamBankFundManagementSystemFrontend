@@ -246,6 +246,7 @@ export const BACKEND_ROUTES = {
     reject: (id: string) => `/api/orders/${id}/reject`, // orders:check or orders:approve
     rollover: (id: string) => `/api/orders/${id}/rollover`, // orders:create
     liquidate: (id: string) => `/api/orders/${id}/liquidate`, // orders:create
+    pushProfit: (id: string) => `/api/orders/${id}/push-profit`, // orders:create
     delete: (id: string) => `/api/orders/${id}`, // orders:approve
     documents: (id: string) => `/api/orders/${id}/documents`, // orders:read / orders:create
     document: (id: string, documentID: string) =>

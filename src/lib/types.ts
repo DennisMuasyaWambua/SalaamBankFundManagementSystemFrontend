@@ -448,6 +448,23 @@ export interface Order {
    * spec names them. Everything else on an order is shared by every class.
    */
   details?: Record<string, string> | null;
+  /**
+   * Fixed deposit only: how much of its profit has already been pushed
+   * into the portfolio's cash balance and the ledger, in the order's own
+   * currency, cumulatively over its term. A push credits the schedule's
+   * earned-to-date figure less this, never the whole figure again.
+   */
+  profit_received_to_date?: number;
+}
+
+/** POST /api/orders/{orderID}/push-profit */
+export interface FixedDepositPushResult extends Order {
+  /**
+   * What this particular push actually moved, in the order's own currency
+   * — 0 when nothing had newly accrued since the last push, which is not
+   * an error.
+   */
+  pushed: number;
 }
 
 /** One asset-class-specific term on the capture form. */

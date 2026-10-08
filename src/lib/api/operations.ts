@@ -5,6 +5,7 @@ import type {
   ClientFixedDepositSchedule,
   Custodian,
   FixedDepositProfitSchedule,
+  FixedDepositPushResult,
   SearchResponse,
   IPSMandate,
   Order,
@@ -143,6 +144,16 @@ export function rolloverOrder(
 
 export function liquidateOrder(orderID: string) {
   return api.post<Order>(APP_ROUTES.proxy(BACKEND_ROUTES.orders.liquidate(orderID)));
+}
+
+/**
+ * Credits a fixed deposit's profit, earned so far, into its portfolio's
+ * cash balance and the ledger — without closing the placement out. Safe to
+ * call again before more has accrued: `pushed` on the result comes back 0
+ * rather than crediting the same profit twice.
+ */
+export function pushFixedDepositProfit(orderID: string) {
+  return api.post<FixedDepositPushResult>(APP_ROUTES.proxy(BACKEND_ROUTES.orders.pushProfit(orderID)));
 }
 
 /** One fixed deposit's profit schedule, month by month over its own term. */
