@@ -16,7 +16,7 @@ import { Pill, StatusPill, type PillTone } from "@/components/ui/pill";
 import { DataTable, type Column } from "@/components/ui/table";
 import { PERMISSIONS } from "@/lib/api/endpoints";
 import { activatePortfolio, deletePortfolio } from "@/lib/api/funds";
-import { deleteOrder, liquidateOrder, pushFixedDepositProfit } from "@/lib/api/operations";
+import { deleteOrder, liquidateOrder } from "@/lib/api/operations";
 import { ApiError } from "@/lib/api/http";
 import { useAuth } from "@/lib/auth/auth-context";
 import { formatDate, formatMoney, formatPercent, shortId } from "@/lib/format";
@@ -44,19 +44,14 @@ const NOT_ACTIVATABLE = new Set(["ACTIVE", "CLOSED"]);
 function buildFixedDepositColumns({
   canManage,
   canDelete,
-  pushingOrderId,
   onRollover,
   onLiquidate,
-  onPushProfit,
   onRequestDelete,
 }: {
   canManage: boolean;
   canDelete: boolean;
-  /** The row a push is in flight for, so only that one button shows busy. */
-  pushingOrderId: string | null;
   onRollover: (row: FixedDepositOrder, message: string) => void;
   onLiquidate: (row: FixedDepositOrder) => void;
-  onPushProfit: (row: FixedDepositOrder) => void;
   onRequestDelete: (row: FixedDepositOrder) => void;
 }): Column<FixedDepositOrder>[] {
   const columns: Column<FixedDepositOrder>[] = [
@@ -79,18 +74,6 @@ function buildFixedDepositColumns({
         <span className="flex gap-2 justify-end">
           {canManage && row.status === "APPROVED" ? (
             <>
-              <button
-                type="button"
-                className="btn-secondary !py-1 !px-2"
-                title="Credits what this placement has earned so far into the portfolio's cash balance, without closing it out"
-                disabled={pushingOrderId === row.id}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onPushProfit(row);
-                }}
-              >
-                {pushingOrderId === row.id ? "Pushing…" : "Push profit"}
-              </button>
               <RolloverButton order={row} onDone={(message) => onRollover(row, message)} />
               <button
                 type="button"
@@ -148,7 +131,6 @@ export function PortfolioDetail({
   const [deletingOrderBusy, setDeletingOrderBusy] = useState(false);
   const [liquidatingOrder, setLiquidatingOrder] = useState<FixedDepositOrder | null>(null);
   const [liquidatingOrderBusy, setLiquidatingOrderBusy] = useState(false);
-  const [pushingOrderId, setPushingOrderId] = useState<string | null>(null);
 
   const status = portfolio.status ?? "DRAFT";
   const canActivate = can(PERMISSIONS.portfoliosActivate) && !NOT_ACTIVATABLE.has(status);
@@ -226,26 +208,6 @@ export function PortfolioDetail({
       setError(cause instanceof ApiError ? cause.message : "The placement could not be liquidated");
     } finally {
       setLiquidatingOrderBusy(false);
-    }
-  }
-
-  async function onPushProfit(row: FixedDepositOrder) {
-    setError(null);
-    setMessage(null);
-    setPushingOrderId(row.id);
-    try {
-      const result = await pushFixedDepositProfit(row.id);
-      const label = row.counterparty || row.instrument_id;
-      setMessage(
-        result.pushed > 0
-          ? `${formatMoney(result.pushed, row.currency || "USD")} pushed from ${label} into the portfolio's cash balance.`
-          : `${label} has nothing newly earned to push since the last time.`,
-      );
-      router.refresh();
-    } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : "The profit could not be pushed");
-    } finally {
-      setPushingOrderId(null);
     }
   }
 
@@ -356,10 +318,8 @@ export function PortfolioDetail({
             columns={buildFixedDepositColumns({
               canManage: canManageOrder,
               canDelete: canDeleteOrder,
-              pushingOrderId,
               onRollover: onOrderRolledOver,
               onLiquidate: setLiquidatingOrder,
-              onPushProfit,
               onRequestDelete: setDeletingOrder,
             })}
             rows={portfolio.fixed_deposit_orders}

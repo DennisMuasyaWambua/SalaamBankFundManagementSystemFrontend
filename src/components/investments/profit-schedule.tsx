@@ -3,11 +3,17 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Money } from "@/components/currency/currency-switcher";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
-import { FormError } from "@/components/ui/form";
+import { FormError, FormSuccess } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
 import { Pill } from "@/components/ui/pill";
+import { PERMISSIONS } from "@/lib/api/endpoints";
 import { ApiError } from "@/lib/api/http";
-import { fetchClientFixedDepositSchedule, fetchProfitSchedule } from "@/lib/api/operations";
+import {
+  fetchClientFixedDepositSchedule,
+  fetchProfitSchedule,
+  pushFixedDepositProfit,
+} from "@/lib/api/operations";
+import { useAuth } from "@/lib/auth/auth-context";
 import { formatDate, formatMoney, formatPercent } from "@/lib/format";
 import type {
   ClientFixedDepositSchedule,
@@ -478,7 +484,7 @@ export function ClientProfitSchedule({ schedule }: { schedule: ClientFixedDeposi
 /* ---- The two ways in ---- */
 
 /** Loads once the dialog is opened, so a table of placements costs nothing. */
-function useLoaded<T>(load: () => Promise<T>, open: boolean) {
+function useLoaded<T>(load: () => Promise<T>, open: boolean, reloadKey: unknown = open) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -500,10 +506,10 @@ function useLoaded<T>(load: () => Promise<T>, open: boolean) {
     return () => {
       cancelled = true;
     };
-    // load is rebuilt each render; the identifiers it closes over are what
-    // actually decide the request, and the caller keeps those stable.
+    // load is rebuilt each render; the identifiers it closes over, and
+    // reloadKey, are what actually decide when to run it again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, reloadKey]);
 
   return { data, error };
 }
@@ -520,8 +526,34 @@ export function DepositProfitScheduleButton({
   label?: string;
   className?: string;
 }) {
+  const { can } = useAuth();
   const [open, setOpen] = useState(false);
-  const { data, error } = useLoaded(() => fetchProfitSchedule(orderID), open);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [pushing, setPushing] = useState(false);
+  const [pushMessage, setPushMessage] = useState<string | null>(null);
+  const [pushError, setPushError] = useState<string | null>(null);
+  const { data, error } = useLoaded(() => fetchProfitSchedule(orderID), open, reloadKey);
+
+  const canPush = can(PERMISSIONS.ordersCreate) && data?.status === "APPROVED";
+
+  async function onPush() {
+    setPushing(true);
+    setPushError(null);
+    try {
+      const result = await pushFixedDepositProfit(orderID);
+      setPushMessage(
+        result.pushed > 0
+          ? `${formatMoney(result.pushed, data?.currency || "USD")} pushed into the portfolio's cash balance.`
+          : "Nothing newly earned to push since the last time.",
+      );
+      setReloadKey((key) => key + 1);
+    } catch (cause) {
+      setPushError(cause instanceof ApiError ? cause.message : "The profit could not be pushed");
+      setPushMessage(null);
+    } finally {
+      setPushing(false);
+    }
+  }
 
   return (
     <>
@@ -530,6 +562,8 @@ export function DepositProfitScheduleButton({
         className={className}
         onClick={(event) => {
           event.stopPropagation();
+          setPushMessage(null);
+          setPushError(null);
           setOpen(true);
         }}
       >
@@ -545,8 +579,16 @@ export function DepositProfitScheduleButton({
             ? `${data.client_name || "Unassigned client"} · ${data.portfolio_name} · ${data.bank || data.counterparty}`
             : "Month by month over the placement's own term."
         }
+        footer={
+          canPush ? (
+            <button type="button" className="btn-primary" disabled={pushing} onClick={onPush}>
+              {pushing ? "Pushing…" : "Profit"}
+            </button>
+          ) : undefined
+        }
       >
-        <FormError message={error} />
+        <FormError message={error || pushError} />
+        <FormSuccess message={pushMessage} />
         {data ? <DepositProfitSchedule schedule={data} /> : error ? null : <p className="muted">Working out the schedule…</p>}
       </Modal>
     </>
