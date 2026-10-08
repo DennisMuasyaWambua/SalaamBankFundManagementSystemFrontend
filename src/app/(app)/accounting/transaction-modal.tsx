@@ -15,6 +15,7 @@ const TYPES: TransactionType[] = [
   "RECEIPT",
   "INVESTMENT",
   "PROFIT",
+  "PROFIT_RECEIVED",
   "FEE",
   "WITHDRAWAL",
   "TRANSFER",

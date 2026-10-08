@@ -105,6 +105,11 @@ function columnsFor(
       figure(`WHT at source${at(terms?.withholding_tax_pct)}`, (f) => f.withholding_tax, {
         title: "Withholding tax the bank deducts from gross profit before it pays it over",
       }),
+      figure("Amount receivable", (f) => f.amount_receivable, {
+        title:
+          "What the bank actually pays into the custody account — gross profit less only the withholding above. Everything below is the firm's own expense, settled separately.",
+        emphasis: true,
+      }),
       figure(`WHT final${at(terms?.final_withholding_tax_pct)}`, (f) => f.final_withholding_tax, {
         title: "The final withholding tax due to KRA on the same gross profit",
       }),

@@ -914,6 +914,13 @@ export interface ProfitScheduleFigures {
   excise_duty: number;
   /** On the custody fee and the excise duty on it, together. */
   vat: number;
+  /**
+   * What the bank actually pays into the custody account — gross profit
+   * less only the withholding it deducts at source. Never negative the way
+   * net_distributable can be: the firm's own expenses below are carved out
+   * of this, not withheld by the bank itself.
+   */
+  amount_receivable: number;
   total_expenses: number;
   net_distributable: number;
   client_share: number;
@@ -1452,6 +1459,13 @@ export type TransactionType =
   | "RECEIPT"
   | "INVESTMENT"
   | "PROFIT"
+  /**
+   * Cash actually landing in custody against profit already recognised —
+   * clears the receivable PROFIT raised, rather than touching client funds
+   * again. Posted automatically when a fixed-deposit placement is rolled
+   * over or liquidated; capturable by hand for any other asset class.
+   */
+  | "PROFIT_RECEIVED"
   | "FEE"
   | "WITHDRAWAL"
   | "TRANSFER"

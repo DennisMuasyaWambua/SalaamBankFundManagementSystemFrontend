@@ -26,7 +26,17 @@ function amount(value: number): string {
   return value === 0 ? "—" : formatNumber(value);
 }
 
-const TXN_TYPES = ["All Types", "RECEIPT", "INVESTMENT", "PROFIT", "FEE", "WITHDRAWAL", "TRANSFER", "JOURNAL"];
+const TXN_TYPES = [
+  "All Types",
+  "RECEIPT",
+  "INVESTMENT",
+  "PROFIT",
+  "PROFIT_RECEIVED",
+  "FEE",
+  "WITHDRAWAL",
+  "TRANSFER",
+  "JOURNAL",
+];
 const TXN_STATUSES = ["All Status", "PENDING", "POSTED", "REVERSED"];
 
 function selected(value: string): string | undefined {
