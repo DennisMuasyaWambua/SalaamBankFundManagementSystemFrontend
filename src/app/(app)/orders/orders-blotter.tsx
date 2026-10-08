@@ -44,7 +44,7 @@ export function OrdersBlotter({ orders }: { orders: OrderSummary[] }) {
         (assetClass === ALL_CLASSES || row.asset_class === assetClass) &&
         (status === ALL_STATUS || row.status === status) &&
         (!needle ||
-          [row.instrument_id, row.counterparty, row.portfolio_name, row.maker_name]
+          [row.order_number, row.instrument_id, row.counterparty, row.portfolio_name, row.maker_name]
             .join(" ")
             .toLowerCase()
             .includes(needle)),
@@ -55,7 +55,7 @@ export function OrdersBlotter({ orders }: { orders: OrderSummary[] }) {
     <>
       <Toolbar>
         <SearchInput
-          placeholder="Search instrument, counterparty, portfolio"
+          placeholder="Search order number, instrument, counterparty, portfolio"
           value={query}
           onChange={setQuery}
         />
@@ -86,7 +86,7 @@ export function OrdersBlotter({ orders }: { orders: OrderSummary[] }) {
 }
 
 const columns = (currency: string): Column<OrderSummary>[] => [
-  { header: "Order", cell: (row) => shortId(row.id) },
+  { header: "Order", cell: (row) => row.order_number || shortId(row.id) },
   { header: "Portfolio", cell: (row) => row.portfolio_name || shortId(row.portfolio_id) },
   { header: "Asset class", cell: (row) => row.asset_class || <span className="muted">—</span> },
   {

@@ -417,6 +417,12 @@ export type OrderSide = "BUY" | "SELL" | "PLACE";
 
 export interface Order {
   id: string;
+  /**
+   * The human-readable identity of this order — "ODR000001" — assigned
+   * once, in the order orders were actually raised. What a person reads off
+   * the blotter; `id` is what every URL and API call addresses it by.
+   */
+  order_number?: string;
   portfolio_id: string;
   instrument_id: string;
   asset_class?: string;
