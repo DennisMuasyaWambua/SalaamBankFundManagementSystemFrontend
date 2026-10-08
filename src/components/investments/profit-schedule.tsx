@@ -161,6 +161,8 @@ export function ProfitScheduleTable({
   clientLabel = "Client",
   view,
   onViewChange,
+  onPush,
+  pushingPeriod,
 }: {
   months: ProfitScheduleMonth[];
   total: ProfitScheduleFigures;
@@ -172,6 +174,14 @@ export function ProfitScheduleTable({
   /** Controlled view; omit to let the table keep its own. */
   view?: ScheduleView;
   onViewChange?: (view: ScheduleView) => void;
+  /**
+   * Pushing one month's profit into cash, by row. Omit entirely on a table
+   * that spans more than one placement — a client's combined calendar, say
+   * — where a month's figure is not any one order's to push.
+   */
+  onPush?: (period: string) => void;
+  /** The period currently being pushed, so only that one row shows busy. */
+  pushingPeriod?: string | null;
 }) {
   const [ownView, setOwnView] = useState<ScheduleView>("gross");
   const active = view ?? ownView;
@@ -190,6 +200,13 @@ export function ProfitScheduleTable({
   // nought: adding one placement's days to another's would count a calendar
   // month twice.
   const totalDays = months[months.length - 1]?.cumulative_days ?? 0;
+
+  // The one month a push actually moves: the first that has run its course
+  // and has not been pushed yet. Pushed months are a prefix of the elapsed
+  // ones — a push always advances from the start of the term — so there is
+  // at most one such month, and every row after it is waiting its turn
+  // rather than independently pushable.
+  const nextPushPeriod = onPush ? months.find((m) => m.elapsed && !m.pushed)?.period : undefined;
 
   return (
     <>
@@ -230,6 +247,7 @@ export function ProfitScheduleTable({
                 </th>
               ))}
               <th>State</th>
+              {onPush ? <th>Profit</th> : null}
             </tr>
           </thead>
           <tbody>
@@ -260,6 +278,31 @@ export function ProfitScheduleTable({
                     <Pill tone="grey">Projected</Pill>
                   )}
                 </td>
+                {onPush ? (
+                  <td className="whitespace-nowrap">
+                    {month.pushed ? (
+                      <Pill tone="green">Pushed</Pill>
+                    ) : !month.elapsed ? (
+                      <span className="muted">—</span>
+                    ) : month.period === nextPushPeriod ? (
+                      <button
+                        type="button"
+                        className="btn-secondary !py-1 !px-2"
+                        disabled={pushingPeriod === month.period}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          onPush(month.period);
+                        }}
+                      >
+                        {pushingPeriod === month.period ? "Pushing…" : "Profit"}
+                      </button>
+                    ) : (
+                      <span className="muted" title="An earlier month has to be pushed first">
+                        Waiting
+                      </span>
+                    )}
+                  </td>
+                ) : null}
               </tr>
             ))}
           </tbody>
@@ -275,6 +318,7 @@ export function ProfitScheduleTable({
                 </td>
               ))}
               <td />
+              {onPush ? <td /> : null}
             </tr>
           </tfoot>
         </table>
@@ -308,7 +352,16 @@ function TermsNote({ terms, currency }: { terms: ProfitScheduleTerms; currency?:
 
 /* ---- One deposit ---- */
 
-export function DepositProfitSchedule({ schedule }: { schedule: FixedDepositProfitSchedule }) {
+export function DepositProfitSchedule({
+  schedule,
+  onPush,
+  pushingPeriod,
+}: {
+  schedule: FixedDepositProfitSchedule;
+  /** Omit on a read-only view — the client's combined schedule, say. */
+  onPush?: (period: string) => void;
+  pushingPeriod?: string | null;
+}) {
   const currency = schedule.currency || "USD";
   const money = inCurrency(currency);
   const text = (value: number) => formatMoney(value, currency);
@@ -348,6 +401,8 @@ export function DepositProfitSchedule({ schedule }: { schedule: FixedDepositProf
           money={money}
           terms={schedule.terms}
           clientLabel={schedule.client_name || "Client"}
+          onPush={onPush}
+          pushingPeriod={pushingPeriod}
         />
       </Card>
     </>
@@ -529,21 +584,25 @@ export function DepositProfitScheduleButton({
   const { can } = useAuth();
   const [open, setOpen] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
-  const [pushing, setPushing] = useState(false);
+  const [pushingPeriod, setPushingPeriod] = useState<string | null>(null);
   const [pushMessage, setPushMessage] = useState<string | null>(null);
   const [pushError, setPushError] = useState<string | null>(null);
   const { data, error } = useLoaded(() => fetchProfitSchedule(orderID), open, reloadKey);
 
   const canPush = can(PERMISSIONS.ordersCreate) && data?.status === "APPROVED";
 
-  async function onPush() {
-    setPushing(true);
+  // The period is the row the click came from, for the message and so only
+  // that row shows busy — the server itself always pushes whichever month
+  // is actually next, which is exactly the one row carrying the button, so
+  // the two can never name different months.
+  async function onPush(period: string) {
+    setPushingPeriod(period);
     setPushError(null);
     try {
       const result = await pushFixedDepositProfit(orderID);
       setPushMessage(
         result.pushed > 0
-          ? `${formatMoney(result.pushed, data?.currency || "USD")} pushed into the portfolio's cash balance.`
+          ? `${formatMoney(result.pushed, data?.currency || "USD")} for ${period} pushed into the portfolio's cash balance.`
           : "Nothing newly earned to push since the last time.",
       );
       setReloadKey((key) => key + 1);
@@ -551,7 +610,7 @@ export function DepositProfitScheduleButton({
       setPushError(cause instanceof ApiError ? cause.message : "The profit could not be pushed");
       setPushMessage(null);
     } finally {
-      setPushing(false);
+      setPushingPeriod(null);
     }
   }
 
@@ -579,17 +638,18 @@ export function DepositProfitScheduleButton({
             ? `${data.client_name || "Unassigned client"} · ${data.portfolio_name} · ${data.bank || data.counterparty}`
             : "Month by month over the placement's own term."
         }
-        footer={
-          canPush ? (
-            <button type="button" className="btn-primary" disabled={pushing} onClick={onPush}>
-              {pushing ? "Pushing…" : "Profit"}
-            </button>
-          ) : undefined
-        }
       >
         <FormError message={error || pushError} />
         <FormSuccess message={pushMessage} />
-        {data ? <DepositProfitSchedule schedule={data} /> : error ? null : <p className="muted">Working out the schedule…</p>}
+        {data ? (
+          <DepositProfitSchedule
+            schedule={data}
+            onPush={canPush ? onPush : undefined}
+            pushingPeriod={pushingPeriod}
+          />
+        ) : error ? null : (
+          <p className="muted">Working out the schedule…</p>
+        )}
       </Modal>
     </>
   );

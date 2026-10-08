@@ -1236,6 +1236,12 @@ export interface ProfitScheduleMonth extends ProfitScheduleFigures {
   cumulative_days: number;
   /** True once the month ran to its end on or before the as-of date. */
   elapsed: boolean;
+  /**
+   * True once this month's own amount receivable has already been pushed
+   * into cash. Always false on a month that has not elapsed; a push never
+   * moves ahead of what has actually run.
+   */
+  pushed: boolean;
 }
 
 /** GET /api/orders/{orderID}/profit-schedule */
@@ -1263,6 +1269,12 @@ export interface FixedDepositProfitSchedule {
   months: ProfitScheduleMonth[];
   total: ProfitScheduleFigures;
   earned_to_date: ProfitScheduleFigures;
+  /**
+   * How much of this placement's profit has already been pushed into cash,
+   * in its own currency. Each month carries the same figure as its own
+   * `pushed` flag; this is the running total behind them.
+   */
+  profit_received_to_date: number;
 }
 
 /**
