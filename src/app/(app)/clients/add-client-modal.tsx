@@ -19,6 +19,7 @@ import { addBankAccount, createClient, updateClient, uploadKycDocument } from "@
 import { PERMISSIONS } from "@/lib/api/endpoints";
 import { ApiError } from "@/lib/api/http";
 import { useAuth } from "@/lib/auth/auth-context";
+import { countryOptions } from "@/lib/countries";
 import type {
   AmlAnswers,
   BeneficialOwnerPayload,
@@ -1096,7 +1097,14 @@ export function ClientFormModal({
                   <Input type="date" {...field("date_of_birth")} />
                 </Field>
                 <Field label="Nationality">
-                  <Input {...field("nationality")} />
+                  <Select {...field("nationality")}>
+                    <option value="">Not stated</option>
+                    {countryOptions(text.nationality).map((country) => (
+                      <option key={country} value={country}>
+                        {country}
+                      </option>
+                    ))}
+                  </Select>
                 </Field>
                 <Field
                   label="Residency"
@@ -1191,7 +1199,14 @@ export function ClientFormModal({
                   <Input type="date" {...field("date_of_incorporation")} />
                 </Field>
                 <Field label="Place of incorporation">
-                  <Input {...field("place_of_incorporation")} />
+                  <Select {...field("place_of_incorporation")}>
+                    <option value="">Not stated</option>
+                    {countryOptions(text.place_of_incorporation).map((country) => (
+                      <option key={country} value={country}>
+                        {country}
+                      </option>
+                    ))}
+                  </Select>
                 </Field>
                 <Field label="Registered office address" full>
                   <Input {...field("registered_office_address")} />
@@ -1276,14 +1291,21 @@ export function ClientFormModal({
                         />
                       </Field>
                       <Field label="Nationality">
-                        <Input
+                        <Select
                           value={owner.nationality}
                           onChange={(event) =>
                             updateOwner(index, {
                               nationality: event.target.value,
                             })
                           }
-                        />
+                        >
+                          <option value="">Not stated</option>
+                          {countryOptions(owner.nationality).map((country) => (
+                            <option key={country} value={country}>
+                              {country}
+                            </option>
+                          ))}
+                        </Select>
                       </Field>
                       <Field label="KRA PIN">
                         <Input
