@@ -9,6 +9,7 @@ import { DataTable, type Column } from "@/components/ui/table";
 import { FilterSelect, Toolbar } from "@/components/ui/toolbar";
 import {
   createLedgerAccount,
+  deleteLedgerAccount,
   getBalanceSheet,
   getGeneralLedger,
   getProfitAndLoss,
@@ -411,6 +412,22 @@ export function ChartOfAccountsPanel({ onChanged }: { onChanged: () => void }) {
   const load = useCallback(() => listLedgerAccounts(), []);
   const state = usePanelData<LedgerAccount[]>(load);
   const [open, setOpen] = useState(false);
+  const [deletingCode, setDeletingCode] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  async function onDelete(account: LedgerAccount) {
+    setDeleteError(null);
+    setDeletingCode(account.code);
+    try {
+      await deleteLedgerAccount(account.code);
+      state.reload();
+      onChanged();
+    } catch (cause) {
+      setDeleteError(cause instanceof ApiError ? cause.message : "Could not delete the account");
+    } finally {
+      setDeletingCode(null);
+    }
+  }
 
   const columns: Column<LedgerAccount>[] = [
     { header: "Code", cell: (row) => row.code },
@@ -421,6 +438,27 @@ export function ChartOfAccountsPanel({ onChanged }: { onChanged: () => void }) {
     {
       header: "Status",
       cell: (row) => (row.is_active ? <Pill tone="green">Active</Pill> : <Pill tone="grey">Inactive</Pill>),
+    },
+    {
+      header: "",
+      cell: (row) => (
+        <button
+          type="button"
+          className="btn-secondary !py-1 !px-2"
+          disabled={!canWrite || deletingCode === row.code}
+          title={
+            canWrite
+              ? "Only an account nothing has ever posted against can be deleted"
+              : `Requires the ${PERMISSIONS.accountingWrite} permission`
+          }
+          onClick={(event) => {
+            event.stopPropagation();
+            void onDelete(row);
+          }}
+        >
+          {deletingCode === row.code ? "Deleting…" : "Delete"}
+        </button>
+      ),
     },
   ];
 
@@ -461,7 +499,10 @@ export function ChartOfAccountsPanel({ onChanged }: { onChanged: () => void }) {
         }
       >
         {(accounts) => (
-          <DataTable columns={columns} rows={accounts} rowKey={(row) => row.code} empty="No accounts." />
+          <>
+            <FormError message={deleteError} />
+            <DataTable columns={columns} rows={accounts} rowKey={(row) => row.code} empty="No accounts." />
+          </>
         )}
       </Panel>
 

@@ -106,6 +106,12 @@ export function createLedgerAccount(payload: {
   return api.post<LedgerAccount>(APP_ROUTES.proxy(BACKEND_ROUTES.accounting.accounts), payload);
 }
 
+/** Refused by the backend once anything — a posted entry, a captured transaction,
+ * the posting engine itself — has ever addressed the account by its code. */
+export function deleteLedgerAccount(code: string) {
+  return api.delete<void>(APP_ROUTES.proxy(BACKEND_ROUTES.accounting.account(code)));
+}
+
 export function getFundsLedger(query: TransactionQuery = {}) {
   return api.get<FundsLedger>(withQuery(BACKEND_ROUTES.accounting.clientFunds, query));
 }
