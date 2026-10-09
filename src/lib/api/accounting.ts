@@ -106,6 +106,18 @@ export function createLedgerAccount(payload: {
   return api.post<LedgerAccount>(APP_ROUTES.proxy(BACKEND_ROUTES.accounting.accounts), payload);
 }
 
+/** Renames or reclassifies an account in place. The code — what everything
+ * else addresses it by — cannot change. */
+export function updateLedgerAccount(
+  code: string,
+  payload: { name: string; type: string; sub_ledger?: string; currency?: string },
+) {
+  return api.patch<LedgerAccount>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.accounting.account(code)),
+    payload,
+  );
+}
+
 /** Refused by the backend once anything — a posted entry, a captured transaction,
  * the posting engine itself — has ever addressed the account by its code. */
 export function deleteLedgerAccount(code: string) {

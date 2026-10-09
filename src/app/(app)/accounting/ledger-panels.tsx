@@ -15,6 +15,7 @@ import {
   getProfitAndLoss,
   getTrialBalance,
   listLedgerAccounts,
+  updateLedgerAccount,
 } from "@/lib/api/accounting";
 import { PERMISSIONS } from "@/lib/api/endpoints";
 import { ApiError } from "@/lib/api/http";
@@ -412,6 +413,7 @@ export function ChartOfAccountsPanel({ onChanged }: { onChanged: () => void }) {
   const load = useCallback(() => listLedgerAccounts(), []);
   const state = usePanelData<LedgerAccount[]>(load);
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<LedgerAccount | null>(null);
   const [deletingCode, setDeletingCode] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
@@ -442,22 +444,36 @@ export function ChartOfAccountsPanel({ onChanged }: { onChanged: () => void }) {
     {
       header: "",
       cell: (row) => (
-        <button
-          type="button"
-          className="btn-secondary !py-1 !px-2"
-          disabled={!canWrite || deletingCode === row.code}
-          title={
-            canWrite
-              ? "Only an account nothing has ever posted against can be deleted"
-              : `Requires the ${PERMISSIONS.accountingWrite} permission`
-          }
-          onClick={(event) => {
-            event.stopPropagation();
-            void onDelete(row);
-          }}
-        >
-          {deletingCode === row.code ? "Deleting…" : "Delete"}
-        </button>
+        <div className="flex gap-2 justify-end">
+          <button
+            type="button"
+            className="btn-secondary !py-1 !px-2"
+            disabled={!canWrite}
+            title={canWrite ? undefined : `Requires the ${PERMISSIONS.accountingWrite} permission`}
+            onClick={(event) => {
+              event.stopPropagation();
+              setEditing(row);
+            }}
+          >
+            Edit
+          </button>
+          <button
+            type="button"
+            className="btn-secondary !py-1 !px-2"
+            disabled={!canWrite || deletingCode === row.code}
+            title={
+              canWrite
+                ? "Only an account nothing has ever posted against can be deleted"
+                : `Requires the ${PERMISSIONS.accountingWrite} permission`
+            }
+            onClick={(event) => {
+              event.stopPropagation();
+              void onDelete(row);
+            }}
+          >
+            {deletingCode === row.code ? "Deleting…" : "Delete"}
+          </button>
+        </div>
       ),
     },
   ];
@@ -509,6 +525,15 @@ export function ChartOfAccountsPanel({ onChanged }: { onChanged: () => void }) {
       <AddAccountModal
         open={open}
         onClose={() => setOpen(false)}
+        onSaved={() => {
+          state.reload();
+          onChanged();
+        }}
+      />
+
+      <EditAccountModal
+        account={editing}
+        onClose={() => setEditing(null)}
         onSaved={() => {
           state.reload();
           onChanged();
@@ -584,6 +609,116 @@ function AddAccountModal({
       <FormGrid>
         <Field label="Account code">
           <Input value={code} onChange={(event) => setCode(event.target.value)} placeholder="6000" />
+        </Field>
+        <Field label="Account name">
+          <Input
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            placeholder="Custody fees"
+          />
+        </Field>
+        <Field label="Type">
+          <Select value={type} onChange={(event) => setType(event.target.value)}>
+            {ACCOUNT_TYPES.map((option) => (
+              <option key={option}>{option}</option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Sub-ledger" hint="Optional grouping used by the statements.">
+          <Input value={subLedger} onChange={(event) => setSubLedger(event.target.value)} />
+        </Field>
+        <Field label="Currency" hint="MULTI where the account holds more than one.">
+          <Select value={currency} onChange={(event) => setCurrency(event.target.value)}>
+            {["MULTI", "USD", "KES", "GBP", "EUR"].map((option) => (
+              <option key={option}>{option}</option>
+            ))}
+          </Select>
+        </Field>
+      </FormGrid>
+    </Modal>
+  );
+}
+
+/**
+ * Fixes an account already in use — name, type, sub-ledger, currency — in
+ * place. The code is read-only here: it is the key journal entries and
+ * posting rules already address the account by, so renaming it is the only
+ * way to put right an account like Cash (1000) that was ever mis-labelled,
+ * since it can never be deleted and recreated.
+ */
+function EditAccountModal({
+  account,
+  onClose,
+  onSaved,
+}: {
+  account: LedgerAccount | null;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [name, setName] = useState("");
+  const [type, setType] = useState(ACCOUNT_TYPES[0]);
+  const [subLedger, setSubLedger] = useState("");
+  const [currency, setCurrency] = useState("MULTI");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const [loadedCode, setLoadedCode] = useState<string | null>(null);
+
+  // Reseed the form whenever a different account is opened for editing.
+  if (account && account.code !== loadedCode) {
+    setLoadedCode(account.code);
+    setName(account.name);
+    setType(account.type);
+    setSubLedger(account.sub_ledger ?? "");
+    setCurrency(account.currency || "MULTI");
+    setError(null);
+  }
+
+  async function onSubmit() {
+    if (!account) return;
+    setError(null);
+    setPending(true);
+    try {
+      await updateLedgerAccount(account.code, {
+        name,
+        type,
+        sub_ledger: subLedger || undefined,
+        currency: currency || undefined,
+      });
+      onSaved();
+      onClose();
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "Could not update the account");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <Modal
+      open={account !== null}
+      onClose={onClose}
+      title={account ? `Edit Account — ${account.code}` : "Edit Account"}
+      description="The code stays as it is — everything already posted addresses the account by it."
+      footer={
+        <>
+          <button type="button" className="btn-secondary" onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={onSubmit}
+            disabled={pending || !name.trim()}
+          >
+            {pending ? "Saving…" : "Save Changes"}
+          </button>
+        </>
+      }
+    >
+      <FormError message={error} />
+      <FormGrid>
+        <Field label="Account code">
+          <Input value={account?.code ?? ""} disabled />
         </Field>
         <Field label="Account name">
           <Input

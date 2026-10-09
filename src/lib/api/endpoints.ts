@@ -284,7 +284,7 @@ export const BACKEND_ROUTES = {
   accounting: {
     summary: "/api/accounting/summary", // accounting:read
     accounts: "/api/accounting/accounts", // accounting:read / accounting:write
-    account: (code: string) => `/api/accounting/accounts/${code}`, // accounting:write (delete)
+    account: (code: string) => `/api/accounting/accounts/${code}`, // accounting:write (update / delete)
     transactions: "/api/accounting/transactions", // accounting:read / accounting:write
     postTransaction: (id: string) => `/api/accounting/transactions/${id}/post`, // accounting:post
     reverseTransaction: (id: string) => `/api/accounting/transactions/${id}/reverse`, // accounting:post
