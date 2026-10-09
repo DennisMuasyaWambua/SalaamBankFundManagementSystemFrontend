@@ -429,17 +429,22 @@ export function ClientProfitSchedule({
   const [view, setView] = useState<ScheduleView>("gross");
   const clientLabel = schedule.client_name || "Client";
 
-  // A push always moves one placement's own next month, never a figure on
-  // the combined calendar — that figure sums placements that may each be
-  // waiting on a different month, so only the by-placement tables below
-  // offer the button. Tracked by order so pushing one placement never shows
-  // another's row as busy.
-  const [pushing, setPushing] = useState<{ orderID: string; period: string } | null>(null);
+  // Pushing on the combined calendar pushes every placement still owing that
+  // calendar month in one go — each one independently, at whatever month is
+  // actually next for it, which is always this one: a push only ever shows
+  // against the earliest unpushed elapsed month a placement carries, and
+  // that invariant holds per placement too, so there is no danger of this
+  // reaching past what has actually elapsed for any of them. Tracked by
+  // period (combined) or by order (one placement) so pushing one row never
+  // shows an unrelated one as busy.
+  const [pushing, setPushing] = useState<
+    { scope: "combined"; period: string } | { scope: "deposit"; orderID: string; period: string } | null
+  >(null);
   const [pushMessage, setPushMessage] = useState<string | null>(null);
   const [pushError, setPushError] = useState<string | null>(null);
 
   async function onPush(deposit: FixedDepositProfitSchedule, period: string) {
-    setPushing({ orderID: deposit.order_id, period });
+    setPushing({ scope: "deposit", orderID: deposit.order_id, period });
     setPushError(null);
     try {
       const result = await pushFixedDepositProfit(deposit.order_id);
@@ -457,6 +462,47 @@ export function ClientProfitSchedule({
     } finally {
       setPushing(null);
     }
+  }
+
+  async function onCombinedPush(period: string) {
+    const due = schedule.deposits.filter(
+      (deposit) =>
+        deposit.status === "APPROVED" &&
+        deposit.months.some((month) => month.period === period && month.elapsed && !month.pushed),
+    );
+    if (due.length === 0) return;
+
+    setPushing({ scope: "combined", period });
+    setPushError(null);
+    let pushedKes = 0;
+    let failed = 0;
+    // One at a time — this moves real money on more than one placement, so
+    // each push is its own request rather than fired together.
+    for (const deposit of due) {
+      try {
+        const result = await pushFixedDepositProfit(deposit.order_id);
+        pushedKes += result.pushed * (deposit.kes_rate || 1);
+      } catch {
+        failed += 1;
+      }
+    }
+    const label = schedule.months.find((m) => m.period === period)?.label ?? period;
+    if (failed > 0) {
+      setPushError(
+        `${failed} of ${due.length} placement(s) could not be pushed for ${label} — try again, or push them individually below.`,
+      );
+    } else {
+      setPushError(null);
+    }
+    setPushMessage(
+      pushedKes > 0
+        ? `${formatMoney(pushedKes, "KES")} pushed across ${due.length} placement(s) for ${label}.`
+        : failed === 0
+          ? "Nothing newly earned to push since the last time."
+          : null,
+    );
+    onPushed?.();
+    setPushing(null);
   }
 
   if (schedule.deposits.length === 0) {
@@ -514,9 +560,12 @@ export function ClientProfitSchedule({
       >
         <p className="muted mt-0">
           Every placement this client holds, month by month on one calendar. A month counts as
-          earned only once every placement running in it has closed the month out. Days are the
-          longest any one placement was held that month, not a sum.
+          earned only once every placement running in it has closed the month out, and as pushed
+          only once every placement running in it has had that month&rsquo;s profit credited. Days
+          are the longest any one placement was held that month, not a sum.
         </p>
+        <FormError message={pushError} />
+        <FormSuccess message={pushMessage} />
         <ProfitScheduleTable
           months={schedule.months}
           total={schedule.total}
@@ -524,12 +573,12 @@ export function ClientProfitSchedule({
           clientLabel={clientLabel}
           view={view}
           onViewChange={setView}
+          onPush={can(PERMISSIONS.ordersCreate) ? onCombinedPush : undefined}
+          pushingPeriod={pushing?.scope === "combined" ? pushing.period : null}
         />
       </Card>
 
       <Card className="mt-3.5" title="By placement">
-        <FormError message={pushError} />
-        <FormSuccess message={pushMessage} />
         <div className="flex flex-col gap-2">
           {schedule.deposits.map((deposit) => {
             const money = inCurrency(deposit.currency || "USD");
@@ -566,7 +615,11 @@ export function ClientProfitSchedule({
                       view={view}
                       onViewChange={setView}
                       onPush={canPush ? (period) => onPush(deposit, period) : undefined}
-                      pushingPeriod={pushing?.orderID === deposit.order_id ? pushing.period : null}
+                      pushingPeriod={
+                        pushing?.scope === "deposit" && pushing.orderID === deposit.order_id
+                          ? pushing.period
+                          : null
+                      }
                     />
                   </div>
                 ) : null}
