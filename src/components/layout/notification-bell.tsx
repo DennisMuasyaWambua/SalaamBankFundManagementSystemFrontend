@@ -1,8 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { useRouter } from "next/navigation";
 import {
+  clearReadNotifications,
+  deleteNotification,
   listNotifications,
   markAllNotificationsRead,
   markNotificationRead,
@@ -101,6 +103,28 @@ export function NotificationBell() {
     }
   }
 
+  /** Removes one notification outright — read or not — not just marks it read. */
+  async function onDeleteOne(event: ReactMouseEvent, item: Notification) {
+    event.stopPropagation();
+    if (!item.read_at) setUnread((count) => Math.max(0, count - 1));
+    setItems((rows) => rows.filter((row) => row.id !== item.id));
+    try {
+      await deleteNotification(item.id);
+    } catch {
+      void load();
+    }
+  }
+
+  /** Sweeps away everything already read, leaving unread handoffs in place. */
+  async function onClearRead() {
+    setItems((rows) => rows.filter((row) => !row.read_at));
+    try {
+      await clearReadNotifications();
+    } catch {
+      void load();
+    }
+  }
+
   return (
     <div className="relative" ref={panel}>
       <button
@@ -120,13 +144,25 @@ export function NotificationBell() {
 
       {open ? (
         <div className="absolute right-0 top-[calc(100%+8px)] w-[380px] max-h-[60vh] overflow-y-auto bg-white border border-line rounded-lg shadow-lg z-10">
-          <div className="flex items-center justify-between px-4 py-3 border-b border-line">
+          <div className="flex items-center justify-between px-4 py-3 border-b border-line gap-2">
             <b>Notifications</b>
-            {unread > 0 ? (
-              <button type="button" className="btn-secondary" onClick={onMarkAll}>
-                Mark all read
-              </button>
-            ) : null}
+            <span className="flex gap-2">
+              {unread > 0 ? (
+                <button type="button" className="btn-secondary !py-1 !px-2" onClick={onMarkAll}>
+                  Mark all read
+                </button>
+              ) : null}
+              {items.some((item) => item.read_at) ? (
+                <button
+                  type="button"
+                  className="btn-secondary !py-1 !px-2"
+                  title="Removes every notification already marked read; unread ones are left alone"
+                  onClick={() => void onClearRead()}
+                >
+                  Clear read
+                </button>
+              ) : null}
+            </span>
           </div>
 
           {error ? <p className="muted px-4 py-3">{error}</p> : null}
@@ -137,12 +173,15 @@ export function NotificationBell() {
 
           <ul className="list-none m-0 p-0">
             {items.map((item) => (
-              <li key={item.id} className="border-b border-line last:border-b-0">
+              <li
+                key={item.id}
+                className={`flex items-stretch border-b border-line last:border-b-0 ${
+                  item.read_at ? "" : "bg-blue-50"
+                }`}
+              >
                 <button
                   type="button"
-                  className={`block w-full text-left px-4 py-3 bg-transparent border-0 cursor-pointer ${
-                    item.read_at ? "" : "bg-blue-50"
-                  }`}
+                  className="block flex-1 min-w-0 text-left px-4 py-3 bg-transparent border-0 cursor-pointer"
                   onClick={() => void onOpenItem(item)}
                 >
                   <span className="flex items-baseline justify-between gap-2">
@@ -153,6 +192,15 @@ export function NotificationBell() {
                   {item.emailed_at ? null : (
                     <span className="block muted mt-1 text-xs">In-app only — no email went out</span>
                   )}
+                </button>
+                <button
+                  type="button"
+                  className="bg-transparent border-0 px-2 muted cursor-pointer hover:text-negative"
+                  title="Remove this notification"
+                  aria-label="Remove this notification"
+                  onClick={(event) => void onDeleteOne(event, item)}
+                >
+                  ✕
                 </button>
               </li>
             ))}

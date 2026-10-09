@@ -175,6 +175,8 @@ export const BACKEND_ROUTES = {
     },
     read: (id: string) => `/api/notifications/${id}/read`,
     readAll: "/api/notifications/read-all",
+    clearRead: "/api/notifications/clear-read",
+    delete: (id: string) => `/api/notifications/${id}`,
   },
   /** The KYC override a new client below the threshold needs. */
   kycExceptions: {

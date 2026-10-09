@@ -27,3 +27,16 @@ export function markNotificationRead(notificationID: string) {
 export function markAllNotificationsRead() {
   return api.post<void>(APP_ROUTES.proxy(BACKEND_ROUTES.notifications.readAll), {});
 }
+
+/**
+ * DELETE /api/notifications/{id} — removes one notification outright,
+ * read or not. Marking read only says it was seen; this actually clears it.
+ */
+export function deleteNotification(notificationID: string) {
+  return api.delete<void>(APP_ROUTES.proxy(BACKEND_ROUTES.notifications.delete(notificationID)));
+}
+
+/** POST /api/notifications/clear-read — removes every already-read one. */
+export function clearReadNotifications() {
+  return api.post<void>(APP_ROUTES.proxy(BACKEND_ROUTES.notifications.clearRead), {});
+}
