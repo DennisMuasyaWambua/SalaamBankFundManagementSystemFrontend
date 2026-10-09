@@ -96,22 +96,30 @@ export function listLedgerAccounts() {
   return api.get<LedgerAccount[]>(APP_ROUTES.proxy(BACKEND_ROUTES.accounting.accounts));
 }
 
-export function createLedgerAccount(payload: {
-  code: string;
+export interface LedgerAccountPayload {
+  code?: string;
   name: string;
   type: string;
+  /** Defaults to ACCOUNT server-side when omitted. */
+  level?: string;
+  /** Required for a GROUP or ACCOUNT — the heading it sits under. */
+  parent_code?: string;
+  /** Defaults from type (DR for Asset/Expense, CR otherwise) when omitted. */
+  normal_balance?: string;
+  /** Defaults from type (IS for Income/Expense, BS otherwise) when omitted. */
+  statement?: string;
   sub_ledger?: string;
   currency?: string;
-}) {
+  notes?: string;
+}
+
+export function createLedgerAccount(payload: LedgerAccountPayload) {
   return api.post<LedgerAccount>(APP_ROUTES.proxy(BACKEND_ROUTES.accounting.accounts), payload);
 }
 
 /** Renames or reclassifies an account in place. The code — what everything
  * else addresses it by — cannot change. */
-export function updateLedgerAccount(
-  code: string,
-  payload: { name: string; type: string; sub_ledger?: string; currency?: string },
-) {
+export function updateLedgerAccount(code: string, payload: LedgerAccountPayload) {
   return api.patch<LedgerAccount>(
     APP_ROUTES.proxy(BACKEND_ROUTES.accounting.account(code)),
     payload,

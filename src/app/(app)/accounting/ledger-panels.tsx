@@ -433,8 +433,32 @@ export function ChartOfAccountsPanel({ onChanged }: { onChanged: () => void }) {
 
   const columns: Column<LedgerAccount>[] = [
     { header: "Code", cell: (row) => row.code },
-    { header: "Account", cell: (row) => row.name },
+    {
+      header: "Account",
+      cell: (row) => (
+        <span
+          style={{ paddingLeft: row.level === "GROUP" ? 14 : row.level === "ACCOUNT" ? 28 : 0 }}
+          className="inline-flex items-center gap-2"
+          title={row.notes || undefined}
+        >
+          <span className={row.level === "CLASS" || row.level === "GROUP" ? "font-semibold" : ""}>
+            {row.name}
+          </span>
+          {row.notes ? <span className="muted">ⓘ</span> : null}
+        </span>
+      ),
+    },
+    {
+      header: "Level",
+      cell: (row) => (
+        <Pill tone={row.level === "CLASS" ? "amber" : row.level === "GROUP" ? "blue" : "grey"}>
+          {row.level || "ACCOUNT"}
+        </Pill>
+      ),
+    },
     { header: "Type", cell: (row) => row.type },
+    { header: "Normal", cell: (row) => row.normal_balance || "—" },
+    { header: "Statement", cell: (row) => row.statement || "—" },
     { header: "Sub-ledger", cell: (row) => row.sub_ledger || "—" },
     { header: "Currency", cell: (row) => row.currency || "MULTI" },
     {
@@ -529,6 +553,7 @@ export function ChartOfAccountsPanel({ onChanged }: { onChanged: () => void }) {
           state.reload();
           onChanged();
         }}
+        accounts={state.data ?? []}
       />
 
       <EditAccountModal
@@ -538,27 +563,46 @@ export function ChartOfAccountsPanel({ onChanged }: { onChanged: () => void }) {
           state.reload();
           onChanged();
         }}
+        accounts={state.data ?? []}
       />
     </>
   );
+}
+
+const ACCOUNT_LEVELS = ["ACCOUNT", "GROUP", "CLASS"];
+const NORMAL_BALANCES = ["DR", "CR"];
+const STATEMENTS = ["BS", "IS"];
+
+/** Class and Group rows — the only valid parents for a new heading or leaf. */
+function headingOptions(accounts: LedgerAccount[]): LedgerAccount[] {
+  return accounts.filter((a) => a.level === "CLASS" || a.level === "GROUP");
 }
 
 function AddAccountModal({
   open,
   onClose,
   onSaved,
+  accounts,
 }: {
   open: boolean;
   onClose: () => void;
   onSaved: () => void;
+  accounts: LedgerAccount[];
 }) {
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
   const [type, setType] = useState(ACCOUNT_TYPES[0]);
+  const [level, setLevel] = useState("ACCOUNT");
+  const [parentCode, setParentCode] = useState("");
+  const [normalBalance, setNormalBalance] = useState("");
+  const [statement, setStatement] = useState("");
   const [subLedger, setSubLedger] = useState("");
   const [currency, setCurrency] = useState("MULTI");
+  const [notes, setNotes] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+
+  const headings = headingOptions(accounts);
 
   async function onSubmit() {
     setError(null);
@@ -568,12 +612,18 @@ function AddAccountModal({
         code,
         name,
         type,
+        level,
+        parent_code: level === "CLASS" ? undefined : parentCode || undefined,
+        normal_balance: normalBalance || undefined,
+        statement: statement || undefined,
         sub_ledger: subLedger || undefined,
         currency: currency || undefined,
+        notes: notes || undefined,
       });
       setCode("");
       setName("");
       setSubLedger("");
+      setNotes("");
       onSaved();
       onClose();
     } catch (cause) {
@@ -624,6 +674,41 @@ function AddAccountModal({
             ))}
           </Select>
         </Field>
+        <Field label="Level" hint="A Class or Group is a heading — only an Account is ever posted to.">
+          <Select value={level} onChange={(event) => setLevel(event.target.value)}>
+            {ACCOUNT_LEVELS.map((option) => (
+              <option key={option}>{option}</option>
+            ))}
+          </Select>
+        </Field>
+        {level !== "CLASS" ? (
+          <Field label="Parent" hint="The Class or Group heading this sits under.">
+            <Select value={parentCode} onChange={(event) => setParentCode(event.target.value)}>
+              <option value="">Select a heading…</option>
+              {headings.map((heading) => (
+                <option key={heading.code} value={heading.code}>
+                  {heading.code} — {heading.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        ) : null}
+        <Field label="Normal balance" hint="Left blank, defaults from Type.">
+          <Select value={normalBalance} onChange={(event) => setNormalBalance(event.target.value)}>
+            <option value="">Default for this type</option>
+            {NORMAL_BALANCES.map((option) => (
+              <option key={option}>{option}</option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Statement" hint="Left blank, defaults from Type.">
+          <Select value={statement} onChange={(event) => setStatement(event.target.value)}>
+            <option value="">Default for this type</option>
+            {STATEMENTS.map((option) => (
+              <option key={option}>{option}</option>
+            ))}
+          </Select>
+        </Field>
         <Field label="Sub-ledger" hint="Optional grouping used by the statements.">
           <Input value={subLedger} onChange={(event) => setSubLedger(event.target.value)} />
         </Field>
@@ -633,6 +718,9 @@ function AddAccountModal({
               <option key={option}>{option}</option>
             ))}
           </Select>
+        </Field>
+        <Field label="Notes" hint="What the account is for, what clears it.">
+          <Input value={notes} onChange={(event) => setNotes(event.target.value)} />
         </Field>
       </FormGrid>
     </Modal>
@@ -650,15 +738,22 @@ function EditAccountModal({
   account,
   onClose,
   onSaved,
+  accounts,
 }: {
   account: LedgerAccount | null;
   onClose: () => void;
   onSaved: () => void;
+  accounts: LedgerAccount[];
 }) {
   const [name, setName] = useState("");
   const [type, setType] = useState(ACCOUNT_TYPES[0]);
+  const [level, setLevel] = useState("ACCOUNT");
+  const [parentCode, setParentCode] = useState("");
+  const [normalBalance, setNormalBalance] = useState("");
+  const [statement, setStatement] = useState("");
   const [subLedger, setSubLedger] = useState("");
   const [currency, setCurrency] = useState("MULTI");
+  const [notes, setNotes] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [loadedCode, setLoadedCode] = useState<string | null>(null);
@@ -668,10 +763,17 @@ function EditAccountModal({
     setLoadedCode(account.code);
     setName(account.name);
     setType(account.type);
+    setLevel(account.level || "ACCOUNT");
+    setParentCode(account.parent_code ?? "");
+    setNormalBalance(account.normal_balance ?? "");
+    setStatement(account.statement ?? "");
     setSubLedger(account.sub_ledger ?? "");
     setCurrency(account.currency || "MULTI");
+    setNotes(account.notes ?? "");
     setError(null);
   }
+
+  const headings = headingOptions(accounts).filter((heading) => heading.code !== account?.code);
 
   async function onSubmit() {
     if (!account) return;
@@ -681,8 +783,13 @@ function EditAccountModal({
       await updateLedgerAccount(account.code, {
         name,
         type,
+        level,
+        parent_code: level === "CLASS" ? undefined : parentCode || undefined,
+        normal_balance: normalBalance || undefined,
+        statement: statement || undefined,
         sub_ledger: subLedger || undefined,
         currency: currency || undefined,
+        notes: notes || undefined,
       });
       onSaved();
       onClose();
@@ -734,6 +841,41 @@ function EditAccountModal({
             ))}
           </Select>
         </Field>
+        <Field label="Level" hint="A Class or Group is a heading — only an Account is ever posted to.">
+          <Select value={level} onChange={(event) => setLevel(event.target.value)}>
+            {ACCOUNT_LEVELS.map((option) => (
+              <option key={option}>{option}</option>
+            ))}
+          </Select>
+        </Field>
+        {level !== "CLASS" ? (
+          <Field label="Parent" hint="The Class or Group heading this sits under.">
+            <Select value={parentCode} onChange={(event) => setParentCode(event.target.value)}>
+              <option value="">Select a heading…</option>
+              {headings.map((heading) => (
+                <option key={heading.code} value={heading.code}>
+                  {heading.code} — {heading.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        ) : null}
+        <Field label="Normal balance" hint="Left blank, defaults from Type.">
+          <Select value={normalBalance} onChange={(event) => setNormalBalance(event.target.value)}>
+            <option value="">Default for this type</option>
+            {NORMAL_BALANCES.map((option) => (
+              <option key={option}>{option}</option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Statement" hint="Left blank, defaults from Type.">
+          <Select value={statement} onChange={(event) => setStatement(event.target.value)}>
+            <option value="">Default for this type</option>
+            {STATEMENTS.map((option) => (
+              <option key={option}>{option}</option>
+            ))}
+          </Select>
+        </Field>
         <Field label="Sub-ledger" hint="Optional grouping used by the statements.">
           <Input value={subLedger} onChange={(event) => setSubLedger(event.target.value)} />
         </Field>
@@ -743,6 +885,9 @@ function EditAccountModal({
               <option key={option}>{option}</option>
             ))}
           </Select>
+        </Field>
+        <Field label="Notes" hint="What the account is for, what clears it.">
+          <Input value={notes} onChange={(event) => setNotes(event.target.value)} />
         </Field>
       </FormGrid>
     </Modal>

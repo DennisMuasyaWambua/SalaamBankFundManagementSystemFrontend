@@ -1474,12 +1474,26 @@ export interface DashboardSummary {
 
 export type LedgerAccountType = "ASSET" | "LIABILITY" | "EQUITY" | "INCOME" | "EXPENSE";
 
+/** Where an account sits in the chart: a heading, or a postable leaf. */
+export type LedgerAccountLevel = "CLASS" | "GROUP" | "ACCOUNT";
+
 export interface LedgerAccount {
   code: string;
   name: string;
   type: LedgerAccountType | string;
+  /** CLASS or GROUP is a heading — only ACCOUNT is ever posted to. */
+  level: LedgerAccountLevel | string;
+  /** The heading immediately above this one; empty on a CLASS. */
+  parent_code?: string;
+  /** DR or CR — the side a healthy balance sits on. */
+  normal_balance?: "DR" | "CR" | string;
+  /** BS or IS — which financial statement the balance feeds. */
+  statement?: "BS" | "IS" | string;
   sub_ledger?: string;
   currency?: string;
+  notes?: string;
+  /** Set only on an account the posting engine provisioned for one client. */
+  client_id?: string;
   is_active: boolean;
   created_at?: string;
 }
