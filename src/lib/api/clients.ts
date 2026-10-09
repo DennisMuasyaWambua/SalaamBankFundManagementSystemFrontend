@@ -11,6 +11,7 @@ import type {
   KycMonitorRow,
   KycSweepSummary,
   OnboardingDecision,
+  OrderDocument,
   RiskDecision,
 } from "@/lib/types";
 
@@ -98,6 +99,38 @@ export function recordClientAgreement(
   return api.post<ClientProfile>(
     APP_ROUTES.proxy(BACKEND_ROUTES.clients.onboardingAgreement(clientID)),
     payload,
+  );
+}
+
+/** GET /api/clients/{id}/agreement-documents — the signed copies on file. */
+export function listAgreementDocuments(clientID: string) {
+  return api.get<OrderDocument[]>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.clients.agreementDocuments(clientID)),
+  );
+}
+
+/**
+ * POST /api/clients/{id}/agreement-documents — files a scanned copy of the
+ * signed client agreement or the customer mandate.
+ */
+export function uploadAgreementDocument(
+  clientID: string,
+  file: File,
+  category: "Client Agreement" | "Customer Mandate",
+) {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  form.append("category", category);
+  return api.upload<OrderDocument>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.clients.agreementDocuments(clientID)),
+    form,
+  );
+}
+
+/** DELETE /api/clients/{id}/agreement-documents/{documentID} */
+export function deleteAgreementDocument(clientID: string, documentID: string) {
+  return api.delete<void>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.clients.agreementDocument(clientID, documentID)),
   );
 }
 

@@ -47,6 +47,12 @@ export const BACKEND_ROUTES = {
     onboardingDecision: (id: string) => `/api/clients/${id}/onboarding/decision`, // onboarding:approve
     onboardingAgreement: (id: string) => `/api/clients/${id}/onboarding/agreement`, // onboarding:activate
     onboardingActivate: (id: string) => `/api/clients/${id}/onboarding/activate`, // onboarding:activate
+    /** The signed client agreement and customer mandate, filed as copies. */
+    agreementDocuments: (id: string) => `/api/clients/${id}/agreement-documents`, // clients:read (list) / onboarding:activate (file)
+    agreementDocument: (id: string, documentID: string) =>
+      `/api/clients/${id}/agreement-documents/${documentID}`, // onboarding:activate (delete)
+    agreementDocumentDownload: (id: string, documentID: string) =>
+      `/api/clients/${id}/agreement-documents/${documentID}/download`, // clients:read
   },
   kyc: {
     monitor: "/api/kyc/monitor", // clients:read

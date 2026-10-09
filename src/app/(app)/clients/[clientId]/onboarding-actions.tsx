@@ -1,20 +1,25 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type ReactNode } from "react";
-import { FormError } from "@/components/ui/form";
+import { useEffect, useState, type ReactNode } from "react";
+import { FileDropZone, queueFile, type QueuedFile } from "@/components/ui/file-drop";
+import { FormError, Select } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
 import {
   activateClientOnboarding,
   decideClientOnboarding,
   decideClientRisk,
+  deleteAgreementDocument,
+  listAgreementDocuments,
   recordClientAgreement,
   submitClientOnboarding,
   updateClient,
+  uploadAgreementDocument,
 } from "@/lib/api/clients";
-import { PERMISSIONS } from "@/lib/api/endpoints";
+import { APP_ROUTES, BACKEND_ROUTES, PERMISSIONS } from "@/lib/api/endpoints";
 import { ApiError } from "@/lib/api/http";
 import { useAuth } from "@/lib/auth/auth-context";
+import { formatDate } from "@/lib/format";
 import { stageOwner } from "@/lib/onboarding";
 import {
   KYC_APPROVAL_THRESHOLD,
@@ -22,6 +27,7 @@ import {
   type Eligibility,
   type KycAssessment,
   type OnboardingDecision,
+  type OrderDocument,
   type RiskDecision,
 } from "@/lib/types";
 
@@ -543,6 +549,7 @@ function AgreementDialog({
     <Modal
       open
       onClose={onClose}
+      size="wide"
       title="Client agreement & customer mandate"
       description="The agreement executed with the client and the mandate recorded against it. Separate from the Part B declaration and Part C terms on the onboarding form."
       footer={
@@ -594,7 +601,181 @@ function AgreementDialog({
           onChange={set("mandate_recorded_on")}
         />
       </Field>
+
+      <div className="mt-4 pt-4 border-t border-line">
+        <h4 className="m-0 mb-2 text-[13px] font-semibold">Signed copies</h4>
+        <AgreementDocuments clientId={client.client_id} />
+      </div>
     </Modal>
+  );
+}
+
+const AGREEMENT_DOC_CATEGORIES = ["Client Agreement", "Customer Mandate"] as const;
+
+/**
+ * The scanned copies filed against the agreement and the mandate — separate
+ * from the reference numbers above, which only record that they were
+ * executed. Either may be filed before the other reference number is even
+ * known: the signed paper and the record of it are not the same move.
+ */
+function AgreementDocuments({ clientId }: { clientId: string }) {
+  const { can } = useAuth();
+  const canFile = can(PERMISSIONS.onboardingActivate);
+
+  const [documents, setDocuments] = useState<OrderDocument[] | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
+  const [category, setCategory] = useState<(typeof AGREEMENT_DOC_CATEGORIES)[number]>(
+    AGREEMENT_DOC_CATEGORIES[0],
+  );
+  const [files, setFiles] = useState<QueuedFile[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [removingId, setRemovingId] = useState<string | null>(null);
+
+  function reload() {
+    listAgreementDocuments(clientId)
+      .then((rows) => {
+        setDocuments(rows);
+        setListError(null);
+      })
+      .catch((cause) => {
+        setListError(cause instanceof ApiError ? cause.message : "Could not load the filed copies");
+      });
+  }
+
+  useEffect(reload, [clientId]);
+
+  async function onUpload() {
+    setUploadError(null);
+    if (files.length === 0) return setUploadError("Drop or choose a file to upload");
+    setUploading(true);
+    let failures = 0;
+    for (const item of files) {
+      if (item.status === "uploaded") continue;
+      setFiles((current) =>
+        current.map((f) => (f.id === item.id ? { ...f, status: "uploading" } : f)),
+      );
+      try {
+        await uploadAgreementDocument(clientId, item.file, category);
+        setFiles((current) =>
+          current.map((f) => (f.id === item.id ? { ...f, status: "uploaded" } : f)),
+        );
+      } catch (cause) {
+        failures += 1;
+        setFiles((current) =>
+          current.map((f) =>
+            f.id === item.id
+              ? { ...f, status: "failed", error: cause instanceof ApiError ? cause.message : "Upload failed" }
+              : f,
+          ),
+        );
+      }
+    }
+    setUploading(false);
+    reload();
+    if (failures === 0) {
+      setFiles([]);
+    } else {
+      setUploadError(`${failures} ${failures === 1 ? "file" : "files"} could not be uploaded`);
+    }
+  }
+
+  async function onRemove(documentId: string) {
+    setRemovingId(documentId);
+    try {
+      await deleteAgreementDocument(clientId, documentId);
+      reload();
+    } catch (cause) {
+      setListError(cause instanceof ApiError ? cause.message : "Could not remove the file");
+    } finally {
+      setRemovingId(null);
+    }
+  }
+
+  return (
+    <div>
+      <FormError message={listError} />
+
+      {documents === null ? (
+        <p className="muted text-[12px]">Loading…</p>
+      ) : documents.length === 0 ? (
+        <p className="muted text-[12px]">Nothing filed yet.</p>
+      ) : (
+        <ul className="list-none m-0 mb-3 p-0 divide-y divide-line border border-line rounded-lg">
+          {documents.map((document) => (
+            <li
+              key={document.id}
+              className="px-3 py-2 flex items-center justify-between gap-2 text-[12px]"
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                <span className="pill pill-blue shrink-0">{document.category}</span>
+                <a
+                  className="no-underline hover:underline truncate"
+                  href={APP_ROUTES.proxy(
+                    BACKEND_ROUTES.clients.agreementDocumentDownload(clientId, document.id),
+                  )}
+                  title={`SHA-256 ${document.sha256}`}
+                >
+                  {document.file_name}
+                </a>
+                <span className="muted shrink-0">
+                  {document.uploaded_by_name} · {formatDate(document.created_at)}
+                </span>
+              </span>
+              {canFile ? (
+                <button
+                  type="button"
+                  className="btn-secondary !py-1 !px-2 shrink-0"
+                  disabled={removingId === document.id}
+                  onClick={() => void onRemove(document.id)}
+                >
+                  {removingId === document.id ? "Removing…" : "Remove"}
+                </button>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {canFile ? (
+        <div className="flex flex-col gap-2">
+          <Field label="Filing">
+            <Select
+              value={category}
+              onChange={(event) =>
+                setCategory(event.target.value as (typeof AGREEMENT_DOC_CATEGORIES)[number])
+              }
+            >
+              {AGREEMENT_DOC_CATEGORIES.map((option) => (
+                <option key={option}>{option}</option>
+              ))}
+            </Select>
+          </Field>
+          <FileDropZone
+            label="Signed copy"
+            files={files}
+            onFiles={(picked) => setFiles((current) => [...current, ...picked.map(queueFile)])}
+            onRemove={(id) => setFiles((current) => current.filter((f) => f.id !== id))}
+            disabled={uploading}
+          />
+          <FormError message={uploadError} />
+          <div className="flex justify-end">
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => void onUpload()}
+              disabled={uploading || files.length === 0}
+            >
+              {uploading ? "Uploading…" : "Upload"}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <p className="muted text-[12px] mb-0">
+          Filing a copy needs the {PERMISSIONS.onboardingActivate} permission.
+        </p>
+      )}
+    </div>
   );
 }
 
