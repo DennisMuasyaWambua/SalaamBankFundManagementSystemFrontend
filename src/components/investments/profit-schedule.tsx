@@ -411,7 +411,15 @@ export function DepositProfitSchedule({
 
 /* ---- One client, every deposit they hold ---- */
 
-export function ClientProfitSchedule({ schedule }: { schedule: ClientFixedDepositSchedule }) {
+export function ClientProfitSchedule({
+  schedule,
+  onPushed,
+}: {
+  schedule: ClientFixedDepositSchedule;
+  /** Called once a push lands, so the caller can reload the schedule. */
+  onPushed?: () => void;
+}) {
+  const { can } = useAuth();
   const [openDeposit, setOpenDeposit] = useState<string | null>(
     schedule.deposits.length === 1 ? schedule.deposits[0]?.order_id ?? null : null,
   );
@@ -420,6 +428,36 @@ export function ClientProfitSchedule({ schedule }: { schedule: ClientFixedDeposi
   // the reader is always comparing like with like.
   const [view, setView] = useState<ScheduleView>("gross");
   const clientLabel = schedule.client_name || "Client";
+
+  // A push always moves one placement's own next month, never a figure on
+  // the combined calendar — that figure sums placements that may each be
+  // waiting on a different month, so only the by-placement tables below
+  // offer the button. Tracked by order so pushing one placement never shows
+  // another's row as busy.
+  const [pushing, setPushing] = useState<{ orderID: string; period: string } | null>(null);
+  const [pushMessage, setPushMessage] = useState<string | null>(null);
+  const [pushError, setPushError] = useState<string | null>(null);
+
+  async function onPush(deposit: FixedDepositProfitSchedule, period: string) {
+    setPushing({ orderID: deposit.order_id, period });
+    setPushError(null);
+    try {
+      const result = await pushFixedDepositProfit(deposit.order_id);
+      setPushMessage(
+        result.pushed > 0
+          ? `${formatMoney(result.pushed, deposit.currency || "USD")} for ${period} pushed into ${
+              deposit.counterparty || deposit.instrument_id
+            }'s portfolio cash balance.`
+          : "Nothing newly earned to push since the last time.",
+      );
+      onPushed?.();
+    } catch (cause) {
+      setPushError(cause instanceof ApiError ? cause.message : "The profit could not be pushed");
+      setPushMessage(null);
+    } finally {
+      setPushing(null);
+    }
+  }
 
   if (schedule.deposits.length === 0) {
     return (
@@ -490,10 +528,13 @@ export function ClientProfitSchedule({ schedule }: { schedule: ClientFixedDeposi
       </Card>
 
       <Card className="mt-3.5" title="By placement">
+        <FormError message={pushError} />
+        <FormSuccess message={pushMessage} />
         <div className="flex flex-col gap-2">
           {schedule.deposits.map((deposit) => {
             const money = inCurrency(deposit.currency || "USD");
             const open = openDeposit === deposit.order_id;
+            const canPush = can(PERMISSIONS.ordersCreate) && deposit.status === "APPROVED";
             return (
               <div key={deposit.order_id} className="border border-line rounded-lg p-3">
                 <button
@@ -524,6 +565,8 @@ export function ClientProfitSchedule({ schedule }: { schedule: ClientFixedDeposi
                       clientLabel={clientLabel}
                       view={view}
                       onViewChange={setView}
+                      onPush={canPush ? (period) => onPush(deposit, period) : undefined}
+                      pushingPeriod={pushing?.orderID === deposit.order_id ? pushing.period : null}
                     />
                   </div>
                 ) : null}
@@ -667,7 +710,8 @@ export function ClientProfitScheduleButton({
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const { data, error } = useLoaded(() => fetchClientFixedDepositSchedule(clientID), open);
+  const [reloadKey, setReloadKey] = useState(0);
+  const { data, error } = useLoaded(() => fetchClientFixedDepositSchedule(clientID), open, reloadKey);
 
   return (
     <>
@@ -689,7 +733,11 @@ export function ClientProfitScheduleButton({
         description="Every Wakala fixed deposit this client holds, month by month, combined and by placement."
       >
         <FormError message={error} />
-        {data ? <ClientProfitSchedule schedule={data} /> : error ? null : <p className="muted">Working out the schedule…</p>}
+        {data ? (
+          <ClientProfitSchedule schedule={data} onPushed={() => setReloadKey((key) => key + 1)} />
+        ) : error ? null : (
+          <p className="muted">Working out the schedule…</p>
+        )}
       </Modal>
     </>
   );
