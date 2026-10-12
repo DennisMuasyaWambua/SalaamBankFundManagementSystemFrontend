@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import { Card, Grid, KpiCard, SplitGrid } from "@/components/ui/card";
-import { Pill, StatusPill } from "@/components/ui/pill";
+import { StatusPill } from "@/components/ui/pill";
 import { formatDate, formatMoney, formatNumber, formatPercent } from "@/lib/format";
 import type { SukukOrderDetail } from "@/lib/types";
 
@@ -14,7 +14,6 @@ import type { SukukOrderDetail } from "@/lib/types";
 export function SukukOrderDetailView({ detail }: { detail: SukukOrderDetail }) {
   const b = detail.breakdown;
   const ccy = detail.currency;
-  const dirtyQuoted = b.pricing_basis === "Dirty Price";
   const sideWord = detail.side.toUpperCase() === "SELL" ? "sale" : "purchase";
   const paidOrReceived = detail.side.toUpperCase() === "SELL" ? "Received" : "Paid";
 
@@ -69,11 +68,7 @@ export function SukukOrderDetailView({ detail }: { detail: SukukOrderDetail }) {
             label="Pricing basis"
             value={b.pricing_basis}
           />
-          <MetricLine
-            label="Clean price (%)"
-            value={formatNumber(round3(b.clean_price_pct))}
-            tag={dirtyQuoted ? "derived" : "entered"}
-          />
+          <MetricLine label="Clean price (%)" value={formatNumber(round3(b.clean_price_pct))} />
           <MetricLine label="Clean value" value={formatMoney(b.clean_value, ccy)} />
 
           <div className="label border-t border-line pt-3 mt-3">
@@ -90,14 +85,9 @@ export function SukukOrderDetailView({ detail }: { detail: SukukOrderDetail }) {
           <MetricLine
             label={`Dirty (settlement) amount ${paidOrReceived.toLowerCase()}`}
             value={formatMoney(b.dirty_amount, ccy)}
-            tag={dirtyQuoted ? "entered" : undefined}
             highlight
           />
-          <MetricLine
-            label="Implied dirty price (% of nominal)"
-            value={formatNumber(round3(b.dirty_price_pct))}
-            tag={dirtyQuoted ? "entered" : "derived"}
-          />
+          <MetricLine label="Dirty price (%)" value={formatNumber(round3(b.dirty_price_pct))} />
         </Card>
 
         <Card title={`Profit going forward (post-${sideWord})`}>
@@ -142,26 +132,16 @@ function MetricLine({
   label,
   value,
   hint,
-  tag,
   highlight = false,
 }: {
   label: string;
   value: ReactNode;
   hint?: string;
-  tag?: "entered" | "derived";
   highlight?: boolean;
 }) {
   return (
     <div className="flex items-baseline justify-between gap-3 py-1.5 border-b border-line last:border-b-0">
-      <span className="text-[12px]">
-        {label}
-        {tag ? (
-          <>
-            {" "}
-            <Pill tone={tag === "entered" ? "blue" : "grey"}>{tag}</Pill>
-          </>
-        ) : null}
-      </span>
+      <span className="text-[12px]">{label}</span>
       <span className={`text-[12px] font-semibold text-right ${highlight ? "text-positive" : ""}`}>
         {value}
         {hint ? <div className="muted text-[11px] font-normal">{hint}</div> : null}
