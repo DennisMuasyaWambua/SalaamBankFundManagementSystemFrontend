@@ -175,9 +175,9 @@ export function OrderCaptureModal({
         price_rate: Number(priceRate) || 0,
         placement_date: placementDate,
         maturity_date: maturityDate || undefined,
+        counterparty: counterparty.trim() || undefined,
         // A term this class does not ask for is never submitted, whatever a
         // previously selected class left in the field.
-        counterparty: spec.hide_custodian ? undefined : counterparty.trim() || undefined,
         rationale: spec.hide_rationale ? undefined : rationale.trim() || undefined,
         details,
       });
@@ -309,25 +309,23 @@ export function OrderCaptureModal({
             />
           </Field>
 
-          {!spec.hide_custodian ? (
-            <Field
-              label="Custodian bank"
-              hint={
-                custodians.length
-                  ? "From the custodian register."
-                  : "No active custodians in the register yet."
-              }
-            >
-              <Select value={counterparty} onChange={(event) => setCounterparty(event.target.value)}>
-                <option value="">Not stated</option>
-                {custodians.map((custodian) => (
-                  <option key={custodian.id} value={custodian.name}>
-                    {custodian.name}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-          ) : null}
+          <Field
+            label="Custodian bank"
+            hint={
+              custodians.length
+                ? "From the custodian register."
+                : "No active custodians in the register yet."
+            }
+          >
+            <Select value={counterparty} onChange={(event) => setCounterparty(event.target.value)}>
+              <option value="">Not stated</option>
+              {custodians.map((custodian) => (
+                <option key={custodian.id} value={custodian.name}>
+                  {custodian.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
 
           <Field
             label={spec.placement_label}

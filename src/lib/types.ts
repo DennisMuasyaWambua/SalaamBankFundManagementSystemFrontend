@@ -492,9 +492,8 @@ export interface OrderCaptureSpec {
   placement_label: string;
   maturity_label: string;
   fields: OrderCaptureField[];
-  /** Classes that do not ask for a custodian or a rationale. Opt-outs, so a
-   *  class that says nothing about them is still asked for both. */
-  hide_custodian?: boolean;
+  /** Classes that do not ask for a rationale. An opt-out, so a class that
+   *  says nothing about it is still asked for one. */
   hide_rationale?: boolean;
   /** Whether the investment universe carries a class of this name. */
   in_universe: boolean;
