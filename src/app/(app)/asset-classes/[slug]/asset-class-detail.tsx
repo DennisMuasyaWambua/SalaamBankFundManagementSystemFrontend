@@ -11,7 +11,7 @@ import { Card, Grid, KpiCard } from "@/components/ui/card";
 import { Field, FormGrid, Select } from "@/components/ui/form";
 import { DataTable, type Column } from "@/components/ui/table";
 import { formatDate, formatMoney, formatPercent, shortId } from "@/lib/format";
-import type { AssetClassPlacement, AssetClassSummary } from "@/lib/types";
+import type { AssetClassPlacement, AssetClassSummary, CustodianCashBalance } from "@/lib/types";
 
 const ALL = "";
 
@@ -28,6 +28,53 @@ const FIXED_DEPOSIT = "fixed deposit";
  * and each placement opens its own.
  */
 export function AssetClassDetail({ summary }: { summary: AssetClassSummary }) {
+  if (summary.custodian_balances) {
+    return <CashByCustodian summary={summary} balances={summary.custodian_balances} />;
+  }
+  return <PlacementsDetail summary={summary} />;
+}
+
+/**
+ * The cash class: never "placed" via an order, so there is nothing to
+ * filter by client or custodian — only the balance each custodian account
+ * holds, largest first.
+ */
+function CashByCustodian({
+  summary,
+  balances,
+}: {
+  summary: AssetClassSummary;
+  balances: CustodianCashBalance[];
+}) {
+  const { currency } = useCurrency();
+  return (
+    <>
+      <Grid cols={2}>
+        <KpiCard label={`Total cash (${currency})`} value={<Money kes={summary.total_kes} />} />
+        <KpiCard label="Custodian accounts" value={balances.length} />
+      </Grid>
+      <Card className="mt-3.5" title="Cash by custodian">
+        <DataTable
+          columns={custodianBalanceColumns(currency)}
+          rows={balances}
+          rowKey={(row) => row.custodian_id || row.custodian}
+          empty="No custodian holds any cash."
+        />
+      </Card>
+    </>
+  );
+}
+
+const custodianBalanceColumns = (currency: string): Column<CustodianCashBalance>[] => [
+  { header: "Custodian account", cell: (row) => row.custodian },
+  {
+    header: `Cash balance (${currency})`,
+    cell: (row) => <Money kes={row.amount_kes} />,
+    align: "right",
+  },
+];
+
+function PlacementsDetail({ summary }: { summary: AssetClassSummary }) {
   const { currency } = useCurrency();
   const [clientID, setClientID] = useState(ALL);
   const [custodianID, setCustodianID] = useState(ALL);

@@ -892,12 +892,22 @@ export interface AssetClassPlacement {
   maturity_date: string | null;
 }
 
+/** One custodian's share of the book's uninvested cash — how the cash class
+ *  is drilled into, in place of placements. */
+export interface CustodianCashBalance {
+  custodian_id: string;
+  custodian: string;
+  amount_kes: number;
+}
+
 /** GET /api/orders/asset-class-summary?class= — the investment universe,
- *  drilled into one asset class. */
+ *  drilled into one asset class. The cash class carries no placements — see
+ *  `custodian_balances` — since cash is never "placed" via an order. */
 export interface AssetClassSummary {
   asset_class: string;
   total_kes: number;
   placements: AssetClassPlacement[];
+  custodian_balances?: CustodianCashBalance[];
 }
 
 /**
