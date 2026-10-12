@@ -59,7 +59,7 @@ export function computeCounterpartPrice(input: SukukPricingInput): SukukCounterp
 
   return {
     basis: enteredIsDirty ? "Clean Price" : "Dirty Price",
-    pricePct: round2(counterpartPct),
+    pricePct: round3(counterpartPct),
     accrued,
     days,
   };
@@ -90,4 +90,10 @@ function daysBetween(lastCoupon: string, trade: string, basis: string): number {
 
 function round2(value: number): number {
   return Math.round(value * 100) / 100;
+}
+
+/** round2's counterpart for a sukuk's own price: bond-market convention
+ *  quotes it to three decimals, not the two cents of a currency amount. */
+function round3(value: number): number {
+  return Math.round(value * 1000) / 1000;
 }
