@@ -914,6 +914,53 @@ export interface AssetClassSummary {
   custodian_balances?: CustodianCashBalance[];
 }
 
+/** The pricing sheet behind one sukuk order: what was entered, and what
+ *  follows from it — the clean/dirty split, the accrued profit it carries
+ *  into settlement, and the coupon profile going forward. */
+export interface SukukBreakdown {
+  pricing_basis: string;
+  day_count_basis: string;
+  last_coupon_date?: string;
+  trade_date?: string;
+  next_coupon_date?: string;
+  days_accrued: number;
+  accrued_profit: number;
+  accrued_is_override: boolean;
+  clean_price_pct: number;
+  clean_value: number;
+  dirty_price_pct: number;
+  dirty_amount: number;
+  full_coupon_receivable: number;
+  accrued_recovery: number;
+  own_profit_first_period: number;
+  steady_state_monthly: number;
+  annual_coupon_income: number;
+  warnings?: string[];
+}
+
+/** GET /api/orders/{orderID}/sukuk — one sukuk order's own detail page: its
+ *  identity, who holds it, and the pricing breakdown. */
+export interface SukukOrderDetail {
+  order_id: string;
+  order_number: string;
+  isin: string;
+  issuer: string;
+  side: string;
+  status: string;
+  currency: string;
+  face_value: number;
+  coupon_rate_pct: number;
+  coupon_frequency: string;
+  portfolio_id: string;
+  portfolio_name: string;
+  client_id: string;
+  client_name: string;
+  custodian_id: string;
+  custodian: string;
+  maturity_date: string | null;
+  breakdown: SukukBreakdown;
+}
+
 /**
  * The rates one profit schedule was worked out under. These are the firm's
  * defaults unless the placement carries terms of its own, which `overridden`

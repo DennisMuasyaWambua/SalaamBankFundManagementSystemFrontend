@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Money } from "@/components/currency/currency-switcher";
 import {
@@ -17,6 +18,8 @@ const ALL = "";
 
 /** The one class whose placements earn a month-by-month profit schedule. */
 const FIXED_DEPOSIT = "fixed deposit";
+/** The one class whose placements open their own pricing detail page. */
+const SUKUK = "sukuk";
 
 /**
  * The class's placements, with two independent filters: narrow to one
@@ -75,10 +78,12 @@ const custodianBalanceColumns = (currency: string): Column<CustodianCashBalance>
 ];
 
 function PlacementsDetail({ summary }: { summary: AssetClassSummary }) {
+  const router = useRouter();
   const { currency } = useCurrency();
   const [clientID, setClientID] = useState(ALL);
   const [custodianID, setCustodianID] = useState(ALL);
   const schedulable = summary.asset_class.trim().toLowerCase() === FIXED_DEPOSIT;
+  const sukuk = summary.asset_class.trim().toLowerCase() === SUKUK;
 
   const clients = useMemo(() => {
     const seen = new Map<string, string>();
@@ -178,11 +183,16 @@ function PlacementsDetail({ summary }: { summary: AssetClassSummary }) {
         </Card>
       ) : null}
 
-      <Card className="mt-3.5" title="Placements">
+      <Card
+        className="mt-3.5"
+        title="Placements"
+        action={sukuk ? <span className="muted">Open a sukuk to see its pricing sheet</span> : null}
+      >
         <DataTable
           columns={placementColumns(currency, schedulable)}
           rows={filtered}
           rowKey={(row) => row.order_id}
+          onRowClick={sukuk ? (row) => router.push(`/sukuk/${row.order_id}`) : undefined}
           empty="No approved placement matches this filter."
         />
       </Card>

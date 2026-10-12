@@ -248,6 +248,9 @@ export const BACKEND_ROUTES = {
     },
     /** How each asset class is captured — what the capture form renders from. */
     captureSpec: "/api/orders/capture-spec", // orders:read
+    /** One sukuk order's pricing breakdown — clean/dirty split, accrued
+     *  profit, coupon profile. */
+    sukukDetail: (id: string) => `/api/orders/${id}/sukuk`, // orders:read
     create: "/api/orders", // orders:create
     check: (id: string) => `/api/orders/${id}/check`, // orders:check
     approve: (id: string) => `/api/orders/${id}/approve`, // orders:approve
