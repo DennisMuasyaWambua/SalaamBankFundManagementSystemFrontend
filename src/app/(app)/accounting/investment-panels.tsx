@@ -141,7 +141,7 @@ export function InvestmentAccountingPanel() {
       <Card title="How these figures are derived" className="mt-3.5">
         <MetricLine
           label="Accrued profit"
-          value="Actual/365 on the placement rate, capped at maturity — deposits and financing only"
+          value="Actual/365 on the placement rate, capped at maturity — deposits, financing and sukuk"
         />
         <MetricLine
           label="Profit received"
@@ -152,10 +152,10 @@ export function InvestmentAccountingPanel() {
           value={<span className="text-warn">Not measured — needs a price feed</span>}
         />
         <p className="muted mt-3 mb-0">
-          A sukuk&apos;s price field holds a clean price rather than a rate, so accruing off it would
-          be wrong; those rows show no accrual instead of a figure that looks calculated. Realised
-          and unrealised gains are omitted for the same reason — reporting them as zero would read
-          as &ldquo;no gain&rdquo; rather than &ldquo;not measured&rdquo;.
+          Property and a special fund carry no rate field of their own, so those rows show no
+          accrual instead of a figure that merely looks calculated. Realised and unrealised gains
+          are omitted everywhere for the same reason — both need a market price, and reporting
+          them as zero would read as &ldquo;no gain&rdquo; rather than &ldquo;not measured&rdquo;.
         </p>
       </Card>
     </>
