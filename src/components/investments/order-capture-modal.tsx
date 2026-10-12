@@ -10,6 +10,7 @@ import { ApiError, api } from "@/lib/api/http";
 import { createOrder, listCustodians, listOrderCaptureSpecs } from "@/lib/api/operations";
 import { useAuth } from "@/lib/auth/auth-context";
 import { formatKsh } from "@/lib/format";
+import { computeCounterpartPrice } from "@/lib/sukuk-pricing";
 import type {
   Custodian,
   OrderCaptureField,
@@ -355,14 +356,31 @@ export function OrderCaptureModal({
             </div>
           ) : null}
 
-          {spec.fields.map((field) => (
-            <DetailField
-              key={field.key}
-              field={field}
-              value={details[field.key] ?? ""}
-              onChange={(value) => setDetails((current) => ({ ...current, [field.key]: value }))}
-            />
-          ))}
+          {spec.fields.flatMap((field) => {
+            const rows = [
+              <DetailField
+                key={field.key}
+                field={withPricingBasisHint(field, details)}
+                value={details[field.key] ?? ""}
+                onChange={(value) => setDetails((current) => ({ ...current, [field.key]: value }))}
+              />,
+            ];
+            // Only one price is ever entered; the other basis's price is
+            // worked out from it live, the way the prototype's own preview
+            // does, rather than asked for twice.
+            if (field.key === "price_pct_nominal") {
+              rows.push(
+                <SukukCounterpartPrice
+                  key="sukuk-counterpart-price"
+                  amount={amount}
+                  priceRate={priceRate}
+                  tradeDate={placementDate}
+                  details={details}
+                />,
+              );
+            }
+            return rows;
+          })}
 
           {!spec.hide_rationale ? (
             <Field label="Investment rationale" full>
@@ -379,6 +397,67 @@ export function OrderCaptureModal({
         <FormError message={error} />
       </Modal>
     </>
+  );
+}
+
+/**
+ * A sukuk's price means something different depending on which basis it was
+ * quoted on, so the field has to say which — the same way the prototype
+ * relabels it live as the Pricing Basis is picked: clean price excludes
+ * accrued profit, dirty price already carries it. Anything other than
+ * "Dirty Price" (including nothing picked yet) reads as clean, the same
+ * default the pricing breakdown itself falls back to.
+ */
+function withPricingBasisHint(
+  field: OrderCaptureField,
+  details: Record<string, string>,
+): OrderCaptureField {
+  if (field.key !== "price_pct_nominal") return field;
+  const dirty = details.pricing_basis === "Dirty Price";
+  return {
+    ...field,
+    label: dirty ? "Dirty Price (% of nominal)" : "Clean Price (% of nominal)",
+    hint: dirty
+      ? "Dirty price: accrued profit is already included in this figure."
+      : "Clean price: accrued profit is excluded from this figure, and added separately.",
+  };
+}
+
+/**
+ * The other basis's price, worked out live from whichever one was entered —
+ * the counterpart to withPricingBasisHint above. Silent until there is
+ * enough to compute from: a face value, a coupon rate, a price, a trade
+ * date and a last coupon date, the same gate the prototype's own live
+ * preview uses.
+ */
+function SukukCounterpartPrice({
+  amount,
+  priceRate,
+  tradeDate,
+  details,
+}: {
+  amount: string;
+  priceRate: string;
+  tradeDate: string;
+  details: Record<string, string>;
+}) {
+  const result = computeCounterpartPrice({
+    face: Number(amount.replace(/,/g, "")) || 0,
+    rate: Number(priceRate) || 0,
+    price: Number(details.price_pct_nominal) || 0,
+    pricingBasis: details.pricing_basis ?? "",
+    dayCountBasis: details.day_count_basis ?? "",
+    lastCouponDate: details.last_coupon_date ?? "",
+    tradeDate,
+    accruedOverride: Number(details.accrued_profit_override) || 0,
+  });
+  if (!result) return null;
+
+  return (
+    <p className="sm:col-span-2 muted text-[11px] -mt-2 mb-0">
+      Works out to a {result.basis.toLowerCase()} of {result.pricePct.toFixed(3)}% of nominal — {result.days}{" "}
+      day{result.days === 1 ? "" : "s"}&apos; accrued profit on a {Number(priceRate).toFixed(2)}% coupon.
+    </p>
   );
 }
 

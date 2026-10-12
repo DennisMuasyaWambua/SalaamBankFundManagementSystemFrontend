@@ -74,12 +74,7 @@ export function SukukOrderDetailView({ detail }: { detail: SukukOrderDetail }) {
             value={formatNumber(round3(b.clean_price_pct))}
             tag={dirtyQuoted ? "derived" : "entered"}
           />
-          <MetricLine
-            label="Clean value"
-            note="= Nominal × Clean Price ÷ 100"
-            value={formatMoney(b.clean_value, ccy)}
-            hint={dirtyQuoted ? "= dirty − accrued" : undefined}
-          />
+          <MetricLine label="Clean value" value={formatMoney(b.clean_value, ccy)} />
 
           <div className="label border-t border-line pt-3 mt-3">
             Accrued profit &amp; dirty (settlement) price
@@ -90,17 +85,12 @@ export function SukukOrderDetailView({ detail }: { detail: SukukOrderDetail }) {
           <MetricLine
             label={`Accrued profit at ${sideWord}`}
             value={formatMoney(b.accrued_profit, ccy)}
-            hint={
-              b.accrued_is_override
-                ? "per source"
-                : `Nominal × Rate × Days ÷ ${b.day_count_basis === "Actual/365" ? 365 : 360}`
-            }
+            hint={b.accrued_is_override ? "per source" : undefined}
           />
           <MetricLine
             label={`Dirty (settlement) amount ${paidOrReceived.toLowerCase()}`}
             value={formatMoney(b.dirty_amount, ccy)}
             tag={dirtyQuoted ? "entered" : undefined}
-            hint={!dirtyQuoted ? "= clean value + accrued" : undefined}
             highlight
           />
           <MetricLine
@@ -114,7 +104,6 @@ export function SukukOrderDetailView({ detail }: { detail: SukukOrderDetail }) {
           <MetricLine label="Next coupon date" value={formatDate(b.next_coupon_date)} />
           <MetricLine
             label="Full coupon receivable"
-            note="= Nominal × Rate ÷ coupons per year"
             value={formatMoney(b.full_coupon_receivable, ccy)}
           />
           <MetricLine
@@ -124,11 +113,9 @@ export function SukukOrderDetailView({ detail }: { detail: SukukOrderDetail }) {
           <MetricLine
             label="Of which: own profit earned in first period"
             value={formatMoney(b.own_profit_first_period, ccy)}
-            hint="= coupon − accrued recovered"
           />
           <MetricLine
             label="Steady-state avg monthly profit"
-            note="= Nominal × Rate ÷ 12"
             value={formatMoney(b.steady_state_monthly, ccy)}
           />
           <MetricLine label="Annual coupon income" value={formatMoney(b.annual_coupon_income, ccy)} />
@@ -153,14 +140,12 @@ function Field({ label, value }: { label: string; value: ReactNode }) {
 
 function MetricLine({
   label,
-  note,
   value,
   hint,
   tag,
   highlight = false,
 }: {
   label: string;
-  note?: string;
   value: ReactNode;
   hint?: string;
   tag?: "entered" | "derived";
@@ -170,7 +155,6 @@ function MetricLine({
     <div className="flex items-baseline justify-between gap-3 py-1.5 border-b border-line last:border-b-0">
       <span className="text-[12px]">
         {label}
-        {note ? <span className="muted"> {note}</span> : null}
         {tag ? (
           <>
             {" "}
