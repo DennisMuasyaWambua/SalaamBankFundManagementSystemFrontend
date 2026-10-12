@@ -25,6 +25,7 @@ const CURRENCIES = ["USD", "KES", "GBP", "EUR"];
 const NEUTRAL_SPEC: OrderCaptureSpec = {
   asset_class: "",
   sides: ["BUY", "SELL", "PLACE"],
+  side_label: "Side",
   instrument_label: "Instrument / reference",
   amount_label: "Amount",
   rate_label: "Price / rate",
@@ -174,8 +175,10 @@ export function OrderCaptureModal({
         price_rate: Number(priceRate) || 0,
         placement_date: placementDate,
         maturity_date: maturityDate || undefined,
-        counterparty: counterparty.trim() || undefined,
-        rationale: rationale.trim() || undefined,
+        // A term this class does not ask for is never submitted, whatever a
+        // previously selected class left in the field.
+        counterparty: spec.hide_custodian ? undefined : counterparty.trim() || undefined,
+        rationale: spec.hide_rationale ? undefined : rationale.trim() || undefined,
         details,
       });
       setOpen(false);
@@ -265,7 +268,7 @@ export function OrderCaptureModal({
             </Select>
           </Field>
 
-          <Field label="Side">
+          <Field label={spec.side_label}>
             <Select value={side} onChange={(event) => setSelectedSide(event.target.value)}>
               {spec.sides.map((option) => (
                 <option key={option}>{option}</option>
@@ -306,23 +309,25 @@ export function OrderCaptureModal({
             />
           </Field>
 
-          <Field
-            label="Custodian bank"
-            hint={
-              custodians.length
-                ? "From the custodian register."
-                : "No active custodians in the register yet."
-            }
-          >
-            <Select value={counterparty} onChange={(event) => setCounterparty(event.target.value)}>
-              <option value="">Not stated</option>
-              {custodians.map((custodian) => (
-                <option key={custodian.id} value={custodian.name}>
-                  {custodian.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
+          {!spec.hide_custodian ? (
+            <Field
+              label="Custodian bank"
+              hint={
+                custodians.length
+                  ? "From the custodian register."
+                  : "No active custodians in the register yet."
+              }
+            >
+              <Select value={counterparty} onChange={(event) => setCounterparty(event.target.value)}>
+                <option value="">Not stated</option>
+                {custodians.map((custodian) => (
+                  <option key={custodian.id} value={custodian.name}>
+                    {custodian.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          ) : null}
 
           <Field
             label={spec.placement_label}
@@ -361,14 +366,16 @@ export function OrderCaptureModal({
             />
           ))}
 
-          <Field label="Investment rationale" full>
-            <Textarea
-              rows={3}
-              placeholder="Purpose, expected return, liquidity and strategic rationale"
-              value={rationale}
-              onChange={(event) => setRationale(event.target.value)}
-            />
-          </Field>
+          {!spec.hide_rationale ? (
+            <Field label="Investment rationale" full>
+              <Textarea
+                rows={3}
+                placeholder="Purpose, expected return, liquidity and strategic rationale"
+                value={rationale}
+                onChange={(event) => setRationale(event.target.value)}
+              />
+            </Field>
+          ) : null}
         </FormGrid>
 
         <FormError message={error} />

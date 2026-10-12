@@ -485,12 +485,17 @@ export interface OrderCaptureField {
 export interface OrderCaptureSpec {
   asset_class: string;
   sides: string[];
+  side_label: string;
   instrument_label: string;
   amount_label: string;
   rate_label: string;
   placement_label: string;
   maturity_label: string;
   fields: OrderCaptureField[];
+  /** Classes that do not ask for a custodian or a rationale. Opt-outs, so a
+   *  class that says nothing about them is still asked for both. */
+  hide_custodian?: boolean;
+  hide_rationale?: boolean;
   /** Whether the investment universe carries a class of this name. */
   in_universe: boolean;
 }
