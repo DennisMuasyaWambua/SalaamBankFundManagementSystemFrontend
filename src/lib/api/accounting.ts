@@ -3,6 +3,7 @@ import { APP_ROUTES, BACKEND_ROUTES } from "./endpoints";
 import type {
   AccountingReconciliation,
   AccountingSummary,
+  AccountMovements,
   BalanceSheet,
   BankMovement,
   Bill,
@@ -157,6 +158,12 @@ export function getGeneralLedger(params: { account?: string; from?: string; to?:
 
 export function getTrialBalance(params: { from?: string; to?: string } = {}) {
   return api.get<TrialBalance>(withQuery(BACKEND_ROUTES.accounting.trialBalance, params));
+}
+
+export function getAccountMovements(params: { from?: string; to?: string } = {}) {
+  return api.get<AccountMovements>(
+    withQuery(BACKEND_ROUTES.accounting.accountMovements, params),
+  );
 }
 
 export function getProfitAndLoss(params: { from?: string; to?: string } = {}) {

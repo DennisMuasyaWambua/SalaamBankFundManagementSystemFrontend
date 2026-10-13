@@ -302,6 +302,7 @@ export const BACKEND_ROUTES = {
     investments: "/api/accounting/investments", // accounting:read
     journal: "/api/accounting/journal", // accounting:read
     trialBalance: "/api/accounting/trial-balance", // accounting:read
+    accountMovements: "/api/accounting/account-movements", // accounting:read
     profitAndLoss: "/api/accounting/profit-and-loss", // accounting:read
     balanceSheet: "/api/accounting/balance-sheet", // accounting:read
     reconciliation: "/api/accounting/reconciliation", // accounting:read
