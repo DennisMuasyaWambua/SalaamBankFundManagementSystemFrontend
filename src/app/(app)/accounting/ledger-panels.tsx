@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useState } from "react";
 import { Card, Grid, KpiCard, SplitGrid } from "@/components/ui/card";
 import { Field, FormError, FormGrid, Input, Select } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
@@ -10,7 +10,6 @@ import { FilterSelect, Toolbar } from "@/components/ui/toolbar";
 import {
   createLedgerAccount,
   deleteLedgerAccount,
-  getAccountMovements,
   getBalanceSheet,
   getGeneralLedger,
   getProfitAndLoss,
@@ -24,8 +23,6 @@ import { useAuth } from "@/lib/auth/auth-context";
 import { downloadCsv } from "@/lib/csv";
 import { formatDate, formatKsh, formatNumber } from "@/lib/format";
 import type {
-  AccountMovementRow,
-  AccountMovements,
   BalanceSheet,
   GeneralLedgerRow,
   LedgerAccount,
@@ -45,30 +42,6 @@ function amount(value: number): string {
 
 const today = () => new Date().toISOString().slice(0, 10);
 const startOfYear = () => `${new Date().getFullYear()}-01-01`;
-const startOfMonth = () => `${new Date().toISOString().slice(0, 7)}-01`;
-
-/** The first and last day of the month before this one. */
-function lastMonth(): [string, string] {
-  const now = new Date();
-  const first = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
-  const last = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 0));
-  return [first.toISOString().slice(0, 10), last.toISOString().slice(0, 10)];
-}
-
-/** One figure in the movement columns; nothing posted reads as a dash
- *  rather than a misleading zero. */
-function Figure({ value, emphasis = false }: { value?: number; emphasis?: boolean }) {
-  if (value === undefined || value === 0) return <span className="muted">—</span>;
-  return <span className={emphasis ? "font-semibold" : ""}>{formatNumber(value)}</span>;
-}
-
-function RangeChip({ label, onPick }: { label: string; onPick: () => void }) {
-  return (
-    <button type="button" className="btn-secondary !py-1 !px-2" onClick={onPick}>
-      {label}
-    </button>
-  );
-}
 
 /* ---- General ledger ---- */
 
@@ -437,30 +410,8 @@ function Section({ rows, empty }: { rows: StatementRow[]; empty: string }) {
 export function ChartOfAccountsPanel({ onChanged }: { onChanged: () => void }) {
   const { can } = useAuth();
   const canWrite = can(PERMISSIONS.accountingWrite);
-  const [from, setFrom] = useState(startOfMonth());
-  const [to, setTo] = useState(today());
-  // Most of a full chart never moves in a given month; showing every dormant
-  // account would bury the handful that did.
-  const [hideZeroRows, setHideZeroRows] = useState(true);
-
-  // The accounts themselves and their figures for the range are loaded
-  // together: the table needs the full account to edit or delete a row, and
-  // the movement report alone does not carry sub-ledger, currency or status.
-  const load = useCallback(async () => {
-    const [accounts, movements] = await Promise.all([
-      listLedgerAccounts(),
-      getAccountMovements({ from, to }),
-    ]);
-    return { accounts, movements };
-  }, [from, to]);
-  const state = usePanelData<{ accounts: LedgerAccount[]; movements: AccountMovements }>(load);
-
-  const figures = useMemo(() => {
-    const byCode = new Map<string, AccountMovementRow>();
-    for (const row of state.data?.movements.rows ?? []) byCode.set(row.code, row);
-    return byCode;
-  }, [state.data]);
-
+  const load = useCallback(() => listLedgerAccounts(), []);
+  const state = usePanelData<LedgerAccount[]>(load);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<LedgerAccount | null>(null);
   const [deletingCode, setDeletingCode] = useState<string | null>(null);
@@ -507,32 +458,9 @@ export function ChartOfAccountsPanel({ onChanged }: { onChanged: () => void }) {
     },
     { header: "Type", cell: (row) => row.type },
     { header: "Normal", cell: (row) => row.normal_balance || "—" },
-    {
-      header: "Opening",
-      align: "right",
-      cell: (row) => <Figure value={figures.get(row.code)?.opening} />,
-    },
-    {
-      header: "Debits",
-      align: "right",
-      cell: (row) => <Figure value={figures.get(row.code)?.debits} />,
-    },
-    {
-      header: "Credits",
-      align: "right",
-      cell: (row) => <Figure value={figures.get(row.code)?.credits} />,
-    },
-    {
-      header: "Movement",
-      align: "right",
-      cell: (row) => <Figure value={figures.get(row.code)?.movement} emphasis />,
-    },
-    {
-      header: "Closing",
-      align: "right",
-      cell: (row) => <Figure value={figures.get(row.code)?.closing} emphasis />,
-    },
+    { header: "Statement", cell: (row) => row.statement || "—" },
     { header: "Sub-ledger", cell: (row) => row.sub_ledger || "—" },
+    { header: "Currency", cell: (row) => row.currency || "MULTI" },
     {
       header: "Status",
       cell: (row) => (row.is_active ? <Pill tone="green">Active</Pill> : <Pill tone="grey">Inactive</Pill>),
@@ -578,7 +506,7 @@ export function ChartOfAccountsPanel({ onChanged }: { onChanged: () => void }) {
     <>
       <Panel
         title="Chart of Accounts"
-        description="Every account the posting rules and statements address, with what moved through each over the range. Headings total the accounts beneath them."
+        description="Every account the posting rules and statements address. Codes are the key journal entries reference."
         state={state}
         actions={
           <>
@@ -594,99 +522,28 @@ export function ChartOfAccountsPanel({ onChanged }: { onChanged: () => void }) {
             <ExportBar
               onCsv={() =>
                 downloadCsv(
-                  `chart-of-accounts-${from}-to-${to}.csv`,
-                  ["Code", "Account", "Type", "Normal", "Opening", "Debits", "Credits", "Movement", "Closing", "Sub-ledger", "Status"],
-                  (state.data?.accounts ?? []).map((row) => {
-                    const figure = figures.get(row.code);
-                    return [
-                      row.code,
-                      row.name,
-                      row.type,
-                      row.normal_balance ?? "",
-                      figure?.opening ?? 0,
-                      figure?.debits ?? 0,
-                      figure?.credits ?? 0,
-                      figure?.movement ?? 0,
-                      figure?.closing ?? 0,
-                      row.sub_ledger ?? "",
-                      row.is_active ? "Active" : "Inactive",
-                    ];
-                  }),
+                  "chart-of-accounts.csv",
+                  ["Code", "Account", "Type", "Sub-ledger", "Currency", "Status"],
+                  (state.data ?? []).map((row) => [
+                    row.code,
+                    row.name,
+                    row.type,
+                    row.sub_ledger ?? "",
+                    row.currency ?? "",
+                    row.is_active ? "Active" : "Inactive",
+                  ]),
                 )
               }
             />
           </>
         }
-        toolbar={
-          <Toolbar>
-            <label className="muted">From</label>
-            <input
-              type="date"
-              className="input w-auto"
-              value={from}
-              onChange={(event) => setFrom(event.target.value)}
-            />
-            <label className="muted">To</label>
-            <input
-              type="date"
-              className="input w-auto"
-              value={to}
-              onChange={(event) => setTo(event.target.value)}
-            />
-            <RangeChip label="This month" onPick={() => { setFrom(startOfMonth()); setTo(today()); }} />
-            <RangeChip label="Last month" onPick={() => { const [start, end] = lastMonth(); setFrom(start); setTo(end); }} />
-            <RangeChip label="YTD" onPick={() => { setFrom(startOfYear()); setTo(today()); }} />
-            <label className="muted flex items-center gap-1.5">
-              <input
-                type="checkbox"
-                checked={hideZeroRows}
-                onChange={(event) => setHideZeroRows(event.target.checked)}
-              />
-              Hide dormant accounts
-            </label>
-          </Toolbar>
-        }
       >
-        {(data) => {
-          const rows = hideZeroRows
-            ? data.accounts.filter((account) => {
-                const figure = figures.get(account.code);
-                return (
-                  figure !== undefined &&
-                  (figure.opening !== 0 || figure.debits !== 0 || figure.credits !== 0 || figure.closing !== 0)
-                );
-              })
-            : data.accounts;
-
-          return (
-            <>
-              <FormError message={deleteError} />
-              {!data.movements.balanced ? (
-                <p className="text-[11px] text-negative bg-[#fde7e7] border border-[#f3cccc] rounded-md px-3 py-2 mb-3">
-                  Debits of {formatNumber(data.movements.total_debits)} do not equal credits of{" "}
-                  {formatNumber(data.movements.total_credits)} over this range — the ledger does not
-                  balance.
-                </p>
-              ) : null}
-              <DataTable
-                columns={columns}
-                rows={rows}
-                rowKey={(row) => row.code}
-                empty={
-                  hideZeroRows
-                    ? "Nothing moved through any account over this range."
-                    : "No accounts."
-                }
-              />
-              <p className="muted mt-3 mb-0">
-                Opening, movement and closing read on each account&apos;s own natural side, so a
-                credit-normal account in credit shows positive. Opening runs from the start of the
-                ledger: nothing closes income and expense into 3120 yet, so there is no
-                financial-year reset.
-              </p>
-            </>
-          );
-        }}
+        {(accounts) => (
+          <>
+            <FormError message={deleteError} />
+            <DataTable columns={columns} rows={accounts} rowKey={(row) => row.code} empty="No accounts." />
+          </>
+        )}
       </Panel>
 
       <AddAccountModal
@@ -696,7 +553,7 @@ export function ChartOfAccountsPanel({ onChanged }: { onChanged: () => void }) {
           state.reload();
           onChanged();
         }}
-        accounts={state.data?.accounts ?? []}
+        accounts={state.data ?? []}
       />
 
       <EditAccountModal
@@ -706,7 +563,7 @@ export function ChartOfAccountsPanel({ onChanged }: { onChanged: () => void }) {
           state.reload();
           onChanged();
         }}
-        accounts={state.data?.accounts ?? []}
+        accounts={state.data ?? []}
       />
     </>
   );

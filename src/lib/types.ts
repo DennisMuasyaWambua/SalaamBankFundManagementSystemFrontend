@@ -1822,35 +1822,6 @@ export interface TrialBalance {
   balanced: boolean;
 }
 
-/** One chart-of-accounts line over a date range. Opening, movement and
- *  closing are stated on the account's own natural side, so a credit-normal
- *  account in credit reads positive. */
-export interface AccountMovementRow {
-  code: string;
-  name: string;
-  type: string;
-  level: string;
-  parent_code: string;
-  normal_balance: string;
-  statement: string;
-  opening: number;
-  debits: number;
-  credits: number;
-  movement: number;
-  closing: number;
-}
-
-/** GET /api/accounting/account-movements */
-export interface AccountMovements {
-  from: string;
-  to: string;
-  currency: string;
-  rows: AccountMovementRow[];
-  total_debits: number;
-  total_credits: number;
-  balanced: boolean;
-}
-
 export interface StatementRow {
   code: string;
   name: string;
