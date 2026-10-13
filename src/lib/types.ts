@@ -930,6 +930,13 @@ export interface SukukBreakdown {
   clean_value: number;
   dirty_price_pct: number;
   dirty_amount: number;
+  /** Clean value less nominal — what the paper cost over or under par. */
+  premium_discount: number;
+  /** Annual coupon over the clean value. */
+  current_yield_pct: number;
+  /** Solved so the remaining coupons and principal discount back to the
+   *  dirty amount paid. Zero where it cannot be solved. */
+  yield_to_maturity_pct: number;
   full_coupon_receivable: number;
   accrued_recovery: number;
   own_profit_first_period: number;

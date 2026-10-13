@@ -70,6 +70,17 @@ export function SukukOrderDetailView({ detail }: { detail: SukukOrderDetail }) {
           />
           <MetricLine label="Clean price (%)" value={formatNumber(round3(b.clean_price_pct))} />
           <MetricLine label="Clean value" value={formatMoney(b.clean_value, ccy)} />
+          <MetricLine
+            label={b.premium_discount < 0 ? "Discount to nominal" : "Premium over nominal"}
+            value={formatMoney(Math.abs(b.premium_discount), ccy)}
+          />
+          <MetricLine label="Current yield" value={formatPercent(b.current_yield_pct, 4)} />
+          {b.yield_to_maturity_pct ? (
+            <MetricLine
+              label="Yield to maturity"
+              value={formatPercent(b.yield_to_maturity_pct, 4)}
+            />
+          ) : null}
 
           <div className="label border-t border-line pt-3 mt-3">
             Accrued profit &amp; dirty (settlement) price
