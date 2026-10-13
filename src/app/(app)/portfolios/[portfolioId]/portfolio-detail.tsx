@@ -10,7 +10,7 @@ import {
 import { Money } from "@/components/currency/currency-switcher";
 import { GatePanel } from "@/components/portfolios/gate-panel";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
-import { FormError, FormSuccess } from "@/components/ui/form";
+import { Field, FormError, FormSuccess, Input } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
 import { Pill, StatusPill, type PillTone } from "@/components/ui/pill";
 import { DataTable, type Column } from "@/components/ui/table";
@@ -40,6 +40,8 @@ const RATING_TONES: Record<string, PillTone> = {
 
 /** A portfolio may be activated from any state except these. */
 const NOT_ACTIVATABLE = new Set(["ACTIVE", "CLOSED"]);
+
+const todayISO = () => new Date().toISOString().slice(0, 10);
 
 function buildFixedDepositColumns({
   canManage,
@@ -131,6 +133,12 @@ export function PortfolioDetail({
   const [deletingOrderBusy, setDeletingOrderBusy] = useState(false);
   const [liquidatingOrder, setLiquidatingOrder] = useState<FixedDepositOrder | null>(null);
   const [liquidatingOrderBusy, setLiquidatingOrderBusy] = useState(false);
+  const [liquidationDate, setLiquidationDate] = useState(() => todayISO());
+
+  function openLiquidate(row: FixedDepositOrder) {
+    setLiquidationDate(todayISO());
+    setLiquidatingOrder(row);
+  }
 
   const status = portfolio.status ?? "DRAFT";
   const canActivate = can(PERMISSIONS.portfoliosActivate) && !NOT_ACTIVATABLE.has(status);
@@ -198,9 +206,10 @@ export function PortfolioDetail({
     setError(null);
     setLiquidatingOrderBusy(true);
     try {
-      await liquidateOrder(liquidatingOrder.id);
+      await liquidateOrder(liquidatingOrder.id, liquidationDate);
+      const dated = liquidationDate && liquidationDate !== todayISO() ? `, effective ${formatDate(liquidationDate)}` : "";
       setMessage(
-        `${liquidatingOrder.counterparty || liquidatingOrder.instrument_id} liquidated — ${formatMoney(liquidatingOrder.amount, liquidatingOrder.currency || "USD")} freed to cash.`,
+        `${liquidatingOrder.counterparty || liquidatingOrder.instrument_id} liquidated — ${formatMoney(liquidatingOrder.amount, liquidatingOrder.currency || "USD")} freed to cash${dated}.`,
       );
       setLiquidatingOrder(null);
       router.refresh();
@@ -319,7 +328,7 @@ export function PortfolioDetail({
               canManage: canManageOrder,
               canDelete: canDeleteOrder,
               onRollover: onOrderRolledOver,
-              onLiquidate: setLiquidatingOrder,
+              onLiquidate: openLiquidate,
               onRequestDelete: setDeletingOrder,
             })}
             rows={portfolio.fixed_deposit_orders}
@@ -429,6 +438,16 @@ export function PortfolioDetail({
             to cash. This cannot be undone — a liquidated placement is not reopened, only rolled over
             or raised afresh.
           </p>
+          <Field
+            label="Effective date"
+            hint="Defaults to today — how much profit has accrued is worked out as of this date."
+          >
+            <Input
+              type="date"
+              value={liquidationDate}
+              onChange={(event) => setLiquidationDate(event.target.value)}
+            />
+          </Field>
         </Modal>
       ) : null}
     </>

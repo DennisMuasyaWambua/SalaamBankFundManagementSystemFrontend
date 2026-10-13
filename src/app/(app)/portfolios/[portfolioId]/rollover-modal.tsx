@@ -172,7 +172,11 @@ function RolloverDialog({
           </Select>
         </Field>
 
-        <Field label="Placement date" hint="Defaults to the old placement's maturity date.">
+        <Field
+          label="Placement date"
+          hint="Defaults to the old placement's maturity date — the matured placement's own profit
+            is credited as of this same date, whatever it is set to."
+        >
           <Input
             type="date"
             value={placementDate}

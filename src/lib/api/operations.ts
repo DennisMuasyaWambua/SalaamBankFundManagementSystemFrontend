@@ -142,8 +142,10 @@ export function rolloverOrder(
   return api.post<Order>(APP_ROUTES.proxy(BACKEND_ROUTES.orders.rollover(orderID)), payload);
 }
 
-export function liquidateOrder(orderID: string) {
-  return api.post<Order>(APP_ROUTES.proxy(BACKEND_ROUTES.orders.liquidate(orderID)));
+export function liquidateOrder(orderID: string, effectiveDate?: string) {
+  return api.post<Order>(APP_ROUTES.proxy(BACKEND_ROUTES.orders.liquidate(orderID)), {
+    effective_date: effectiveDate || undefined,
+  });
 }
 
 /**

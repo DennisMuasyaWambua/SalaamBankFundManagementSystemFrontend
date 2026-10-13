@@ -189,7 +189,7 @@ function PlacementsDetail({ summary }: { summary: AssetClassSummary }) {
         action={sukuk ? <span className="muted">Open a sukuk to see its pricing sheet</span> : null}
       >
         <DataTable
-          columns={placementColumns(currency, schedulable)}
+          columns={placementColumns(currency, schedulable, sukuk)}
           rows={filtered}
           rowKey={(row) => row.order_id}
           onRowClick={sukuk ? (row) => router.push(`/sukuk/${row.order_id}`) : undefined}
@@ -228,9 +228,16 @@ const clientColumns: Column<ClientHolding>[] = [
 const placementColumns = (
   currency: string,
   schedulable: boolean,
+  isSukuk: boolean,
 ): Column<AssetClassPlacement>[] => [
   { header: "Portfolio", cell: (row) => row.portfolio_name || shortId(row.portfolio_id) },
   { header: "Client", cell: (row) => row.client_name || shortId(row.client_id) },
+  // A sukuk's own instrument is its ISIN — called out on its own column
+  // rather than folded into "Placement" below, which otherwise shows the
+  // ISIN only when no counterparty was also entered.
+  ...(isSukuk
+    ? [{ header: "ISIN", cell: (row: AssetClassPlacement) => row.instrument_id } satisfies Column<AssetClassPlacement>]
+    : []),
   { header: "Custodian", cell: (row) => row.custodian },
   { header: "Placement", cell: (row) => row.counterparty || row.instrument_id },
   {
