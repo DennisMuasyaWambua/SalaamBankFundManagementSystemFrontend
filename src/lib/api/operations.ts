@@ -4,8 +4,11 @@ import type {
   ApprovalRequest,
   ClientFixedDepositSchedule,
   Custodian,
+  FacilityOutcome,
   FixedDepositProfitSchedule,
   FixedDepositPushResult,
+  PrivateFinancingRepaymentResult,
+  PrivateFinancingSchedule,
   SearchResponse,
   IPSMandate,
   Order,
@@ -170,6 +173,54 @@ export function fetchClientFixedDepositSchedule(clientID: string, asOf?: string)
   return api.get<ClientFixedDepositSchedule>(
     APP_ROUTES.proxy(BACKEND_ROUTES.orders.fixedDepositSchedule(clientID, asOf)),
   );
+}
+
+/**
+ * One financing facility's repayment schedule, on a reducing balance:
+ * principal falls with each repayment and the profit earned falls with it.
+ */
+export function fetchRepaymentSchedule(orderID: string, asOf?: string) {
+  return api.get<PrivateFinancingSchedule>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.orders.repaymentSchedule(orderID, asOf)),
+  );
+}
+
+/**
+ * Collects the next repayment now due on a facility — the principal coming
+ * back and the profit earned on it. Exactly one, however many have fallen
+ * due unpaid, so a facility in arrears catches up one collection at a time.
+ *
+ * Safe to call again before another falls due: `collected` comes back false
+ * with a message, rather than collecting the same repayment twice.
+ */
+export function recordFacilityRepayment(orderID: string) {
+  return api.post<PrivateFinancingRepaymentResult>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.orders.recordRepayment(orderID)),
+  );
+}
+
+/**
+ * Closes a facility out before its term runs. The outcome is not optional:
+ * `paid_off` collects everything still owing, `written_off` charges it off as
+ * irrecoverable — opposite events to the ledger, so which one it is has to
+ * be stated rather than guessed.
+ */
+export function closeFacility(orderID: string, outcome: FacilityOutcome, effectiveDate?: string) {
+  return api.post<Order>(APP_ROUTES.proxy(BACKEND_ROUTES.orders.closeFacility(orderID)), {
+    outcome,
+    effective_date: effectiveDate || undefined,
+  });
+}
+
+/**
+ * Changes how a facility divides its profit between the client and SIBK.
+ * Applies only to repayments not yet collected — one already collected was
+ * divided on the terms in force when it was, and its postings stand.
+ */
+export function updateFacilityProfitSplit(orderID: string, clientSharePct: number) {
+  return api.patch<Order>(APP_ROUTES.proxy(BACKEND_ROUTES.orders.facilityProfitSplit(orderID)), {
+    client_share_pct: clientSharePct,
+  });
 }
 
 export function assignRole(userID: number, role: string) {

@@ -258,6 +258,15 @@ export const BACKEND_ROUTES = {
     rollover: (id: string) => `/api/orders/${id}/rollover`, // orders:create
     liquidate: (id: string) => `/api/orders/${id}/liquidate`, // orders:create
     pushProfit: (id: string) => `/api/orders/${id}/push-profit`, // orders:create
+    /** One financing facility's repayment schedule, on a reducing balance. */
+    repaymentSchedule: (id: string, asOf?: string) =>
+      `/api/orders/${id}/repayment-schedule${asOf ? `?as_of=${encodeURIComponent(asOf)}` : ""}`, // orders:read
+    /** Collects the next repayment now due on a facility. */
+    recordRepayment: (id: string) => `/api/orders/${id}/record-repayment`, // orders:create
+    /** Closes a facility out — settled early by the borrower, or written off. */
+    closeFacility: (id: string) => `/api/orders/${id}/close-facility`, // orders:create
+    /** Changes how a facility's profit divides, for what is not yet collected. */
+    facilityProfitSplit: (id: string) => `/api/orders/${id}/profit-split`, // orders:create
     delete: (id: string) => `/api/orders/${id}`, // orders:approve
     documents: (id: string) => `/api/orders/${id}/documents`, // orders:read / orders:create
     document: (id: string, documentID: string) =>

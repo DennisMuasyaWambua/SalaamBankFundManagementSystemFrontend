@@ -29,7 +29,7 @@ const ASSET_CLASSES = [
   "Wakala Fixed Deposit",
   "Property",
   "Special Fund",
-  "Private Financing",
+  "Private Credit",
   "Other",
 ];
 

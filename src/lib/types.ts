@@ -1346,6 +1346,118 @@ export interface FixedDepositProfitSchedule {
 }
 
 /**
+ * The terms one financing facility's schedule was worked out under. Far
+ * simpler than a deposit's: a facility withholds no tax and is charged no
+ * custody, so the profit divides straight between the client and the firm.
+ */
+export interface PrivateFinancingTerms {
+  /**
+   * Charged on the profit each repayment earns, and taken off before the
+   * client and the firm divide what is left — not a rate per annum on the
+   * principal the way a deposit's custody fee is.
+   */
+  custody_fee_pct: number;
+  client_share_pct: number;
+  /**
+   * What SIBK keeps. Stated rather than left to be inferred, since it is the
+   * larger share on a facility — the reverse of a deposit.
+   */
+  firm_share_pct: number;
+  repayments: number;
+  repayment_frequency: string;
+  /**
+   * How many repayments fall in a year, which is what each period's profit is
+   * worked out from: 24 semi-monthly, 12 monthly, 4 quarterly, and so on.
+   */
+  periods_per_year: number;
+  /** True where the facility carries terms of its own, not the firm's. */
+  overridden: boolean;
+}
+
+/** One scheduled repayment of a facility. */
+export interface PrivateFinancingRepayment {
+  number: number;
+  due_date: string;
+  period: string;
+  label: string;
+  /** What is owing before this repayment — what its profit is worked out on. */
+  opening_balance: number;
+  principal: number;
+  /** What the facility earned over the period, before anything comes off it. */
+  profit: number;
+  /** The custodian's cut of that profit, taken off before the split. */
+  custody_fee: number;
+  /** Profit less the custody fee — what there actually is to share. */
+  net_profit: number;
+  /** Principal and gross profit together: what the borrower pays over. */
+  total: number;
+  closing_balance: number;
+  client_share: number;
+  firm_share: number;
+  /** True once the due date has passed: owed, as against still to come. */
+  due: boolean;
+  /** True once this repayment has actually been collected. */
+  collected: boolean;
+}
+
+/**
+ * GET /api/orders/{id}/repayment-schedule — one facility's whole term, on a
+ * reducing balance: principal falls with each repayment and the profit
+ * earned falls with it.
+ */
+export interface PrivateFinancingSchedule {
+  order_id: string;
+  order_number: string;
+  instrument_id: string;
+  counterparty: string;
+  structure: string;
+  portfolio_id: string;
+  portfolio_name: string;
+  client_id: string;
+  client_name: string;
+  currency: string;
+  principal: number;
+  profit_rate: number;
+  disbursed_on: string;
+  final_due: string;
+  status: string;
+  as_of: string;
+  terms: PrivateFinancingTerms;
+  repayments: PrivateFinancingRepayment[];
+  total_principal: number;
+  total_profit: number;
+  total_custody_fee: number;
+  total_net_profit: number;
+  total_client_share: number;
+  total_firm_share: number;
+  principal_repaid_to_date: number;
+  profit_received_to_date: number;
+  /** What is still owing — the figure the ledger's receivable should match. */
+  outstanding: number;
+}
+
+/** POST /api/orders/{id}/record-repayment — what one collection came to. */
+export interface PrivateFinancingRepaymentResult {
+  order_id: string;
+  period: string;
+  principal: number;
+  profit: number;
+  total: number;
+  currency: string;
+  /** What is still owing once this is in. */
+  outstanding: number;
+  /**
+   * False where nothing had fallen due since the last collection, which is
+   * not an error — `message` says so.
+   */
+  collected: boolean;
+  message: string;
+}
+
+/** How a facility closed. The two are opposite events to the ledger. */
+export type FacilityOutcome = "paid_off" | "written_off";
+
+/**
  * GET /api/orders/fixed-deposit-schedule?client_id= — every fixed deposit one
  * client holds, each with its own schedule, and those months combined. The
  * combined figures are in shillings: a client may hold placements in more

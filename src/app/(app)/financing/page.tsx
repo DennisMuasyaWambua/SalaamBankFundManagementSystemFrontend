@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { FacilityDocuments } from "@/components/investments/facility-documents";
+import { FacilityScheduleButton } from "@/components/investments/facility-schedule";
 import { OrderCaptureModal } from "@/components/investments/order-capture-modal";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
 import { ApiErrorPanel, DataSourceNote } from "@/components/ui/feedback";
@@ -11,10 +12,10 @@ import { getFromBackend } from "@/lib/api/server";
 import { formatDate, formatKsh, shortId } from "@/lib/format";
 import type { OrderSummary } from "@/lib/types";
 
-export const metadata: Metadata = { title: "Private Financing | Salaam Fund Management" };
+export const metadata: Metadata = { title: "Private Credit | Salaam Fund Management" };
 
 /** The asset class the order capture stamps on a facility. */
-const ASSET_CLASS = "Private Financing";
+const ASSET_CLASS = "Private Credit";
 
 const columns: Column<OrderSummary>[] = [
   { header: "Facility", cell: (row) => row.instrument_id || shortId(row.id) },
@@ -26,6 +27,19 @@ const columns: Column<OrderSummary>[] = [
   { header: "Stage", cell: (row) => <StageCell order={row} /> },
   { header: "Status", cell: (row) => <StatusPill status={row.status} /> },
   { header: "Documents", cell: (row) => <FacilityDocuments order={row} /> },
+  {
+    header: "",
+    align: "right",
+    // The schedule is where a facility is actually managed from: collecting a
+    // repayment, closing it out and changing its split all happen inside it,
+    // where the instalments and the balance still owing are on screen.
+    cell: (row) => (
+      <FacilityScheduleButton
+        orderID={row.id}
+        name={row.counterparty || row.instrument_id || shortId(row.id)}
+      />
+    ),
+  },
 ];
 
 function StageCell({ order }: { order: OrderSummary }) {
@@ -44,7 +58,7 @@ export default async function FinancingPage() {
   if (forbidden) {
     return (
       <>
-        <PageHeader title="Private Financing" description="Financing facilities." />
+        <PageHeader title="Private Credit" description="Financing facilities." />
         <ApiErrorPanel error={error} forbidden />
       </>
     );
@@ -62,14 +76,14 @@ export default async function FinancingPage() {
   return (
     <>
       <PageHeader
-        title="Private Financing"
+        title="Private Credit"
         description="Financing facilities raised against client portfolios, under maker-checker-approver control, with their agreements and security documents filed alongside."
         actions={
           <>
             <DataSourceNote live endpoint={`GET /api/orders?asset_class=${ASSET_CLASS}`} />
             <OrderCaptureModal
               label="＋ New Financing"
-              title="Private Financing Facility"
+              title="Private Credit Facility"
               assetClass={ASSET_CLASS}
               lockAssetClass
             />
