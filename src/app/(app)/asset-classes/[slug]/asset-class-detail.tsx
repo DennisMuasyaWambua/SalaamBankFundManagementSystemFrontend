@@ -7,6 +7,7 @@ import {
   ClientProfitScheduleButton,
   DepositProfitScheduleButton,
 } from "@/components/investments/profit-schedule";
+import { FacilityScheduleButton } from "@/components/investments/facility-schedule";
 import { useCurrency } from "@/components/currency/currency-context";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
 import { Field, FormGrid, Select } from "@/components/ui/form";
@@ -20,6 +21,14 @@ const ALL = "";
 const FIXED_DEPOSIT = "fixed deposit";
 /** The one class whose placements open their own pricing detail page. */
 const SUKUK = "sukuk";
+/**
+ * The one class whose placements are financing facilities, each with its own
+ * reducing-balance repayment schedule. "Private Financing" is the name the
+ * class went by before it was renamed — orders raised under it are still on
+ * the book and still belong here; see isPrivateFinancingClass on the Go side.
+ */
+const PRIVATE_CREDIT = "private credit";
+const PRIVATE_FINANCING = "private financing";
 
 /**
  * The class's placements, with two independent filters: narrow to one
@@ -82,8 +91,10 @@ function PlacementsDetail({ summary }: { summary: AssetClassSummary }) {
   const { currency } = useCurrency();
   const [clientID, setClientID] = useState(ALL);
   const [custodianID, setCustodianID] = useState(ALL);
-  const schedulable = summary.asset_class.trim().toLowerCase() === FIXED_DEPOSIT;
-  const sukuk = summary.asset_class.trim().toLowerCase() === SUKUK;
+  const normalisedClass = summary.asset_class.trim().toLowerCase();
+  const schedulable = normalisedClass === FIXED_DEPOSIT;
+  const sukuk = normalisedClass === SUKUK;
+  const facility = normalisedClass === PRIVATE_CREDIT || normalisedClass === PRIVATE_FINANCING;
 
   const clients = useMemo(() => {
     const seen = new Map<string, string>();
@@ -189,7 +200,7 @@ function PlacementsDetail({ summary }: { summary: AssetClassSummary }) {
         action={sukuk ? <span className="muted">Open a sukuk to see its pricing sheet</span> : null}
       >
         <DataTable
-          columns={placementColumns(currency, schedulable, sukuk)}
+          columns={placementColumns(currency, schedulable, sukuk, facility)}
           rows={filtered}
           rowKey={(row) => row.order_id}
           onRowClick={sukuk ? (row) => router.push(`/sukuk/${row.order_id}`) : undefined}
@@ -229,6 +240,7 @@ const placementColumns = (
   currency: string,
   schedulable: boolean,
   isSukuk: boolean,
+  isFacility: boolean,
 ): Column<AssetClassPlacement>[] => [
   { header: "Portfolio", cell: (row) => row.portfolio_name || shortId(row.portfolio_id) },
   { header: "Client", cell: (row) => row.client_name || shortId(row.client_id) },
@@ -260,6 +272,24 @@ const placementColumns = (
           align: "right",
           cell: (row: AssetClassPlacement) => (
             <DepositProfitScheduleButton
+              orderID={row.order_id}
+              name={row.counterparty || row.instrument_id}
+            />
+          ),
+        } satisfies Column<AssetClassPlacement>,
+      ]
+    : []),
+  // A facility's own equivalent: the reducing-balance repayment schedule,
+  // with collect-repayment, close-facility and the profit-split editor all
+  // reached from inside it — the same place a deposit's push-profit button
+  // lives, for the same reason: nothing is actioned blind.
+  ...(isFacility
+    ? [
+        {
+          header: "",
+          align: "right",
+          cell: (row: AssetClassPlacement) => (
+            <FacilityScheduleButton
               orderID={row.order_id}
               name={row.counterparty || row.instrument_id}
             />
