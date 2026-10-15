@@ -401,7 +401,7 @@ function PrivateCreditDetail({
         />
         <KpiCard label="Facilities" value={facilities.length} />
         <KpiCard
-          label={`Still owing (${currency})`}
+          label={`Outstanding Balance (${currency})`}
           value={
             <Money
               kes={filtering ? sum((row) => row.outstanding_kes) : book.total_outstanding_kes}
