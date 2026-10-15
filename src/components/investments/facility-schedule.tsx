@@ -79,8 +79,9 @@ function useSchedule(orderID: string, open: boolean, reloadKey: number) {
   return { data, error };
 }
 
-/* ---- Reading the terms back in words ---- */
+/* ---- Shared bits ---- */
 
+/** The basis a facility amortises on, where it is not the flat default. */
 const REDUCING = "reducing_balance";
 
 const MONTH_NAMES = [
@@ -102,87 +103,6 @@ const MONTH_NAMES = [
 function monthInWords(period: string): string {
   const [year, month] = period.split("-");
   return `${MONTH_NAMES[Number(month) - 1] ?? month} ${year}`;
-}
-
-function ordinalSuffix(day: number): string {
-  if (day % 100 >= 11 && day % 100 <= 13) return "th";
-  return ["th", "st", "nd", "rd"][day % 10] ?? "th";
-}
-
-/**
- * The two days of the month a semi-monthly facility repays on, as words:
- * "the 12th and the 24th". Empty on every other cadence.
- *
- * 31 is how month-end is captured — a day past the end of a short month
- * clamps to its last — so it reads back as month-end, not as "the 31st",
- * which February never has.
- */
-function semiMonthlyDaysInWords(days: number[] | undefined): string {
-  if (!days || days.length !== 2) return "";
-  const asWords = (day: number) =>
-    day >= 31 ? "the last day of the month" : `the ${day}${ordinalSuffix(day)}`;
-  return `${asWords(days[0])} and ${asWords(days[1])}`;
-}
-
-function TermsNote({ schedule }: { schedule: PrivateFinancingSchedule }) {
-  const { terms } = schedule;
-  const money = (value: number) => formatMoney(value, schedule.currency);
-  const flat = terms.profit_basis !== REDUCING;
-  const days = semiMonthlyDaysInWords(terms.semi_monthly_days);
-
-  return (
-    <>
-      <p className="muted mt-0">
-        {flat ? (
-          <>
-            The term&rsquo;s whole profit is struck once — {money(schedule.financed_principal)} ×{" "}
-            {formatPercent(schedule.profit_rate, 2)} a year × {terms.years} years ={" "}
-            {money(schedule.total_profit)} — and divided evenly, so every repayment is the same{" "}
-            {money(schedule.payment_per_repayment)}. The last absorbs the rounding, so the
-            principal and the cost price both close at zero.
-          </>
-        ) : (
-          <>
-            <b>Reducing balance.</b> Profit = the balance still owing ×{" "}
-            {formatPercent(schedule.profit_rate, 2)} a year ÷ {terms.periods_per_year} periods, so
-            an early repayment carries more profit than a late one.
-          </>
-        )}{" "}
-        Principal returns in {terms.repayments} {terms.repayment_frequency.toLowerCase()}{" "}
-        instalments{days ? `, on ${days}` : ""}.
-        {schedule.advance > 0 ? (
-          <>
-            {" "}
-            {money(schedule.advance)} was paid over at the outset, so it is never financed and
-            never scheduled: {money(schedule.financed_principal)} of the{" "}
-            {money(schedule.principal)} principal amortises here.
-          </>
-        ) : null}{" "}
-        Nothing is withheld at source, and the custodian takes{" "}
-        {formatPercent(terms.custody_fee_pct, 2)} of the profit earned — charged on the profit, not
-        on the principal. What is left divides: client{" "}
-        {formatPercent(terms.client_share_pct, 0)}, SIBK {formatPercent(terms.firm_share_pct, 0)}.{" "}
-        {terms.overridden ? (
-          <Pill tone="amber">On this facility&rsquo;s own terms</Pill>
-        ) : (
-          <span>On the firm&rsquo;s standard terms.</span>
-        )}
-      </p>
-      {terms.share_changes && terms.share_changes.length > 0 ? (
-        <p className="muted">
-          <b>Split renegotiated.</b> Base {formatPercent(terms.client_share_pct, 0)} to the client
-          {terms.share_changes.map((change) => (
-            <span key={change.effective_from}>
-              {" · "}from {monthInWords(change.effective_from)}{" "}
-              <b>{formatPercent(change.client_share_pct, 0)}</b>
-            </span>
-          ))}
-          . Each change applies from the start of the month it names, to every repayment falling
-          then or later. Earlier ones keep the split they were divided on and are not restated.
-        </p>
-      ) : null}
-    </>
-  );
 }
 
 /* ---- One row of the table, whichever view is showing ---- */
@@ -898,13 +818,10 @@ export function FacilitySchedule({
 
   if (schedule.repayments.length === 0) {
     return (
-      <>
-        <TermsNote schedule={schedule} />
-        <p className="muted">
-          This facility carries no repayment schedule. Capture either the number of repayments or
-          the facility period in years against it first.
-        </p>
-      </>
+      <p className="muted">
+        This facility carries no repayment schedule. Capture either the number of repayments or
+        the facility period in years against it first.
+      </p>
     );
   }
 
@@ -950,8 +867,6 @@ export function FacilitySchedule({
           hint={`${schedule.terms.repayments} × ${schedule.terms.repayment_frequency.toLowerCase()}`}
         />
       </Grid>
-
-      <TermsNote schedule={schedule} />
 
       <div className="flex flex-wrap items-end gap-3 mb-3">
         {semiMonthly ? (
