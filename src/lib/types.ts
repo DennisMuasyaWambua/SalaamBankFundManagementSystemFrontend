@@ -912,6 +912,94 @@ export interface AssetClassSummary {
   total_kes: number;
   placements: AssetClassPlacement[];
   custodian_balances?: CustodianCashBalance[];
+  /**
+   * Private credit only. A facility is not described by its ticket — what a
+   * desk needs is what it will earn and when — so the class carries a line
+   * per facility worked out from its own repayment schedule, and the
+   * section shows that in place of the generic placement rows.
+   */
+  private_credit?: PrivateCreditBook;
+}
+
+/**
+ * One facility as the universe's private-credit section lists it: the terms
+ * it was written on, what its schedule comes to over the whole term, and how
+ * far through that term it has got.
+ */
+export interface PrivateCreditFacility {
+  order_id: string;
+  order_number: string;
+  instrument_id: string;
+  counterparty: string;
+  structure: string;
+  portfolio_id: string;
+  portfolio_name: string;
+  client_id: string;
+  client_name: string;
+  custodian_id: string;
+  custodian: string;
+  currency: string;
+  status: string;
+  principal: number;
+  /** Settled at the outset, so never financed and never scheduled. */
+  advance: number;
+  /** The principal less the advance: what the schedule amortises. */
+  financed_principal: number;
+  profit_rate: number;
+  /** What the whole term earns, and what the facility therefore costs. */
+  total_profit: number;
+  cost_price: number;
+  /** What one repayment comes to, principal and profit together. */
+  payment_per_repayment: number;
+  /** "flat" or "reducing_balance" — see PrivateFinancingTerms. */
+  profit_basis: string;
+  repayment_frequency: string;
+  periods_per_year: number;
+  years: number;
+  repayments: number;
+  custody_fee_pct: number;
+  /** The split in force today; the schedule carries it period by period. */
+  client_share_pct: number;
+  firm_share_pct: number;
+  disbursed_on: string;
+  final_due: string;
+  /** The next repayment not yet collected, whether or not it has fallen due. */
+  next_due: string;
+  repayments_collected: number;
+  /** How many have fallen due unpaid — the facility's arrears. */
+  repayments_due_unpaid: number;
+  principal_repaid_to_date: number;
+  profit_received_to_date: number;
+  outstanding: number;
+  total_custody_fee: number;
+  total_client_share: number;
+  total_firm_share: number;
+  principal_kes: number;
+  outstanding_kes: number;
+  /**
+   * Set where the facility's terms will not expand into a schedule, so it is
+   * still listed with the reason against it rather than dropped.
+   */
+  unscheduled?: string;
+}
+
+/**
+ * The private-credit section of the universe: every facility, and what the
+ * book as a whole comes to. The KES totals are the ones that add up across
+ * currencies; the rest are sums of each facility's own currency.
+ */
+export interface PrivateCreditBook {
+  facilities: PrivateCreditFacility[];
+  total_principal: number;
+  total_profit: number;
+  total_cost_price: number;
+  total_custody_fee: number;
+  total_client_share: number;
+  total_firm_share: number;
+  total_outstanding: number;
+  total_principal_kes: number;
+  total_outstanding_kes: number;
+  facilities_in_arrears: number;
 }
 
 /** The pricing sheet behind one sukuk order: what was entered, and what
@@ -1345,10 +1433,23 @@ export interface FixedDepositProfitSchedule {
   profit_received_to_date: number;
 }
 
+/** One renegotiation of how a facility's profit divides, and the month it
+ *  takes effect from. A change bites at a month boundary, never inside one,
+ *  so both of a semi-monthly month's repayments always move together. */
+export interface PrivateFinancingShareChange {
+  /** The month the change applies from, as YYYY-MM. */
+  effective_from: string;
+  client_share_pct: number;
+  firm_share_pct: number;
+}
+
 /**
- * The terms one financing facility's schedule was worked out under. Far
- * simpler than a deposit's: a facility withholds no tax and is charged no
- * custody, so the profit divides straight between the client and the firm.
+ * The terms one financing facility's schedule was worked out under. Simpler
+ * than a deposit's in one way — a facility withholds no tax at source, so
+ * the profit divides straight after the custodian's cut — and richer in
+ * three others: it may amortise flat or on a reducing balance, it may repay
+ * twice a month on days of its own, and its split may be renegotiated while
+ * it runs.
  */
 export interface PrivateFinancingTerms {
   /**
@@ -1370,6 +1471,26 @@ export interface PrivateFinancingTerms {
    * worked out from: 24 semi-monthly, 12 monthly, 4 quarterly, and so on.
    */
   periods_per_year: number;
+  /**
+   * How the term's profit is apportioned between its repayments.
+   *
+   * - "flat": the term's whole profit is struck once — financed principal ×
+   *   rate × years — and divided evenly, so every repayment is the same
+   *   amount. This is how a facility is quoted, and the default.
+   * - "reducing_balance": each period's profit is worked out on what is
+   *   still owing, so an early repayment carries more than a late one.
+   */
+  profit_basis: "flat" | "reducing_balance" | string;
+  /** How long the facility runs. What a flat term's profit is struck on. */
+  years: number;
+  /** Paid over at the outset, so never financed and never scheduled. */
+  advance: number;
+  /** The two days of the month a semi-monthly facility repays on — the 12th
+   *  and the 24th unless it names its own. Absent on every other cadence. */
+  semi_monthly_days?: number[];
+  /** How the split has been renegotiated over the facility's life, oldest
+   *  first. Absent where it never has been. */
+  share_changes?: PrivateFinancingShareChange[];
   /** True where the facility carries terms of its own, not the firm's. */
   overridden: boolean;
 }
@@ -1391,9 +1512,20 @@ export interface PrivateFinancingRepayment {
   net_profit: number;
   /** Principal and gross profit together: what the borrower pays over. */
   total: number;
+  /** What is still owing on the principal once this repayment is in. */
   closing_balance: number;
+  /** What is left of the whole cost price — principal and profit together —
+   *  once this repayment is in. The borrower's view, where the closing
+   *  balance above is the lender's. */
+  ending_balance: number;
   client_share: number;
   firm_share: number;
+  /** The split this repayment was divided on, which differs from the
+   *  facility's current one where the split has since been renegotiated. */
+  client_share_pct: number;
+  firm_share_pct: number;
+  /** Which year of the term the repayment falls in, counting from one. */
+  facility_year: number;
   /** True once the due date has passed: owed, as against still to come. */
   due: boolean;
   /** True once this repayment has actually been collected. */
@@ -1401,9 +1533,48 @@ export interface PrivateFinancingRepayment {
 }
 
 /**
- * GET /api/orders/{id}/repayment-schedule — one facility's whole term, on a
- * reducing balance: principal falls with each repayment and the profit
- * earned falls with it.
+ * A run of consecutive repayments taken together — a calendar month, or a
+ * year of the facility's term — so a semi-monthly facility can be read a
+ * line a month rather than two.
+ *
+ * The balances are the run's last repayment's, which is what is owing once
+ * the whole run is in; everything else is the run's total.
+ */
+export interface PrivateFinancingPeriod {
+  number: number;
+  /** "Aug 2026" for a month, "Year 2" for a year. */
+  label: string;
+  /** YYYY-MM for a month; absent for a year. */
+  period?: string;
+  facility_year: number;
+  first_number: number;
+  last_number: number;
+  due_dates: string[];
+  opening_balance: number;
+  principal: number;
+  profit: number;
+  custody_fee: number;
+  net_profit: number;
+  total: number;
+  closing_balance: number;
+  ending_balance: number;
+  client_share: number;
+  firm_share: number;
+  /** Every distinct split the run was divided on — one figure ordinarily,
+   *  two where the split was renegotiated part way through. */
+  client_share_pcts: number[];
+  /** True once every repayment in the run has fallen due / been collected. */
+  due: boolean;
+  collected: boolean;
+}
+
+/**
+ * GET /api/orders/{id}/repayment-schedule — one facility's whole term.
+ *
+ * Flat by default: the term's profit is struck once and divided evenly, so
+ * every repayment is the same amount. A facility written on a reducing
+ * balance says so in its terms, and then each period's profit falls with
+ * the balance owing.
  */
 export interface PrivateFinancingSchedule {
   order_id: string;
@@ -1422,8 +1593,22 @@ export interface PrivateFinancingSchedule {
   final_due: string;
   status: string;
   as_of: string;
+  /** Settled at the outset, so never financed and never scheduled. */
+  advance: number;
+  /** The principal less the advance: what the schedule amortises. */
+  financed_principal: number;
+  /** Financed principal and the whole term's profit together — what the
+   *  facility costs the borrower over its life. */
+  cost_price: number;
+  /** What each repayment comes to. Every repayment but the last on a flat
+   *  facility; indicative on a reducing-balance one. */
+  payment_per_repayment: number;
   terms: PrivateFinancingTerms;
   repayments: PrivateFinancingRepayment[];
+  /** The same repayments rolled up by calendar month and by facility year,
+   *  so either can be shown without re-deriving it. */
+  months: PrivateFinancingPeriod[];
+  years: PrivateFinancingPeriod[];
   total_principal: number;
   total_profit: number;
   total_custody_fee: number;

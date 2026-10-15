@@ -217,9 +217,22 @@ export function closeFacility(orderID: string, outcome: FacilityOutcome, effecti
  * Applies only to repayments not yet collected — one already collected was
  * divided on the terms in force when it was, and its postings stand.
  */
-export function updateFacilityProfitSplit(orderID: string, clientSharePct: number) {
+/**
+ * Renegotiate how a facility divides its profit, from the start of a given
+ * month (YYYY-MM) — blank being the current one, which is the ordinary case.
+ *
+ * The change is recorded against that month rather than written over the
+ * facility's split: repayments falling earlier keep the split they were
+ * always on and are never restated.
+ */
+export function updateFacilityProfitSplit(
+  orderID: string,
+  clientSharePct: number,
+  effectiveFrom = "",
+) {
   return api.patch<Order>(APP_ROUTES.proxy(BACKEND_ROUTES.orders.facilityProfitSplit(orderID)), {
     client_share_pct: clientSharePct,
+    effective_from: effectiveFrom,
   });
 }
 

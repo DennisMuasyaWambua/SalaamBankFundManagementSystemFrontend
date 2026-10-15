@@ -10,10 +10,18 @@ import {
 import { FacilityScheduleButton } from "@/components/investments/facility-schedule";
 import { useCurrency } from "@/components/currency/currency-context";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
+import { Pill, StatusPill } from "@/components/ui/pill";
 import { Field, FormGrid, Select } from "@/components/ui/form";
 import { DataTable, type Column } from "@/components/ui/table";
+import { downloadCsv } from "@/lib/csv";
 import { formatDate, formatMoney, formatPercent, shortId } from "@/lib/format";
-import type { AssetClassPlacement, AssetClassSummary, CustodianCashBalance } from "@/lib/types";
+import type {
+  AssetClassPlacement,
+  AssetClassSummary,
+  CustodianCashBalance,
+  PrivateCreditBook,
+  PrivateCreditFacility,
+} from "@/lib/types";
 
 const ALL = "";
 
@@ -23,9 +31,14 @@ const FIXED_DEPOSIT = "fixed deposit";
 const SUKUK = "sukuk";
 /**
  * The one class whose placements are financing facilities, each with its own
- * reducing-balance repayment schedule. "Private Financing" is the name the
- * class went by before it was renamed — orders raised under it are still on
- * the book and still belong here; see isPrivateFinancingClass on the Go side.
+ * repayment schedule. "Private Financing" is the name the class went by
+ * before it was renamed — orders raised under it are still on the book and
+ * still belong here; see isPrivateFinancingClass on the Go side.
+ *
+ * It is also the one class whose ticket says almost nothing about what was
+ * bought: a facility is described by what it will earn and when, so the
+ * section shows a line per facility worked out from its own schedule in
+ * place of the generic placement rows every other class gets.
  */
 const PRIVATE_CREDIT = "private credit";
 const PRIVATE_FINANCING = "private financing";
@@ -42,6 +55,9 @@ const PRIVATE_FINANCING = "private financing";
 export function AssetClassDetail({ summary }: { summary: AssetClassSummary }) {
   if (summary.custodian_balances) {
     return <CashByCustodian summary={summary} balances={summary.custodian_balances} />;
+  }
+  if (summary.private_credit) {
+    return <PrivateCreditDetail summary={summary} book={summary.private_credit} />;
   }
   return <PlacementsDetail summary={summary} />;
 }
@@ -94,6 +110,10 @@ function PlacementsDetail({ summary }: { summary: AssetClassSummary }) {
   const normalisedClass = summary.asset_class.trim().toLowerCase();
   const schedulable = normalisedClass === FIXED_DEPOSIT;
   const sukuk = normalisedClass === SUKUK;
+  // Private credit ordinarily renders its own section in place of these rows
+  // — see PrivateCreditDetail. This stays as the fallback for a summary that
+  // arrives without the facility book, which leaves a facility's schedule
+  // reachable from the generic row rather than not at all.
   const facility = normalisedClass === PRIVATE_CREDIT || normalisedClass === PRIVATE_FINANCING;
 
   const clients = useMemo(() => {
@@ -297,4 +317,365 @@ const placementColumns = (
         } satisfies Column<AssetClassPlacement>,
       ]
     : []),
+];
+
+
+/* ---- Private credit: the facilities themselves ---- */
+
+/**
+ * Private credit as the desk's own workbook shows it: a line per facility
+ * carrying what it will earn over its whole term, rather than what its
+ * ticket said. Every other class is adequately described by an amount, a
+ * rate and two dates; a facility is not.
+ *
+ * Every figure here is worked out from the same schedule the facility is
+ * billed on — the server derives both in one place — so a total on this
+ * screen and a total inside a facility's own schedule cannot disagree.
+ *
+ * The client and custodian filters work as they do on every other class,
+ * and the totals re-sum from what is showing once one narrows them.
+ */
+function PrivateCreditDetail({
+  summary,
+  book,
+}: {
+  summary: AssetClassSummary;
+  book: PrivateCreditBook;
+}) {
+  const { currency } = useCurrency();
+  const [clientID, setClientID] = useState(ALL);
+  const [custodianID, setCustodianID] = useState(ALL);
+
+  const clients = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const row of book.facilities) {
+      if (row.client_id) seen.set(row.client_id, row.client_name || shortId(row.client_id));
+    }
+    return [...seen.entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  }, [book.facilities]);
+
+  const custodians = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const row of book.facilities) {
+      seen.set(row.custodian_id, row.custodian || "Unassigned");
+    }
+    return [...seen.entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  }, [book.facilities]);
+
+  const facilities = useMemo(
+    () =>
+      book.facilities.filter(
+        (row) =>
+          (clientID === ALL || row.client_id === clientID) &&
+          (custodianID === ALL || row.custodian_id === custodianID),
+      ),
+    [book.facilities, clientID, custodianID],
+  );
+
+  const filtering = clientID !== ALL || custodianID !== ALL;
+  const sum = (pick: (row: PrivateCreditFacility) => number) =>
+    Math.round(facilities.reduce((total, row) => total + pick(row), 0) * 100) / 100;
+
+  // The own-currency totals only mean anything on a single-currency book,
+  // which is what the desk actually runs. On a mixed one they are suppressed
+  // rather than added up as though a dollar were a shilling — the KES
+  // figures above them are the ones that cross currencies.
+  const currencies = [...new Set(facilities.map((row) => row.currency))];
+  const single = currencies.length === 1 ? currencies[0] : null;
+  const money = (value: number) => (single ? formatMoney(value, single) : "Mixed");
+
+  const arrears = facilities.filter((row) => row.repayments_due_unpaid > 0).length;
+  const unscheduled = facilities.filter((row) => row.unscheduled);
+
+  return (
+    <>
+      <Grid cols={4}>
+        <KpiCard
+          label={`Principal advanced (${currency})`}
+          value={
+            <Money kes={filtering ? sum((row) => row.principal_kes) : book.total_principal_kes} />
+          }
+          hint={
+            filtering ? `${facilities.length} of ${book.facilities.length} facilities` : undefined
+          }
+        />
+        <KpiCard label="Facilities" value={facilities.length} />
+        <KpiCard
+          label={`Still owing (${currency})`}
+          value={
+            <Money
+              kes={filtering ? sum((row) => row.outstanding_kes) : book.total_outstanding_kes}
+            />
+          }
+          hint="Principal not yet repaid"
+        />
+        <KpiCard
+          label="In arrears"
+          value={arrears}
+          hint={arrears > 0 ? "A repayment has fallen due unpaid" : "Every repayment due is in"}
+          tone={arrears > 0 ? "negative" : "positive"}
+        />
+      </Grid>
+
+      <Grid cols={4} className="mt-3.5">
+        <KpiCard
+          label="Profit over the term"
+          value={money(sum((row) => row.total_profit))}
+          hint={single ? "What every facility earns to maturity" : "Facilities in more than one currency"}
+        />
+        <KpiCard
+          label="Cost price"
+          value={money(sum((row) => row.cost_price))}
+          hint={single ? "Financed principal + profit" : "Facilities in more than one currency"}
+        />
+        <KpiCard
+          label="Client share"
+          value={money(sum((row) => row.total_client_share))}
+          hint={single ? "Of the profit left after the custody fee" : "Facilities in more than one currency"}
+        />
+        <KpiCard
+          label="SIBK share"
+          value={money(sum((row) => row.total_firm_share))}
+          hint={
+            single
+              ? `${formatMoney(sum((row) => row.total_custody_fee), single)} custody fee taken first`
+              : "Facilities in more than one currency"
+          }
+        />
+      </Grid>
+
+      <Card className="mt-3.5" title="Filter">
+        <FormGrid>
+          <Field label="Client">
+            <Select value={clientID} onChange={(event) => setClientID(event.target.value)}>
+              <option value={ALL}>All clients</option>
+              {clients.map(([id, name]) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Custodian">
+            <Select value={custodianID} onChange={(event) => setCustodianID(event.target.value)}>
+              <option value={ALL}>All custodians</option>
+              {custodians.map(([id, name]) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </FormGrid>
+      </Card>
+
+      <Card
+        className="mt-3.5"
+        title={`${summary.asset_class} facilities`}
+        action={
+          <div className="flex items-center gap-2">
+            <span className="muted">Open a facility to see its repayment schedule</span>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => exportFacilities(facilities)}
+            >
+              Excel
+            </button>
+          </div>
+        }
+      >
+        <DataTable
+          columns={facilityColumns}
+          rows={facilities}
+          rowKey={(row) => row.order_id}
+          empty="No approved facility matches this filter."
+        />
+      </Card>
+
+      {unscheduled.length > 0 ? (
+        <p className="muted">
+          {unscheduled.length === 1 ? "One facility carries" : `${unscheduled.length} facilities carry`}{" "}
+          no schedule yet, so they count towards the principal above but earn nothing in it.
+          Capture the missing terms against them:{" "}
+          {unscheduled
+            .map((row) => `${row.counterparty || row.instrument_id} (${row.unscheduled})`)
+            .join("; ")}
+          .
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+function exportFacilities(facilities: PrivateCreditFacility[]) {
+  downloadCsv(
+    "private-credit-facilities.csv",
+    [
+      "Facility",
+      "Order",
+      "Client",
+      "Portfolio",
+      "Custodian",
+      "Structure",
+      "CCY",
+      "Principal",
+      "Advance",
+      "Financed",
+      "Rate",
+      "Basis",
+      "Years",
+      "Repayments",
+      "Frequency",
+      "Payment",
+      "Total profit",
+      "Cost price",
+      "Custody fee",
+      "Client share",
+      "SIBK share",
+      "Collected",
+      "Due unpaid",
+      "Outstanding",
+      "Next due",
+      "Final due",
+      "Status",
+    ],
+    facilities.map((row) => [
+      row.counterparty || row.instrument_id,
+      row.order_number,
+      row.client_name,
+      row.portfolio_name,
+      row.custodian,
+      row.structure,
+      row.currency,
+      row.principal,
+      row.advance,
+      row.financed_principal,
+      row.profit_rate,
+      row.profit_basis === "reducing_balance" ? "Reducing balance" : "Flat",
+      row.years,
+      row.repayments,
+      row.repayment_frequency,
+      row.payment_per_repayment,
+      row.total_profit,
+      row.cost_price,
+      row.total_custody_fee,
+      row.total_client_share,
+      row.total_firm_share,
+      `${row.repayments_collected} of ${row.repayments}`,
+      row.repayments_due_unpaid,
+      row.outstanding,
+      row.next_due,
+      row.final_due,
+      row.status,
+    ]),
+  );
+}
+
+/**
+ * One row per facility, in the order the workbook reads: what it is, what
+ * was lent, what it earns, how it repays, and how far through it is.
+ */
+const facilityColumns: Column<PrivateCreditFacility>[] = [
+  {
+    header: "Facility",
+    cell: (row) => (
+      <>
+        <div className="font-semibold">{row.counterparty || row.instrument_id}</div>
+        <div className="muted">{row.order_number}</div>
+      </>
+    ),
+  },
+  { header: "Client", cell: (row) => row.client_name || shortId(row.client_id) },
+  { header: "Structure", cell: (row) => row.structure || "—" },
+  {
+    header: "Principal",
+    align: "right",
+    cell: (row) => (
+      <>
+        <div>{formatMoney(row.principal, row.currency)}</div>
+        {row.advance > 0 ? (
+          <div className="muted">{formatMoney(row.advance, row.currency)} advanced</div>
+        ) : null}
+      </>
+    ),
+  },
+  {
+    header: "Total profit",
+    align: "right",
+    cell: (row) =>
+      row.unscheduled ? (
+        <span className="muted" title={row.unscheduled}>
+          No schedule
+        </span>
+      ) : (
+        <>
+          <div>{formatMoney(row.total_profit, row.currency)}</div>
+          <div className="muted">{formatMoney(row.cost_price, row.currency)} cost price</div>
+        </>
+      ),
+  },
+  { header: "Rate", align: "right", cell: (row) => formatPercent(row.profit_rate, 2) },
+  {
+    header: "Period",
+    cell: (row) => (
+      <>
+        <div>
+          {row.years} year{row.years === 1 ? "" : "s"}
+          {row.profit_basis === "reducing_balance" ? " · reducing" : ""}
+        </div>
+        <div className="muted">
+          {formatDate(row.disbursed_on)} → {formatDate(row.final_due)}
+        </div>
+      </>
+    ),
+  },
+  {
+    header: "Repayments",
+    align: "right",
+    cell: (row) => (
+      <>
+        <div>
+          {row.repayments_collected} / {row.repayments}
+        </div>
+        <div className="muted">{row.repayment_frequency.toLowerCase()}</div>
+      </>
+    ),
+  },
+  {
+    header: "Payment",
+    align: "right",
+    cell: (row) =>
+      row.unscheduled ? "—" : formatMoney(row.payment_per_repayment, row.currency),
+  },
+  {
+    header: "Split",
+    align: "right",
+    cell: (row) =>
+      `${formatPercent(row.client_share_pct, 0)} / ${formatPercent(row.firm_share_pct, 0)}`,
+  },
+  {
+    header: "Outstanding",
+    align: "right",
+    cell: (row) => formatMoney(row.outstanding, row.currency),
+  },
+  {
+    header: "State",
+    cell: (row) =>
+      row.repayments_due_unpaid > 0 ? (
+        <Pill tone="amber">{row.repayments_due_unpaid} due unpaid</Pill>
+      ) : (
+        <StatusPill status={row.status} />
+      ),
+  },
+  {
+    header: "",
+    align: "right",
+    cell: (row) => (
+      <FacilityScheduleButton
+        orderID={row.order_id}
+        name={row.counterparty || row.instrument_id}
+      />
+    ),
+  },
 ];
