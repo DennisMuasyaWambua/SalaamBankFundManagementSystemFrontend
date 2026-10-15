@@ -135,11 +135,11 @@ function TermsNote({ schedule }: { schedule: PrivateFinancingSchedule }) {
       <p className="muted mt-0">
         {flat ? (
           <>
-            <b>Flat basis.</b> The term&rsquo;s whole profit is struck once —{" "}
-            {money(schedule.financed_principal)} × {formatPercent(schedule.profit_rate, 2)} a year
-            × {terms.years} years = {money(schedule.total_profit)} — and divided evenly, so every
-            repayment is the same {money(schedule.payment_per_repayment)}. The last absorbs the
-            rounding, so the principal and the cost price both close at zero.
+            The term&rsquo;s whole profit is struck once — {money(schedule.financed_principal)} ×{" "}
+            {formatPercent(schedule.profit_rate, 2)} a year × {terms.years} years ={" "}
+            {money(schedule.total_profit)} — and divided evenly, so every repayment is the same{" "}
+            {money(schedule.payment_per_repayment)}. The last absorbs the rounding, so the
+            principal and the cost price both close at zero.
           </>
         ) : (
           <>
@@ -302,8 +302,9 @@ function ScheduleTable({
   grouped: boolean;
   showDistribution: boolean;
   /** Omit where the viewer may not collect, the facility is closed, or the
-   *  rows are months rather than single repayments. */
-  onCollect?: () => void;
+   *  rows are months rather than single repayments. Takes the day the money
+   *  came in, which the row's own date field supplies. */
+  onCollect?: (collectedOn: string) => void;
   collectingPeriod?: string | null;
 }) {
   const money = (value: number) => formatMoney(value, schedule.currency);
@@ -495,6 +496,15 @@ function ScheduleTable({
   );
 }
 
+/**
+ * The collect control, on the one row a collection actually moves.
+ *
+ * It carries its own date, because cash is banked on a day and routinely
+ * recorded a day or two later: the date is what the postings are dated, and
+ * what the schedule is read at, so a repayment banked on the 12th lands on
+ * the 12th however late it is keyed in. It defaults to today, which is the
+ * ordinary case, and the service refuses a future one.
+ */
 function CollectCell({
   row,
   isNext,
@@ -504,8 +514,10 @@ function CollectCell({
   row: ScheduleRow;
   isNext: boolean;
   busy: boolean;
-  onCollect: () => void;
+  onCollect: (collectedOn: string) => void;
 }) {
+  const [collectedOn, setCollectedOn] = useState(today());
+
   if (row.collected) return <Pill tone="green">Collected</Pill>;
   if (!row.due) return <span className="muted">—</span>;
   if (!isNext) {
@@ -516,18 +528,41 @@ function CollectCell({
     );
   }
   return (
-    <button
-      type="button"
-      className="btn-secondary !py-1 !px-2"
-      disabled={busy}
-      onClick={(event) => {
-        event.stopPropagation();
-        onCollect();
-      }}
-    >
-      {busy ? "Collecting…" : "Collect"}
-    </button>
+    <div className="flex items-center gap-1.5">
+      <Input
+        type="date"
+        aria-label="Date collected"
+        title="The day the money came in. Postings carry this date."
+        className="!py-1 !px-1.5 !w-[8.5rem]"
+        value={collectedOn}
+        max={today()}
+        disabled={busy}
+        onClick={(event) => event.stopPropagation()}
+        onChange={(event) => setCollectedOn(event.target.value)}
+      />
+      <button
+        type="button"
+        className="btn-secondary !py-1 !px-2"
+        disabled={busy || !collectedOn}
+        onClick={(event) => {
+          event.stopPropagation();
+          onCollect(collectedOn);
+        }}
+      >
+        {busy ? "Collecting…" : "Collect"}
+      </button>
+    </div>
   );
+}
+
+/** Today as YYYY-MM-DD, in the viewer's own calendar. */
+function today(): string {
+  const now = new Date();
+  return [
+    now.getFullYear(),
+    String(now.getMonth() + 1).padStart(2, "0"),
+    String(now.getDate()).padStart(2, "0"),
+  ].join("-");
 }
 
 /* ---- Changing the split ---- */
@@ -539,14 +574,21 @@ function thisMonth(): string {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
 }
 
-function SplitEditor({
+/**
+ * The renegotiation form. Opening and closing it belongs to the caller, so
+ * the button that opens it can sit in the toolbar beside Excel while the
+ * form itself opens full width underneath — rather than expanding inside
+ * the toolbar and pushing the other controls onto another line.
+ */
+function SplitPanel({
   schedule,
   onChanged,
+  onClose,
 }: {
   schedule: PrivateFinancingSchedule;
   onChanged: (message: string) => void;
+  onClose: () => void;
 }) {
-  const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(String(schedule.terms.client_share_pct));
   const [from, setFrom] = useState(thisMonth());
   const [saving, setSaving] = useState(false);
@@ -584,7 +626,7 @@ function SplitEditor({
             affected === 1 ? "" : "s"
           } falling then or later; earlier ones keep the split they were divided on.`,
       );
-      setEditing(false);
+      onClose();
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : "The split could not be changed");
     } finally {
@@ -592,16 +634,8 @@ function SplitEditor({
     }
   }
 
-  if (!editing) {
-    return (
-      <button type="button" className="btn-secondary" onClick={() => setEditing(true)}>
-        Change profit split
-      </button>
-    );
-  }
-
   return (
-    <div className="rounded border p-3 w-full">
+    <div className="rounded border p-3 mb-3.5">
       <FormError message={error} />
       <p className="mt-0">
         <b>Renegotiate the profit split.</b> A change takes effect from the start of the month it
@@ -645,10 +679,10 @@ function SplitEditor({
           className="btn-secondary"
           disabled={saving}
           onClick={() => {
-            setEditing(false);
             setValue(String(schedule.terms.client_share_pct));
             setFrom(thisMonth());
             setError(null);
+            onClose();
           }}
         >
           Cancel
@@ -797,7 +831,7 @@ export function FacilitySchedule({
 }: {
   schedule: PrivateFinancingSchedule;
   canAct: boolean;
-  onCollect: () => void;
+  onCollect: (collectedOn: string) => void;
   collectingPeriod: string | null;
   onChanged: (message: string) => void;
 }) {
@@ -807,6 +841,7 @@ export function FacilitySchedule({
   const [view, setView] = useState<View>(VIEW_REPAYMENT);
   const [year, setYear] = useState(ALL_YEARS);
   const [showDistribution, setShowDistribution] = useState(true);
+  const [editingSplit, setEditingSplit] = useState(false);
 
   // A facility repaying once a period has nothing to roll up: the two views
   // would be the same table, so the toggle is not offered.
@@ -875,27 +910,7 @@ export function FacilitySchedule({
 
   return (
     <>
-      {/* The split sits at the top, where it is read before the schedule
-          rather than found after it: it is the one term of a facility the
-          desk changes, and every share figure in the table below follows
-          from it. Closing the facility out stays at the foot — it is
-          irreversible, and does not belong under the reader's first click. */}
-      {canAct && open ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5">
-          <span className="muted">
-            Profit split: client {formatPercent(schedule.terms.client_share_pct, 0)} / SIBK{" "}
-            {formatPercent(schedule.terms.firm_share_pct, 0)}
-            {schedule.terms.share_changes && schedule.terms.share_changes.length > 0
-              ? ` · renegotiated ${schedule.terms.share_changes.length} time${
-                  schedule.terms.share_changes.length === 1 ? "" : "s"
-                }`
-              : ""}
-          </span>
-          <SplitEditor schedule={schedule} onChanged={onChanged} />
-        </div>
-      ) : null}
-
-      <Grid cols={4}>
+      <Grid cols={3}>
         <KpiCard
           label="Principal"
           value={money(schedule.principal)}
@@ -906,21 +921,10 @@ export function FacilitySchedule({
           }
         />
         <KpiCard
-          label="Still owing"
+          label="Outstanding balance"
           value={money(schedule.outstanding)}
           hint={`${money(schedule.principal_repaid_to_date)} repaid`}
           tone={schedule.outstanding > 0 ? "neutral" : "positive"}
-        />
-        <KpiCard
-          label={`Profit earned in ${schedule.year_to_date_year}`}
-          value={money(schedule.profit_year_to_date)}
-          hint={
-            schedule.repayments_scheduled_this_year > 0
-              ? `${schedule.repayments_due_year_to_date} of ${schedule.repayments_scheduled_this_year} repayments · ` +
-                `${money(schedule.profit_scheduled_this_year)} scheduled for the year · ` +
-                `client ${money(schedule.client_share_year_to_date)} / SIBK ${money(schedule.firm_share_year_to_date)}`
-              : `No repayment falls in ${schedule.year_to_date_year}`
-          }
         />
         <KpiCard
           label="Profit collected"
@@ -929,7 +933,7 @@ export function FacilitySchedule({
         />
       </Grid>
 
-      <Grid cols={4} className="mt-3.5">
+      <Grid cols={3} className="mt-3.5">
         <KpiCard
           label="Total profit"
           value={money(schedule.total_profit)}
@@ -944,11 +948,6 @@ export function FacilitySchedule({
           label="Payment"
           value={money(schedule.payment_per_repayment)}
           hint={`${schedule.terms.repayments} × ${schedule.terms.repayment_frequency.toLowerCase()}`}
-        />
-        <KpiCard
-          label="Custody fee"
-          value={money(schedule.total_custody_fee)}
-          hint={`${formatPercent(schedule.terms.custody_fee_pct, 2)} of profit · ${money(schedule.total_net_profit)} net to share`}
         />
       </Grid>
 
@@ -1000,10 +999,36 @@ export function FacilitySchedule({
 
         <span className="grow" />
 
+        {/* Beside Excel, and in the primary colour: it is the one term of a
+            facility the desk actually changes, and every share figure in the
+            table follows from it, so it should not read as just another
+            secondary control. Closing the facility out stays at the foot —
+            that one is irreversible and does not belong up here. */}
+        {canAct && open ? (
+          <button
+            type="button"
+            className="btn-primary"
+            aria-expanded={editingSplit}
+            title={`Currently client ${schedule.terms.client_share_pct}% / SIBK ${schedule.terms.firm_share_pct}%`}
+            onClick={() => setEditingSplit((isOpen) => !isOpen)}
+          >
+            Change profit split ({formatPercent(schedule.terms.client_share_pct, 0)} /{" "}
+            {formatPercent(schedule.terms.firm_share_pct, 0)})
+          </button>
+        ) : null}
+
         <button type="button" className="btn-secondary" onClick={exportCsv}>
           Excel
         </button>
       </div>
+
+      {canAct && open && editingSplit ? (
+        <SplitPanel
+          schedule={schedule}
+          onChanged={onChanged}
+          onClose={() => setEditingSplit(false)}
+        />
+      ) : null}
 
       {activeView === VIEW_MONTH ? (
         <p className="muted mt-0">
@@ -1066,12 +1091,12 @@ export function FacilityScheduleButton({
   // The server always collects whichever repayment is actually next, which is
   // the one row carrying the button — so the two can never name different
   // instalments. The period is tracked only so that row alone shows busy.
-  async function onCollect() {
+  async function onCollect(collectedOn: string) {
     const period = data?.repayments.find((row) => row.due && !row.collected)?.period ?? null;
     setCollectingPeriod(period);
     setActionError(null);
     try {
-      const result = await recordFacilityRepayment(orderID);
+      const result = await recordFacilityRepayment(orderID, collectedOn);
       setMessage(
         result.collected
           ? `${formatMoney(result.total, result.currency)} collected for ${result.period} — ` +

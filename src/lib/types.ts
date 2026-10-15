@@ -1645,6 +1645,8 @@ export interface PrivateFinancingSchedule {
 export interface PrivateFinancingRepaymentResult {
   order_id: string;
   period: string;
+  /** The day the money came in — what the postings are dated. */
+  collected_on: string;
   principal: number;
   profit: number;
   total: number;

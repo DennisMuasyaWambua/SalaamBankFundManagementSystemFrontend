@@ -193,9 +193,18 @@ export function fetchRepaymentSchedule(orderID: string, asOf?: string) {
  * Safe to call again before another falls due: `collected` comes back false
  * with a message, rather than collecting the same repayment twice.
  */
-export function recordFacilityRepayment(orderID: string) {
+/**
+ * Collect the next repayment due on a facility.
+ *
+ * `collectedOn` (YYYY-MM-DD) is the day the money actually came in — blank
+ * is today. It dates the postings and is the as-of date the schedule is read
+ * at, so cash banked on the 12th and recorded on the 14th still lands on the
+ * 12th. A future date is refused by the service.
+ */
+export function recordFacilityRepayment(orderID: string, collectedOn = "") {
   return api.post<PrivateFinancingRepaymentResult>(
     APP_ROUTES.proxy(BACKEND_ROUTES.orders.recordRepayment(orderID)),
+    { collected_on: collectedOn },
   );
 }
 
