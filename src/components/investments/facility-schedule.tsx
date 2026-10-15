@@ -601,7 +601,7 @@ function SplitEditor({
   }
 
   return (
-    <div className="rounded border p-3">
+    <div className="rounded border p-3 w-full">
       <FormError message={error} />
       <p className="mt-0">
         <b>Renegotiate the profit split.</b> A change takes effect from the start of the month it
@@ -875,6 +875,26 @@ export function FacilitySchedule({
 
   return (
     <>
+      {/* The split sits at the top, where it is read before the schedule
+          rather than found after it: it is the one term of a facility the
+          desk changes, and every share figure in the table below follows
+          from it. Closing the facility out stays at the foot — it is
+          irreversible, and does not belong under the reader's first click. */}
+      {canAct && open ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5">
+          <span className="muted">
+            Profit split: client {formatPercent(schedule.terms.client_share_pct, 0)} / SIBK{" "}
+            {formatPercent(schedule.terms.firm_share_pct, 0)}
+            {schedule.terms.share_changes && schedule.terms.share_changes.length > 0
+              ? ` · renegotiated ${schedule.terms.share_changes.length} time${
+                  schedule.terms.share_changes.length === 1 ? "" : "s"
+                }`
+              : ""}
+          </span>
+          <SplitEditor schedule={schedule} onChanged={onChanged} />
+        </div>
+      ) : null}
+
       <Grid cols={4}>
         <KpiCard
           label="Principal"
@@ -892,14 +912,20 @@ export function FacilitySchedule({
           tone={schedule.outstanding > 0 ? "neutral" : "positive"}
         />
         <KpiCard
+          label={`Profit earned in ${schedule.year_to_date_year}`}
+          value={money(schedule.profit_year_to_date)}
+          hint={
+            schedule.repayments_scheduled_this_year > 0
+              ? `${schedule.repayments_due_year_to_date} of ${schedule.repayments_scheduled_this_year} repayments · ` +
+                `${money(schedule.profit_scheduled_this_year)} scheduled for the year · ` +
+                `client ${money(schedule.client_share_year_to_date)} / SIBK ${money(schedule.firm_share_year_to_date)}`
+              : `No repayment falls in ${schedule.year_to_date_year}`
+          }
+        />
+        <KpiCard
           label="Profit collected"
           value={money(schedule.profit_received_to_date)}
           hint={`${money(schedule.total_profit)} over the whole term`}
-        />
-        <KpiCard
-          label="Profit split"
-          value={`${formatPercent(schedule.terms.client_share_pct, 0)} / ${formatPercent(schedule.terms.firm_share_pct, 0)}`}
-          hint="Client / SIBK"
         />
       </Grid>
 
@@ -997,7 +1023,6 @@ export function FacilitySchedule({
 
       {canAct && open ? (
         <div className="flex flex-wrap gap-2 mt-3">
-          <SplitEditor schedule={schedule} onChanged={onChanged} />
           <CloseFacility schedule={schedule} onClosed={onChanged} />
         </div>
       ) : !open ? (

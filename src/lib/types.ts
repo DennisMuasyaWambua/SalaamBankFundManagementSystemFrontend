@@ -1617,6 +1617,26 @@ export interface PrivateFinancingSchedule {
   total_firm_share: number;
   principal_repaid_to_date: number;
   profit_received_to_date: number;
+  /**
+   * How the current calendar year is going. A facility runs for years, so
+   * the term's totals say nothing about the year a reader is in — and the
+   * facility year the schedule groups on is not a calendar year either,
+   * since it counts from whenever the money went out.
+   *
+   * Year to date is every repayment falling this calendar year that has
+   * already fallen due; scheduled is the year's repayments whether or not
+   * they have. Earned, not collected — a repayment counts here before
+   * anyone presses collect, which is what separates these from
+   * `profit_received_to_date` above.
+   */
+  year_to_date_year: number;
+  profit_year_to_date: number;
+  client_share_year_to_date: number;
+  firm_share_year_to_date: number;
+  custody_fee_year_to_date: number;
+  profit_scheduled_this_year: number;
+  repayments_due_year_to_date: number;
+  repayments_scheduled_this_year: number;
   /** What is still owing — the figure the ledger's receivable should match. */
   outstanding: number;
 }
