@@ -22,7 +22,7 @@ export function Sidebar({
   })).filter((section) => section.items.length > 0);
 
   return (
-    <aside className="fixed top-0 bottom-0 left-0 w-[255px] overflow-auto px-3 py-4 text-[#0045a4] bg-linear-to-b from-nav to-nav-deep max-lg:w-[210px]">
+    <aside className="fixed top-0 bottom-0 left-0 w-[255px] overflow-auto px-3 py-4 text-[#dce9e7] bg-linear-to-b from-nav to-nav-deep max-lg:w-[210px]">
       <Link href="/dashboard" className="block no-underline text-inherit">
         <div className="px-3 py-1.5">
           <div className="font-extrabold text-xl tracking-[2px]">SALAAM</div>

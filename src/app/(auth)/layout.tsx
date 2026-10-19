@@ -1,7 +1,7 @@
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen grid lg:grid-cols-[1.1fr_1fr]">
-      <section className="hidden lg:flex flex-col justify-between p-12 text-[#0045a4] bg-linear-to-b from-nav to-nav-deep">
+      <section className="hidden lg:flex flex-col justify-between p-12 text-[#dce9e7] bg-linear-to-b from-nav to-nav-deep">
         <div>
           <div className="font-extrabold text-2xl tracking-[2px]">SALAAM</div>
           <small className="block text-[#c7d1cf] text-[10px] tracking-[1.5px] mt-1">

@@ -18,6 +18,7 @@ export function createProperty(payload: {
   acquisition_value?: number;
   current_value?: number;
   next_valuation?: string;
+  lettable_area_sqft?: number;
 }) {
   return api.post<Property>(proxy(BACKEND_ROUTES.property.properties), payload);
 }
@@ -36,7 +37,10 @@ export function createLease(payload: {
   property_id: string;
   tenant_id: string;
   start_date: string;
-  end_date: string;
+  /** Either this or term_months is required; given, the term is read off
+   *  it. Given term_months instead, the end date is computed from it. */
+  end_date?: string;
+  term_months?: number;
   annual_rent: number;
   frequency: string;
   /** The rent-schedule terms. All optional: a lease that states none bills
@@ -59,6 +63,11 @@ export function createRentInvoice(payload: {
   issue_date?: string;
   due_date?: string;
   description?: string;
+  rent_amount?: number;
+  service_amount?: number;
+  tax_amount?: number;
+  client_share?: number;
+  sibk_share?: number;
 }) {
   return api.post<RentInvoiceRow>(proxy(BACKEND_ROUTES.property.rentInvoices), payload);
 }

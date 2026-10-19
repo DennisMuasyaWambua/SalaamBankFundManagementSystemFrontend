@@ -240,17 +240,20 @@ const propertyColumns: Column<PropertyRow>[] = [
   { header: "Current Value", cell: (row) => formatKsh(row.current_value), align: "right" },
   {
     header: "Occupancy",
-    cell: (row) =>
-      row.active_leases > 0 ? (
-        <span title={row.tenants.join(", ")}>
-          <Pill tone="green">Let</Pill>{" "}
-          <span className="muted">
-            {row.active_leases} active {row.active_leases === 1 ? "lease" : "leases"}
-          </span>
-        </span>
-      ) : (
-        <Pill tone="amber">Vacant</Pill>
-      ),
+    cell: (row) => (
+      <span title={row.tenants.join(", ")}>
+        {row.occupancy_pct === null ? (
+          <span className="muted">Capture lettable area</span>
+        ) : (
+          <>
+            <Pill tone={row.occupancy_pct >= 100 ? "green" : row.occupancy_pct > 0 ? "amber" : "grey"}>
+              {formatPercent(row.occupancy_pct, 0)}
+            </Pill>{" "}
+            <span className="muted">{row.vacant_area_sqft.toLocaleString()} sqft vacant</span>
+          </>
+        )}
+      </span>
+    ),
   },
   { header: "Rent YTD", cell: (row) => formatKsh(row.rent_ytd), align: "right" },
   { header: "Next Valuation", cell: (row) => formatDate(row.next_valuation) },
@@ -264,7 +267,19 @@ const leaseColumns: Column<LeaseRow>[] = [
   { header: "Annual Rent", cell: (row) => formatKsh(row.annual_rent), align: "right" },
   { header: "Frequency", cell: (row) => frequencyLabel(row.frequency) },
   { header: "Rent / Bill", cell: (row) => formatKsh(row.rent_per_period), align: "right" },
-  { header: "Status", cell: (row) => <StatusPill status={row.status} /> },
+  {
+    header: "Status",
+    cell: (row) => (
+      <span>
+        <StatusPill status={row.status} />
+        {row.warning ? (
+          <span title={row.warning}>
+            <Pill tone="red">Exceeds vacant area</Pill>
+          </span>
+        ) : null}
+      </span>
+    ),
+  },
   // A lease captured with its area and rate opens the schedule it bills on:
   // the quarterly invoices it escalates through over its whole term, and
   // how the rent in each divides. One captured on a flat annual rent has no

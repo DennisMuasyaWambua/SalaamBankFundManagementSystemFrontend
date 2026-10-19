@@ -199,6 +199,7 @@ export function AddPropertyAction({ variant = "primary" }: { variant?: Variant }
   const [acquisition, setAcquisition] = useState("");
   const [current, setCurrent] = useState("");
   const [nextValuation, setNextValuation] = useState("");
+  const [lettableArea, setLettableArea] = useState("");
   const { error, setError, pending, save } = useSave(() => {
     setOpen(false);
     setName("");
@@ -206,13 +207,15 @@ export function AddPropertyAction({ variant = "primary" }: { variant?: Variant }
     setAcquisition("");
     setCurrent("");
     setNextValuation("");
+    setLettableArea("");
   });
 
   function submit() {
     const acquisitionValue = acquisition.trim() ? toAmount(acquisition) : 0;
     const currentValue = current.trim() ? toAmount(current) : 0;
+    const lettableAreaValue = lettableArea.trim() ? toAmount(lettableArea) : 0;
     if (!name.trim()) return setError("Property name is required");
-    if (acquisitionValue === null || currentValue === null) {
+    if (acquisitionValue === null || currentValue === null || lettableAreaValue === null) {
       return setError("Enter the values as numbers or a sum that works out");
     }
     void save(() =>
@@ -222,6 +225,7 @@ export function AddPropertyAction({ variant = "primary" }: { variant?: Variant }
         acquisition_value: acquisitionValue,
         current_value: currentValue,
         next_valuation: nextValuation || undefined,
+        lettable_area_sqft: lettableAreaValue,
       }),
     );
   }
@@ -256,6 +260,9 @@ export function AddPropertyAction({ variant = "primary" }: { variant?: Variant }
           </Field>
           <Field label="Next valuation">
             <Input type="date" value={nextValuation} onChange={(event) => setNextValuation(event.target.value)} />
+          </Field>
+          <Field label="Lettable area (sqft)" hint="What occupancy % and vacant area are worked out against.">
+            <CalcInput value={lettableArea} onChange={setLettableArea} placeholder="0" />
           </Field>
         </FormGrid>
         <FormError message={error} />
@@ -349,6 +356,7 @@ export function AddLeaseAction({
   const [tenantID, setTenantID] = useState("");
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
+  const [termMonths, setTermMonths] = useState("");
   const [annualRent, setAnnualRent] = useState("");
   const [frequency, setFrequency] = useState<RentFrequency>("QUARTERLY");
   // The rent-schedule terms. Optional: left blank the lease simply bills
@@ -366,6 +374,7 @@ export function AddLeaseAction({
     setOpen(false);
     setStart("");
     setEnd("");
+    setTermMonths("");
     setAnnualRent("");
     setArea("");
     setRentRate("");
@@ -380,17 +389,28 @@ export function AddLeaseAction({
   const rentRateValue = toAmount(rentRate) ?? 0;
   const serviceRateValue = toAmount(serviceRate) ?? 0;
   const shareValue = toAmount(clientShare);
-  // What the first quarterly invoice would come to, shown as you type so
-  // the terms can be checked against the lease before saving.
-  const monthsPerInvoice = rateBasis === "QUARTERLY" ? 1 : 3;
-  const previewRent = Math.round(areaValue * rentRateValue * monthsPerInvoice * 100) / 100;
-  const previewService = Math.round(areaValue * serviceRateValue * monthsPerInvoice * 100) / 100;
+  const termMonthsValue = termMonths.trim() ? Math.round(toAmount(termMonths) ?? 0) : 0;
+  // What the first bill would come to, shown as you type so the terms can
+  // be checked against the lease before saving. The rate is normalised to
+  // monthly (per year ÷ 12, per quarter ÷ 3) and then struck by however
+  // many months the billing frequency puts on one bill.
+  const monthlyDivisor = rateBasis === "ANNUAL" ? 12 : rateBasis === "QUARTERLY" ? 3 : 1;
+  const monthsPerInvoice = Math.round(12 / perYear);
+  const previewRent =
+    Math.round(((areaValue * rentRateValue) / monthlyDivisor) * monthsPerInvoice * 100) / 100;
+  const previewService =
+    Math.round(((areaValue * serviceRateValue) / monthlyDivisor) * monthsPerInvoice * 100) / 100;
 
   function submit() {
     if (!propertyID) return setError("Choose the property");
     if (!tenantID) return setError("Choose the tenant");
-    if (!start || !end) return setError("Lease start and end dates are required");
-    if (end < start) return setError("The lease cannot end before it starts");
+    if (!start) return setError("The lease start date is required");
+    if (!end && termMonthsValue <= 0) {
+      return setError("Either the lease's end date or its term in months is required");
+    }
+    if (end && termMonthsValue <= 0 && end < start) {
+      return setError("The lease cannot end before it starts");
+    }
     if (rent === null || rent <= 0) return setError("Annual rent must be a positive amount");
     if (shareValue !== null && (shareValue < 0 || shareValue > 100)) {
       return setError("The client's share of rent must be between 0 and 100 per cent");
@@ -403,7 +423,8 @@ export function AddLeaseAction({
         property_id: propertyID,
         tenant_id: tenantID,
         start_date: start,
-        end_date: end,
+        end_date: termMonthsValue > 0 ? undefined : end,
+        term_months: termMonthsValue > 0 ? termMonthsValue : undefined,
         annual_rent: rent,
         frequency,
         area_sqft: areaValue,
@@ -452,8 +473,17 @@ export function AddLeaseAction({
           <Field label="Lease start">
             <Input type="date" value={start} onChange={(event) => setStart(event.target.value)} />
           </Field>
-          <Field label="Lease end">
-            <Input type="date" value={end} onChange={(event) => setEnd(event.target.value)} min={start || undefined} />
+          <Field label="Lease end" hint={termMonthsValue > 0 ? "Computed from the term below." : undefined}>
+            <Input
+              type="date"
+              value={end}
+              disabled={termMonthsValue > 0}
+              onChange={(event) => setEnd(event.target.value)}
+              min={start || undefined}
+            />
+          </Field>
+          <Field label="Term (months)" hint="Either this or the end date — they are kept in step.">
+            <CalcInput value={termMonths} onChange={setTermMonths} placeholder="e.g. 60" />
           </Field>
           <Field
             label="Annual rent (KES)"
@@ -474,9 +504,10 @@ export function AddLeaseAction({
 
         <p className="muted mt-3.5 mb-2">
           <b>Rent schedule (optional).</b> Capture the area and rates and the lease gets a
-          quarterly schedule billed in advance, escalating each anniversary, with the rent
-          divided between the client and SIBK. Leave them blank and the lease simply bills the
-          flat annual rent above. The service charge is billed to the tenant and never shared.
+          schedule billed in advance at the frequency above, escalating each anniversary, with
+          the rent divided between the client and SIBK. Leave them blank and the lease simply
+          bills the flat annual rent above. The service charge is billed to the tenant and never
+          shared.
         </p>
         <FormGrid>
           <Field label="Lettable area (sqft)">
@@ -484,19 +515,20 @@ export function AddLeaseAction({
           </Field>
           <Field label="Rate basis">
             <Select value={rateBasis} onChange={(event) => setRateBasis(event.target.value)}>
-              <option value="MONTHLY">Per month — a quarterly invoice bills three</option>
-              <option value="QUARTERLY">Per quarter — bills as stated</option>
+              <option value="MONTHLY">Per month</option>
+              <option value="ANNUAL">Per year — divided by 12</option>
+              <option value="QUARTERLY">Per quarter — divided by 3</option>
             </Select>
           </Field>
           <Field
             label="Rent & parking rate (per sqft)"
-            hint={previewRent > 0 ? `${formatKsh(previewRent)} a quarter` : undefined}
+            hint={previewRent > 0 ? `${formatKsh(previewRent)} per ${frequencyLabel(frequency).toLowerCase()} bill` : undefined}
           >
             <CalcInput value={rentRate} onChange={setRentRate} placeholder="0.00" />
           </Field>
           <Field
             label="Service charge rate (per sqft)"
-            hint={previewService > 0 ? `${formatKsh(previewService)} a quarter — not shared` : undefined}
+            hint={previewService > 0 ? `${formatKsh(previewService)} per ${frequencyLabel(frequency).toLowerCase()} bill — not shared` : undefined}
           >
             <CalcInput value={serviceRate} onChange={setServiceRate} placeholder="0.00" />
           </Field>

@@ -12,6 +12,37 @@ import { downloadCsv } from "@/lib/csv";
 import { formatKsh, formatPercent } from "@/lib/format";
 import type { RentInvoiceSchedule, RentMonth, RentSchedule } from "@/lib/types";
 
+/** How a lease's frequency reads in a sentence. */
+function frequencyWords(frequency: string): string {
+  switch (frequency) {
+    case "MONTHLY":
+      return "monthly";
+    case "SEMI_ANNUAL":
+      return "semi-annually";
+    case "ANNUAL":
+      return "annually";
+    default:
+      return "quarterly";
+  }
+}
+
+/** Raises the real bill for one schedule row: posts a rent invoice carrying
+ *  the row's own rent, service charge and tax breakdown and the client/SIBK
+ *  split, so the bill's figures never drift from what the schedule showed. */
+function createBillFromInvoice(leaseID: string, row: RentInvoiceSchedule) {
+  return api.post(APP_ROUTES.proxy(BACKEND_ROUTES.property.rentInvoices), {
+    lease_id: leaseID,
+    period: row.label,
+    amount: row.total,
+    rent_amount: row.rent,
+    service_amount: row.service_charge,
+    tax_amount: row.sales_tax,
+    client_share: row.client_share,
+    sibk_share: row.firm_share,
+    description: `Rent (${row.label})`,
+  });
+}
+
 /**
  * One lease's rent over its whole term.
  *
@@ -86,10 +117,15 @@ interface ScheduleRow {
   rent: number;
   serviceCharge: number;
   net: number;
+  salesTax: number | null;
+  total: number | null;
   sharePcts: number[];
   clientShare: number;
   firmShare: number;
   due: boolean;
+  /** Set on an invoice row — a bill can only be raised a whole period at a
+   *  time, never for one month inside it. */
+  invoice?: RentInvoiceSchedule;
 }
 
 const invoiceRow = (row: RentInvoiceSchedule): ScheduleRow => ({
@@ -101,10 +137,13 @@ const invoiceRow = (row: RentInvoiceSchedule): ScheduleRow => ({
   rent: row.rent,
   serviceCharge: row.service_charge,
   net: row.net,
+  salesTax: row.sales_tax,
+  total: row.total,
   sharePcts: row.client_share_pcts,
   clientShare: row.client_share,
   firmShare: row.firm_share,
   due: row.due,
+  invoice: row,
 });
 
 const monthRow = (row: RentMonth): ScheduleRow => ({
@@ -116,6 +155,8 @@ const monthRow = (row: RentMonth): ScheduleRow => ({
   rent: row.rent,
   serviceCharge: row.service_charge,
   net: row.net,
+  salesTax: null,
+  total: null,
   sharePcts: [row.client_share_pct],
   clientShare: row.client_share,
   firmShare: row.firm_share,
@@ -126,6 +167,13 @@ export function RentScheduleView({ schedule }: { schedule: RentSchedule }) {
   const [view, setView] = useState<View>(QUARTER);
   const [year, setYear] = useState(ALL_YEARS);
   const [showDistribution, setShowDistribution] = useState(true);
+  // Which invoice numbers a bill has been raised for this session, and
+  // which one is posting right now — a schedule row has no notion of
+  // "already billed" of its own, so this is purely what happened in this
+  // dialog since it opened.
+  const [billed, setBilled] = useState<Set<number>>(new Set());
+  const [posting, setPosting] = useState<number | null>(null);
+  const [billError, setBillError] = useState<string | null>(null);
 
   const years = useMemo(
     () => [...new Set(schedule.invoices.map((invoice) => invoice.lease_year))],
@@ -143,7 +191,21 @@ export function RentScheduleView({ schedule }: { schedule: RentSchedule }) {
     Math.round(rows.reduce((sum, row) => sum + pick(row), 0) * 100) / 100;
 
   const { terms } = schedule;
-  const perInvoice = terms.months_per_invoice === 3 ? "a month" : "a quarter";
+  const perInvoice = terms.months_per_invoice === 1 ? "a month" : "a period";
+
+  async function createBill(row: ScheduleRow) {
+    if (!row.invoice) return;
+    setPosting(row.number);
+    setBillError(null);
+    try {
+      await createBillFromInvoice(schedule.lease_id, row.invoice);
+      setBilled((prior) => new Set(prior).add(row.number));
+    } catch (cause) {
+      setBillError(cause instanceof ApiError ? cause.message : "The bill could not be raised");
+    } finally {
+      setPosting(null);
+    }
+  }
 
   function exportCsv() {
     downloadCsv(
@@ -151,11 +213,12 @@ export function RentScheduleView({ schedule }: { schedule: RentSchedule }) {
       [
         view === MONTH ? "Month" : "Invoice",
         "Tenant",
-        view === MONTH ? "Period" : "Quarter billed in advance",
+        view === MONTH ? "Period" : "Period billed in advance",
         ...(view === QUARTER ? ["Rate per sqft"] : []),
         "Rent & parking",
         "Service charge",
-        "Net invoice",
+        "Untaxed amount",
+        ...(view === QUARTER ? ["Sales tax", "Total"] : []),
         "Client / SIBK %",
         "Client share",
         "SIBK share",
@@ -168,6 +231,7 @@ export function RentScheduleView({ schedule }: { schedule: RentSchedule }) {
         row.rent,
         row.serviceCharge,
         row.net,
+        ...(view === QUARTER ? [row.salesTax ?? "", row.total ?? ""] : []),
         splitInWords(row.sharePcts),
         row.clientShare,
         row.firmShare,
@@ -187,37 +251,38 @@ export function RentScheduleView({ schedule }: { schedule: RentSchedule }) {
     <>
       <Grid cols={4}>
         <KpiCard
-          label="Quarterly invoice (year 1)"
+          label="First invoice (untaxed)"
           value={formatKsh(schedule.first_invoice_net)}
           hint={`${formatKsh(schedule.invoices[0].rent)} rent · ${formatKsh(schedule.invoices[0].service_charge)} service charge`}
         />
         <KpiCard
           label="Net invoiced over the term"
           value={formatKsh(schedule.total_net)}
-          hint={`${terms.invoices} quarterly invoices over ${terms.years} year(s)`}
+          hint={`${terms.invoices} ${frequencyWords(terms.frequency)} invoices over ${terms.years} year(s)`}
+        />
+        <KpiCard
+          label="Sales tax over the term"
+          value={formatKsh(schedule.total_sales_tax)}
+          hint={`${formatKsh(schedule.total_gross)} including tax`}
         />
         <KpiCard
           label="Client share of rent"
           value={formatKsh(schedule.total_client_share)}
-          hint={`SIBK ${formatKsh(schedule.total_firm_share)} · service charge not shared`}
-        />
-        <KpiCard
-          label="Service charge"
-          value={formatKsh(schedule.total_service_charge)}
-          hint="Billed to the tenant and kept whole"
+          hint={`SIBK ${formatKsh(schedule.total_firm_share)} · service charge and tax not shared`}
         />
       </Grid>
 
       <p className="muted">
-        {terms.area_sqft.toLocaleString()} sqft at {schedule.invoices[0].rate_per_sqft} {perInvoice}{" "}
-        for rent and parking, plus {terms.service_rate_per_sqft} {perInvoice} service charge —
-        billed a quarter in advance
+        {terms.area_sqft.toLocaleString()} sqft at {schedule.invoices[0].rate_per_sqft} a month for
+        rent and parking, plus {terms.service_rate_per_sqft} a month service charge — billed{" "}
+        {frequencyWords(terms.frequency)} in advance, {perInvoice} to a bill
         {terms.escalation_pct > 0
           ? `, escalating ${formatPercent(terms.escalation_pct, 2)} on each anniversary${
               terms.escalate_service ? " on both" : " on the rent only"
             }`
           : ""}
-        . Only the rent divides: client {formatPercent(terms.client_share_pct, 0)}, SIBK{" "}
+        . Sales tax of {formatPercent(terms.sales_tax_pct, 0)} applies to the untaxed amount. Only
+        the rent divides: client {formatPercent(terms.client_share_pct, 0)}, SIBK{" "}
         {formatPercent(terms.firm_share_pct, 0)}. The service charge reimburses a cost and is kept
         whole, so the shares below add to the rent, not to the net invoice.
         {terms.share_changes && terms.share_changes.length > 0 ? (
@@ -229,11 +294,13 @@ export function RentScheduleView({ schedule }: { schedule: RentSchedule }) {
                 {" · "}from {change.effective_from} {formatPercent(change.client_share_pct, 0)}
               </span>
             ))}
-            . A quarter straddling a change carries both percentages; earlier months are never
+            . A bill straddling a change carries both percentages; earlier months are never
             restated.
           </>
         ) : null}
       </p>
+
+      <FormError message={billError} />
 
       <div className="flex flex-wrap items-end gap-3 mb-3">
         <div className="seg" role="group" aria-label="Rent schedule view">
@@ -243,7 +310,7 @@ export function RentScheduleView({ schedule }: { schedule: RentSchedule }) {
             aria-pressed={view === QUARTER}
             onClick={() => setView(QUARTER)}
           >
-            Per quarterly invoice
+            Per invoice
           </button>
           <button
             type="button"
@@ -289,7 +356,7 @@ export function RentScheduleView({ schedule }: { schedule: RentSchedule }) {
           <thead>
             <tr>
               <th>{view === MONTH ? "Month" : "Invoice"}</th>
-              <th>{view === MONTH ? "Period" : "Quarter billed in advance"}</th>
+              <th>{view === MONTH ? "Period" : "Period billed in advance"}</th>
               {view === QUARTER ? (
                 <th className="text-right" title="After escalation and any captured rate change">
                   Rate / sqft
@@ -299,7 +366,13 @@ export function RentScheduleView({ schedule }: { schedule: RentSchedule }) {
               <th className="text-right" title="Billed to the tenant and never shared">
                 Service charge
               </th>
-              <th className="text-right">Net invoice</th>
+              <th className="text-right">Untaxed amount</th>
+              {view === QUARTER ? (
+                <>
+                  <th className="text-right">Sales tax</th>
+                  <th className="text-right">Total</th>
+                </>
+              ) : null}
               {showDistribution ? (
                 <>
                   <th className="text-right" title="The split the rent was divided on">
@@ -309,19 +382,24 @@ export function RentScheduleView({ schedule }: { schedule: RentSchedule }) {
                   <th className="text-right">SIBK share</th>
                 </>
               ) : null}
+              {view === QUARTER ? <th /> : null}
             </tr>
           </thead>
           <tbody>
             {rows.map((row, index) => {
               const opensYear =
                 grouped && (index === 0 || rows[index - 1].leaseYear !== row.leaseYear);
+              const baseCols = view === QUARTER ? 6 : 4;
+              const colSpan =
+                baseCols +
+                (view === QUARTER ? 2 : 0) +
+                (showDistribution ? 3 : 0) +
+                (view === QUARTER ? 1 : 0);
               return (
                 <Fragment key={row.key}>
                   {opensYear ? (
                     <tr className="bg-[#e4efea] font-semibold">
-                      <td colSpan={showDistribution ? (view === QUARTER ? 9 : 8) : view === QUARTER ? 6 : 5}>
-                        Lease year {row.leaseYear}
-                      </td>
+                      <td colSpan={colSpan}>Lease year {row.leaseYear}</td>
                     </tr>
                   ) : null}
                   <tr>
@@ -352,6 +430,16 @@ export function RentScheduleView({ schedule }: { schedule: RentSchedule }) {
                     <td className="text-right whitespace-nowrap font-semibold">
                       {formatKsh(row.net)}
                     </td>
+                    {view === QUARTER ? (
+                      <>
+                        <td className="text-right whitespace-nowrap muted">
+                          {formatKsh(row.salesTax ?? 0)}
+                        </td>
+                        <td className="text-right whitespace-nowrap font-semibold">
+                          {formatKsh(row.total ?? row.net)}
+                        </td>
+                      </>
+                    ) : null}
                     {showDistribution ? (
                       <>
                         <td className="text-right whitespace-nowrap muted">
@@ -364,6 +452,26 @@ export function RentScheduleView({ schedule }: { schedule: RentSchedule }) {
                           {formatKsh(row.firmShare)}
                         </td>
                       </>
+                    ) : null}
+                    {view === QUARTER ? (
+                      <td className="text-right whitespace-nowrap">
+                        {billed.has(row.number) ? (
+                          <Pill tone="green">Bill raised</Pill>
+                        ) : row.due ? (
+                          <button
+                            type="button"
+                            className="btn-secondary !py-1 !px-2"
+                            disabled={posting === row.number}
+                            onClick={() => void createBill(row)}
+                          >
+                            {posting === row.number ? "Raising…" : "Create bill"}
+                          </button>
+                        ) : (
+                          <span className="muted" title="Not yet due">
+                            —
+                          </span>
+                        )}
+                      </td>
                     ) : null}
                   </tr>
                 </Fragment>
@@ -380,6 +488,16 @@ export function RentScheduleView({ schedule }: { schedule: RentSchedule }) {
                 {formatKsh(total((r) => r.serviceCharge))}
               </td>
               <td className="text-right whitespace-nowrap">{formatKsh(total((r) => r.net))}</td>
+              {view === QUARTER ? (
+                <>
+                  <td className="text-right whitespace-nowrap">
+                    {formatKsh(total((r) => r.salesTax ?? 0))}
+                  </td>
+                  <td className="text-right whitespace-nowrap">
+                    {formatKsh(total((r) => r.total ?? r.net))}
+                  </td>
+                </>
+              ) : null}
               {showDistribution ? (
                 <>
                   <td />
@@ -391,6 +509,7 @@ export function RentScheduleView({ schedule }: { schedule: RentSchedule }) {
                   </td>
                 </>
               ) : null}
+              {view === QUARTER ? <td /> : null}
             </tr>
           </tfoot>
         </table>

@@ -2017,6 +2017,12 @@ export interface Invoice {
   status: string;
   description: string;
   created_at: string;
+  /** Set on a rent invoice raised from a rent schedule row; zero otherwise. */
+  rent_amount?: number;
+  service_amount?: number;
+  tax_amount?: number;
+  client_share?: number;
+  sibk_share?: number;
 }
 
 /** One accounts-payable item. Balance is amount − paid. */
@@ -2256,6 +2262,10 @@ export interface Property {
   /** Moved by each valuation. */
   current_value: number;
   next_valuation?: string | null;
+  /** What occupancy % and vacant area are worked out against. Blank on a
+   *  property captured before this existed. */
+  lettable_area_sqft: number;
+  disposed: boolean;
   created_by: number;
   created_at: string;
   updated_at: string;
@@ -2268,6 +2278,12 @@ export interface PropertyRow extends Property {
   tenants: string[];
   /** Rent received against this year's invoices on the property. */
   rent_ytd: number;
+  /** Sum of leased area on today's active leases, and what that leaves of
+   *  the lettable area. occupancy_pct is null where lettable_area_sqft is
+   *  blank — occupancy cannot be calculated and is left as entered. */
+  leased_area_sqft: number;
+  vacant_area_sqft: number;
+  occupancy_pct: number | null;
 }
 
 /** GET /api/property/summary */
@@ -2309,6 +2325,9 @@ export interface LeaseRow {
   tenant_id: string;
   start_date: string;
   end_date: string;
+  /** Kept in step with start_date/end_date: given a term, the end date is
+   *  computed from it; given only an end date, the term is read off it. */
+  term_months: number;
   annual_rent: number;
   frequency: RentFrequency | string;
   created_by: number;
@@ -2318,6 +2337,9 @@ export interface LeaseRow {
   /** Annual rent divided by the bills a year. */
   rent_per_period: number;
   status: LeaseStatus | string;
+  /** Set when the lease's area exceeds what the property has vacant — a
+   *  visible warning, not a block. */
+  warning?: string;
 
   /**
    * The commercial terms a rent schedule is worked out from. All optional:
@@ -2328,7 +2350,8 @@ export interface LeaseRow {
   area_sqft: number;
   rent_rate_per_sqft: number;
   service_rate_per_sqft: number;
-  /** "MONTHLY" — three months to a quarterly invoice — or "QUARTERLY". */
+  /** "MONTHLY", "QUARTERLY" (kept for older leases) or "ANNUAL" — how the
+   *  rate above is quoted, independent of how often it is billed. */
   rate_basis: string;
   escalation_pct: number;
   escalate_service: boolean;
@@ -2351,9 +2374,15 @@ export interface RentScheduleTerms {
   rent_rate_per_sqft: number;
   service_rate_per_sqft: number;
   rate_basis: string;
-  /** How many months of rate one quarterly invoice bills: 3 on a monthly
-   *  rate, 1 on a quarterly one. */
+  /** The rates above, normalised to a monthly figure. */
+  monthly_rent_rate: number;
+  monthly_service_rate: number;
+  /** How a bill is raised — the lease's own frequency — and how many months
+   *  one bill covers / bills a year that is. */
+  frequency: string;
   months_per_invoice: number;
+  invoices_per_year: number;
+  sales_tax_pct: number;
   escalation_pct: number;
   escalate_service: boolean;
   client_share_pct: number;
@@ -2364,9 +2393,9 @@ export interface RentScheduleTerms {
   rate_changes?: RentRateChange[];
 }
 
-/** One month inside a quarterly invoice — the unit the split is applied on,
- *  because a renegotiation bites at a month boundary and a quarter billed in
- *  advance can straddle one. */
+/** One month inside a bill — the unit the split is applied on, because a
+ *  renegotiation bites at a month boundary and a bill raised in advance can
+ *  straddle one. */
 export interface RentMonth {
   period: string;
   label: string;
@@ -2381,7 +2410,7 @@ export interface RentMonth {
   firm_share: number;
 }
 
-/** One quarterly invoice: the quarter billed in advance, and its months. */
+/** One bill: the period billed in advance, and its months. */
 export interface RentInvoiceSchedule {
   number: number;
   /** "Jan 2026 – Mar 2026". */
@@ -2392,11 +2421,15 @@ export interface RentInvoiceSchedule {
   rate_per_sqft: number;
   rent: number;
   service_charge: number;
+  /** Rent and parking plus service charge, before tax. */
   net: number;
+  /** Sales tax on the untaxed amount, and the amount including it. */
+  sales_tax: number;
+  total: number;
   client_share: number;
   firm_share: number;
   /** Every distinct split the invoice's months were divided on — two where
-   *  the quarter straddles a renegotiation. */
+   *  the period straddles a renegotiation. */
   client_share_pcts: number[];
   months: RentMonth[];
   due: boolean;
@@ -2406,9 +2439,9 @@ export interface RentInvoiceSchedule {
  * GET /api/property/leases/{id}/rent-schedule — one lease's rent over its
  * whole term.
  *
- * Rent is struck on area by rate, billed a quarter in advance, and escalates
- * each anniversary. Only the rent is shared with the client: the service
- * charge reimburses a cost and is billed whole.
+ * Rent is struck on area by rate, billed in advance at the lease's own
+ * frequency, and escalates each anniversary. Only the rent is shared with
+ * the client: the service charge reimburses a cost and is billed whole.
  */
 export interface RentSchedule {
   lease_id: string;
@@ -2425,6 +2458,8 @@ export interface RentSchedule {
   total_rent: number;
   total_service_charge: number;
   total_net: number;
+  total_sales_tax: number;
+  total_gross: number;
   total_client_share: number;
   total_firm_share: number;
   first_invoice_net: number;
