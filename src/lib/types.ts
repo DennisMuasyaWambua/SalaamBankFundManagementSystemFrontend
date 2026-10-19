@@ -2254,13 +2254,45 @@ export interface AccountingReconciliation {
 export type RentFrequency = "MONTHLY" | "QUARTERLY" | "SEMI_ANNUAL" | "ANNUAL";
 export type LeaseStatus = "UPCOMING" | "ACTIVE" | "EXPIRED";
 
+/** What kind of building it is — a closed list the register filters on. */
+export const PROPERTY_TYPES = [
+  "Commercial Office",
+  "Retail",
+  "Industrial",
+  "Residential",
+  "Land",
+  "Mixed-use",
+] as const;
+
+/** Who holds the title. */
+export const PROPERTY_HOLDINGS = [
+  "SPV (property holding company)",
+  "Custodian nominee",
+  "Salaam Investment Bank",
+  "Client directly",
+] as const;
+
 export interface Property {
   id: string;
+  /** PROP-0001, drawn in the order properties were registered. */
+  reference: string;
   name: string;
+  type: string;
   location: string;
+  /** The registered title the building sits on — "LR No. 209/1234". */
+  title_number: string;
   acquisition_value: number;
+  /** Set on the property and inherited by its leases, bills and valuations. */
+  currency: string;
+  acquisition_date?: string | null;
+  held_by: string;
+  /** Null is the fund itself rather than any one mandate. */
+  portfolio_id?: string | null;
   /** Moved by each valuation. */
   current_value: number;
+  /** The valuation current_value came from, and who signed it. */
+  valuation_date?: string | null;
+  valuer: string;
   next_valuation?: string | null;
   /** What occupancy % and vacant area are worked out against. Blank on a
    *  property captured before this existed. */

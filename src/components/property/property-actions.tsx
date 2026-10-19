@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { CalcInput } from "@/components/ui/calc-input";
+import { Grid, KpiCard } from "@/components/ui/card";
 import { Field, FormError, FormGrid, Input, Select, Textarea } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
 import { PERMISSIONS } from "@/lib/api/endpoints";
@@ -19,13 +20,15 @@ import {
 } from "@/lib/api/property";
 import { useAuth } from "@/lib/auth/auth-context";
 import { toAmount } from "@/lib/calc";
-import { formatKsh } from "@/lib/format";
-import type {
-  LeaseRow,
-  PropertyRow,
-  RentFrequency,
-  RentInvoiceRow,
-  TenantRow,
+import { formatKsh, formatMoney } from "@/lib/format";
+import {
+  PROPERTY_HOLDINGS,
+  PROPERTY_TYPES,
+  type LeaseRow,
+  type PropertyRow,
+  type RentFrequency,
+  type RentInvoiceRow,
+  type TenantRow,
 } from "@/lib/types";
 
 /*
@@ -190,44 +193,182 @@ function PropertySelect({
   );
 }
 
-/* ---- Add Property ---- */
+/* ---- Add Property ----
+   Registered in the prototype's three steps: what the building is and what
+   was paid for it, what it is worth now, and a review of both before it is
+   saved. The steps exist because the two halves answer to different people
+   — the deal that bought it, and the valuer who prices it — and the review
+   is where one desk checks the other's figures before the asset lands on
+   the register. */
 
-export function AddPropertyAction({ variant = "primary" }: { variant?: Variant }) {
+const PROPERTY_TYPE_ICONS: Record<string, string> = {
+  "Commercial Office": "🏢",
+  Retail: "🏬",
+  Industrial: "🏭",
+  Residential: "🏠",
+  Land: "🌳",
+  "Mixed-use": "🏙",
+};
+
+const PROPERTY_CURRENCIES = ["USD", "KES", "GBP", "EUR"];
+const WIZARD_STEPS = ["Property & acquisition", "Valuation", "Review"];
+const UNALLOCATED = "Unallocated (fund level)";
+
+function plusMonths(date: string, months: number): string {
+  const value = new Date(`${date}T00:00:00Z`);
+  if (Number.isNaN(value.getTime())) return "";
+  value.setUTCMonth(value.getUTCMonth() + months);
+  return value.toISOString().slice(0, 10);
+}
+
+export function AddPropertyAction({
+  properties = [],
+  portfolios = [],
+  variant = "primary",
+}: {
+  /** The register as it stands, for the review step's before and after. */
+  properties?: PropertyRow[];
+  /** The mandates the asset can be allocated to; none is the fund itself. */
+  portfolios?: Array<{ id: string; name: string }>;
+  variant?: Variant;
+}) {
   const [open, setOpen] = useState(false);
+  const [step, setStep] = useState(0);
+
+  // Step 1 — the building and what was paid for it.
   const [name, setName] = useState("");
+  const [type, setType] = useState<string>(PROPERTY_TYPES[0]);
   const [location, setLocation] = useState("");
-  const [acquisition, setAcquisition] = useState("");
-  const [current, setCurrent] = useState("");
-  const [nextValuation, setNextValuation] = useState("");
+  const [titleNumber, setTitleNumber] = useState("");
   const [lettableArea, setLettableArea] = useState("");
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [acquisitionDate, setAcquisitionDate] = useState(today);
+  const [currency, setCurrency] = useState(PROPERTY_CURRENCIES[0]);
+  const [acquisition, setAcquisition] = useState("");
+  const [heldBy, setHeldBy] = useState<string>(PROPERTY_HOLDINGS[0]);
+  const [portfolioID, setPortfolioID] = useState("");
+
+  // Step 2 — what it is worth now.
+  const [current, setCurrent] = useState("");
+  const [valuationDate, setValuationDate] = useState("");
+  const [valuer, setValuer] = useState("");
+  const [nextValuation, setNextValuation] = useState("");
+
+  const photoInput = useRef<HTMLInputElement>(null);
+
   const { error, setError, pending, save } = useSave(() => {
     setOpen(false);
+    setStep(0);
     setName("");
+    setType(PROPERTY_TYPES[0]);
     setLocation("");
-    setAcquisition("");
-    setCurrent("");
-    setNextValuation("");
+    setTitleNumber("");
     setLettableArea("");
+    setPhoto(null);
+    setAcquisitionDate(today());
+    setCurrency(PROPERTY_CURRENCIES[0]);
+    setAcquisition("");
+    setHeldBy(PROPERTY_HOLDINGS[0]);
+    setPortfolioID("");
+    setCurrent("");
+    setValuationDate("");
+    setValuer("");
+    setNextValuation("");
+    if (photoInput.current) photoInput.current.value = "";
   });
 
-  function submit() {
-    const acquisitionValue = acquisition.trim() ? toAmount(acquisition) : 0;
-    const currentValue = current.trim() ? toAmount(current) : 0;
-    const lettableAreaValue = lettableArea.trim() ? toAmount(lettableArea) : 0;
-    if (!name.trim()) return setError("Property name is required");
-    if (acquisitionValue === null || currentValue === null || lettableAreaValue === null) {
-      return setError("Enter the values as numbers or a sum that works out");
+  const acquisitionValue = toAmount(acquisition) ?? 0;
+  const currentValue = toAmount(current) ?? 0;
+  const areaValue = toAmount(lettableArea) ?? 0;
+  const movement =
+    acquisitionValue > 0 ? ((currentValue - acquisitionValue) / acquisitionValue) * 100 : 0;
+  const cm = (value: number) => formatMoney(value, currency);
+
+  // Only properties held in the same currency are added up: a total struck
+  // across two of them would mean nothing.
+  const sameCurrency = properties.filter((row) => (row.currency || "USD") === currency);
+  const bookAcquisition = sameCurrency.reduce((total, row) => total + row.acquisition_value, 0);
+  const bookMarket = sameCurrency.reduce((total, row) => total + row.current_value, 0);
+
+  const checks: Array<[boolean, string]> = [
+    [
+      Boolean(name.trim() && location.trim() && acquisitionDate) &&
+        acquisitionValue > 0 &&
+        currentValue > 0,
+      "Required details are complete",
+    ],
+    [
+      acquisitionValue === 0 || Math.abs(movement) < 20,
+      Math.abs(movement) < 20
+        ? "Market value is within 20% of the acquisition value"
+        : `Market value differs from the acquisition value by ${Math.abs(movement).toFixed(0)}%. Confirm it against the valuation report`,
+    ],
+    [Boolean(valuationDate), valuationDate ? `Valuation dated ${valuationDate}` : "No valuation date set"],
+    [Boolean(valuer.trim()), valuer.trim() ? "Valuer recorded" : "Valuer not recorded"],
+    [
+      Boolean(nextValuation),
+      nextValuation ? `Next valuation scheduled for ${nextValuation}` : "No next valuation date set",
+    ],
+  ];
+
+  /** What still stops the named step being left, if anything. */
+  function problem(at: number): string | null {
+    if (at === 0) {
+      if (!name.trim()) return "Enter the property name.";
+      if (!location.trim()) return "Enter the location.";
+      if (!acquisitionDate) return "Select the acquisition date.";
+      if (acquisitionValue <= 0) return "Enter the acquisition value.";
     }
-    void save(() =>
-      createProperty({
+    if (at === 1 && currentValue <= 0) return "Enter the current market value.";
+    return null;
+  }
+
+  /** The valuation dates follow the acquisition date and each other: a
+   *  property is valued the day it is bought until a valuer says otherwise,
+   *  and the next valuation falls a year after the last. */
+  function chooseValuationDate(value: string) {
+    setValuationDate(value);
+    if (value && !nextValuation) setNextValuation(plusMonths(value, 12));
+  }
+
+  function forward() {
+    const found = problem(step);
+    if (found) return setError(found);
+    setError(null);
+    if (step === 0 && !valuationDate) chooseValuationDate(acquisitionDate);
+    setStep(step + 1);
+  }
+
+  function submit() {
+    const found = problem(0) ?? problem(1);
+    if (found) return setError(found);
+    void save(async () => {
+      const property = await createProperty({
         name: name.trim(),
-        location: location.trim() || undefined,
+        type,
+        location: location.trim(),
+        title_number: titleNumber.trim() || undefined,
+        lettable_area_sqft: areaValue,
+        acquisition_date: acquisitionDate,
+        currency,
         acquisition_value: acquisitionValue,
+        held_by: heldBy,
+        portfolio_id: portfolioID || undefined,
         current_value: currentValue,
+        valuation_date: valuationDate || undefined,
+        valuer: valuer.trim() || undefined,
         next_valuation: nextValuation || undefined,
-        lettable_area_sqft: lettableAreaValue,
-      }),
-    );
+      });
+      // The photograph is filed against the property like any other paper,
+      // so it shows up under Documents rather than living on the row.
+      if (photo) {
+        await uploadPropertyDocument(property.id, photo, {
+          category: "Photo",
+          description: `Photograph of ${property.name}`,
+        });
+      }
+      return property;
+    });
   }
 
   return (
@@ -241,33 +382,356 @@ export function AddPropertyAction({ variant = "primary" }: { variant?: Variant }
       <Modal
         open={open}
         onClose={() => setOpen(false)}
+        size="wide"
         title="Add Property"
-        description="Enters the asset on the property register. It appears in the register and the audit trail at once."
-        footer={<Footer onCancel={() => setOpen(false)} onSubmit={submit} pending={pending} label="Save property" />}
+        description="Register a new investment property in three quick steps."
+        footer={
+          <>
+            <button type="button" className="btn-secondary" onClick={() => setOpen(false)}>
+              Cancel
+            </button>
+            <span className="grow" />
+            {step > 0 ? (
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => {
+                  setError(null);
+                  setStep(step - 1);
+                }}
+              >
+                ← Back
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={pending}
+              onClick={step === 2 ? submit : forward}
+            >
+              {step === 2 ? (pending ? "Saving…" : "Save property") : "Next →"}
+            </button>
+          </>
+        }
       >
-        <FormGrid>
-          <Field label="Property name" full>
-            <Input required value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Salaam 45 Building" />
-          </Field>
-          <Field label="Location" full>
-            <Input value={location} onChange={(event) => setLocation(event.target.value)} placeholder="e.g. Nairobi" />
-          </Field>
-          <Field label="Acquisition value (KES)" hint="A sum works too, e.g. 158683.2*129.5">
-            <CalcInput value={acquisition} onChange={setAcquisition} placeholder="0.00" />
-          </Field>
-          <Field label="Current value (KES)" hint="Leave blank to use the acquisition value.">
-            <CalcInput value={current} onChange={setCurrent} placeholder="0.00" />
-          </Field>
-          <Field label="Next valuation">
-            <Input type="date" value={nextValuation} onChange={(event) => setNextValuation(event.target.value)} />
-          </Field>
-          <Field label="Lettable area (sqft)" hint="What occupancy % and vacant area are worked out against.">
-            <CalcInput value={lettableArea} onChange={setLettableArea} placeholder="0" />
-          </Field>
-        </FormGrid>
+        <ol className="flex flex-wrap gap-2 list-none p-0 mt-0 mb-4">
+          {WIZARD_STEPS.map((label, index) => (
+            <li
+              key={label}
+              className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-[11px] font-semibold ${
+                index === step
+                  ? "border-gold bg-[#fdf6ec] text-text"
+                  : "border-line bg-white text-muted"
+              }`}
+            >
+              <i className="grid h-5 w-5 place-items-center rounded-full bg-nav text-[10px] not-italic text-white">
+                {index < step ? "✓" : index + 1}
+              </i>
+              {label}
+            </li>
+          ))}
+        </ol>
+
+        {step === 0 ? (
+          <>
+            <div className="grid grid-cols-2 gap-2 mb-4 sm:grid-cols-3 lg:grid-cols-6">
+              {PROPERTY_TYPES.map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  aria-pressed={type === option}
+                  onClick={() => setType(option)}
+                  className={`flex flex-col items-center gap-1 rounded-lg border px-2 py-3 text-[11px] font-semibold cursor-pointer ${
+                    type === option ? "border-gold bg-[#fdf6ec]" : "border-line bg-white"
+                  }`}
+                >
+                  <span className="text-xl" aria-hidden>
+                    {PROPERTY_TYPE_ICONS[option]}
+                  </span>
+                  {option}
+                </button>
+              ))}
+            </div>
+
+            <FormGrid>
+              <Field label="Property name" full>
+                <Input
+                  required
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder="e.g. DIB Bank HQ, Upper Hill"
+                />
+              </Field>
+              <Field label="Location (area, city)">
+                <Input
+                  required
+                  value={location}
+                  onChange={(event) => setLocation(event.target.value)}
+                  placeholder="Upper Hill, Nairobi"
+                />
+              </Field>
+              <Field label="LR / title number">
+                <Input
+                  value={titleNumber}
+                  onChange={(event) => setTitleNumber(event.target.value)}
+                  placeholder="LR No. 209/…"
+                />
+              </Field>
+              <Field
+                label="Lettable area (sqft)"
+                hint="What occupancy % and a lease's vacant-area check are worked out against."
+              >
+                <CalcInput value={lettableArea} onChange={setLettableArea} placeholder="0" />
+              </Field>
+              <Field label="Photo (optional)" hint="Filed against the property under Documents.">
+                <input
+                  ref={photoInput}
+                  className="input"
+                  type="file"
+                  accept="image/*"
+                  onChange={(event) => setPhoto(event.target.files?.[0] ?? null)}
+                />
+              </Field>
+            </FormGrid>
+
+            <h4 className="mt-5 mb-2 pt-3 border-t border-line text-[11px] font-extrabold uppercase tracking-wide text-nav-2">
+              Acquisition
+            </h4>
+            <FormGrid>
+              <Field label="Acquisition date">
+                <Input
+                  type="date"
+                  value={acquisitionDate}
+                  onChange={(event) => setAcquisitionDate(event.target.value)}
+                />
+              </Field>
+              <Field label="Currency" hint="Inherited by this property's leases, bills and valuations.">
+                <Select value={currency} onChange={(event) => setCurrency(event.target.value)}>
+                  {PROPERTY_CURRENCIES.map((option) => (
+                    <option key={option}>{option}</option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label={`Acquisition value (${currency})`} hint="A sum works too, e.g. 158683.2*129.5">
+                <CalcInput value={acquisition} onChange={setAcquisition} placeholder="0.00" />
+              </Field>
+              <Field label="Held by">
+                <Select value={heldBy} onChange={(event) => setHeldBy(event.target.value)}>
+                  {PROPERTY_HOLDINGS.map((option) => (
+                    <option key={option}>{option}</option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Portfolio / client" full>
+                <Select
+                  value={portfolioID}
+                  onChange={(event) => setPortfolioID(event.target.value)}
+                >
+                  <option value="">{UNALLOCATED}</option>
+                  {portfolios.map((portfolio) => (
+                    <option key={portfolio.id} value={portfolio.id}>
+                      {portfolio.name}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            </FormGrid>
+          </>
+        ) : null}
+
+        {step === 1 ? (
+          <div className="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
+            <FormGrid>
+              <Field label={`Current market value (${currency})`} full>
+                <CalcInput value={current} onChange={setCurrent} placeholder="0.00" />
+              </Field>
+              <Field label="Valuation date">
+                <Input
+                  type="date"
+                  value={valuationDate}
+                  onChange={(event) => chooseValuationDate(event.target.value)}
+                />
+              </Field>
+              <Field label="Valuer">
+                <Input
+                  value={valuer}
+                  onChange={(event) => setValuer(event.target.value)}
+                  placeholder="Valuer / firm"
+                />
+              </Field>
+              <Field label="Next valuation" full>
+                <Input
+                  type="date"
+                  value={nextValuation}
+                  onChange={(event) => setNextValuation(event.target.value)}
+                />
+              </Field>
+            </FormGrid>
+
+            <div className="rounded-lg border border-line bg-[#fbfcfc] p-3">
+              <h4 className="mt-0 mb-2 text-[12px] font-semibold">Live preview · valuation</h4>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="rounded-lg border border-line bg-white p-2.5">
+                  <small className="label block">Value vs acquisition</small>
+                  <b className={movement >= 0 ? "text-positive" : "text-negative"}>
+                    {movement >= 0 ? "+" : ""}
+                    {movement.toFixed(1)}%
+                  </b>
+                </div>
+                <div className="rounded-lg border border-line bg-white p-2.5">
+                  <small className="label block">Market value</small>
+                  <b>{currentValue ? cm(currentValue) : "—"}</b>
+                </div>
+              </div>
+              <div className="flex justify-between gap-2 mt-3 text-[11px]">
+                <span className="muted">Acquisition value</span>
+                <b>{cm(acquisitionValue)}</b>
+              </div>
+              <div className="flex justify-between gap-2 text-[11px]">
+                <span className="muted">Market value</span>
+                <b>{cm(currentValue)}</b>
+              </div>
+              <div className="flex justify-between gap-2 text-[11px]">
+                <span className="muted">Valuation date</span>
+                <b>{valuationDate || "Not set"}</b>
+              </div>
+              <div className="flex justify-between gap-2 text-[11px]">
+                <span className="muted">Next valuation</span>
+                <b>{nextValuation || "Not set"}</b>
+              </div>
+              {currentValue > 0 && acquisitionValue > 0 && Math.abs(movement) >= 20 ? (
+                <p className="muted mt-2">
+                  Movement above 20%: confirm it against the valuation report.
+                </p>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+
+        {step === 2 ? (
+          <div className="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
+            <div>
+              <Grid cols={3}>
+                <KpiCard label="Acquisition value" value={cm(acquisitionValue)} />
+                <KpiCard label="Market value" value={cm(currentValue)} />
+                <KpiCard
+                  label="Value vs acquisition"
+                  value={`${movement >= 0 ? "+" : ""}${movement.toFixed(1)}%`}
+                  tone={movement >= 0 ? "positive" : "negative"}
+                />
+              </Grid>
+              <ReviewCard
+                title="Property"
+                onEdit={() => setStep(0)}
+                rows={[
+                  ["Name", name],
+                  ["Type", type],
+                  ["Location", location],
+                  ["LR / title no.", titleNumber || "—"],
+                  ["Lettable area", areaValue ? `${areaValue.toLocaleString()} sqft` : "—"],
+                ]}
+              />
+              <ReviewCard
+                title="Acquisition"
+                onEdit={() => setStep(0)}
+                rows={[
+                  ["Date", acquisitionDate],
+                  ["Acquisition value", cm(acquisitionValue)],
+                  ["Held by", heldBy],
+                  [
+                    "Portfolio / client",
+                    portfolios.find((entry) => entry.id === portfolioID)?.name ?? UNALLOCATED,
+                  ],
+                ]}
+              />
+              <ReviewCard
+                title="Valuation"
+                onEdit={() => setStep(1)}
+                rows={[
+                  ["Market value", cm(currentValue)],
+                  ["Valuation date", valuationDate || "—"],
+                  ["Valuer", valuer || "—"],
+                  ["Next valuation", nextValuation || "—"],
+                ]}
+              />
+            </div>
+
+            <div>
+              <div className="rounded-lg border border-line bg-[#fbfcfc] p-3">
+                <b className="text-[12px]">What happens when you save</b>
+                <Impact label="Properties in register" from={sameCurrency.length} to={sameCurrency.length + 1} />
+                <Impact
+                  label={`Acquisition value (${currency})`}
+                  from={cm(bookAcquisition)}
+                  to={cm(bookAcquisition + acquisitionValue)}
+                />
+                <Impact
+                  label={`Market value (${currency})`}
+                  from={cm(bookMarket)}
+                  to={cm(bookMarket + currentValue)}
+                />
+                <p className="muted mt-2 mb-0">
+                  It joins the Properties tab and the property lists for leases, invoices and
+                  expenses, its first valuation is recorded, and an audit entry is written.
+                  Occupancy and rent follow from the leases you add next.
+                </p>
+              </div>
+
+              <div className="rounded-lg border border-line bg-[#fbfcfc] p-3 mt-3">
+                <b className="text-[12px]">Checks</b>
+                {checks.map(([passed, note]) => (
+                  <div key={note} className={`mt-1.5 text-[11px] ${passed ? "" : "text-warn"}`}>
+                    {passed ? "✔" : "⚠"} {note}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        ) : null}
+
         <FormError message={error} />
       </Modal>
     </>
+  );
+}
+
+/** One block of the review step: what was captured, and a way back to it. */
+function ReviewCard({
+  title,
+  rows,
+  onEdit,
+}: {
+  title: string;
+  rows: Array<[string, string]>;
+  onEdit: () => void;
+}) {
+  return (
+    <div className="rounded-lg border border-line bg-white p-3 mt-3">
+      <div className="flex items-center justify-between gap-3 mb-1">
+        <b className="text-[12px]">{title}</b>
+        <button type="button" className="btn-secondary !py-1 !px-2" onClick={onEdit}>
+          Edit
+        </button>
+      </div>
+      {rows.map(([label, value]) => (
+        <div key={label} className="flex justify-between gap-3 py-1 text-[11px] border-b border-line last:border-0">
+          <span className="muted">{label}</span>
+          <b className="text-right">{value}</b>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** A figure the save will move, shown before and after. */
+function Impact({ label, from, to }: { label: string; from: string | number; to: string | number }) {
+  return (
+    <div className="flex items-center justify-between gap-2 mt-1.5 text-[11px]">
+      <span className="muted">{label}</span>
+      <span className="whitespace-nowrap">
+        <b>{from}</b> <i className="not-italic muted">→</i> <b className="text-positive">{to}</b>
+      </span>
+    </div>
   );
 }
 

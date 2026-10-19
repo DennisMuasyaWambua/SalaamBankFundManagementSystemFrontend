@@ -1,11 +1,22 @@
 @import "tailwindcss";
 
-/* Design tokens ported from the approved prototype (index.html). */
+/* Design tokens ported from the approved prototype (index.html).
+
+   The nav family is the firm's own, read off salaaminvestments.com in its
+   light theme: navy #003280 for the bar, #001f55 at the foot of its
+   gradient (their footer), #0045a4 for the brand blue a row lifts to, and
+   #f8ba8d — the warm accent their call-to-action buttons carry — marking
+   the row you are on. */
 @theme {
-  --color-nav: #092f2c;
-  --color-nav-deep: #062522;
-  --color-nav-hover: #14584f;
-  --color-nav-2: #104b45;
+  --color-nav: #003280;
+  --color-nav-deep: #001f55;
+  --color-nav-hover: #0045a4;
+  --color-nav-2: #0045a4;
+  --color-nav-accent: #f8ba8d;
+  /* Text on the navy: their --light-blue for a row, --footer-disc for the
+     quieter labels beneath one. */
+  --color-nav-text: #d6e4f7;
+  --color-nav-muted: #9aafd0;
   --color-gold: #b7792b;
   --color-bg: #f4f6f8;
   --color-card: #ffffff;
@@ -310,7 +321,7 @@ body {
   width: 100%;
   border: 0;
   background: transparent;
-  color: #d9e5e3;
+  color: var(--color-nav-text);
   padding: 10px 12px;
   text-align: left;
   border-radius: 7px;
@@ -325,9 +336,14 @@ body {
   background: var(--color-nav-hover);
   color: #fff;
 }
+/* The page you are on carries the firm's warm accent down its edge, the way
+   the live site underlines the section you are in. */
+.nav-link[data-active="true"] {
+  box-shadow: inset 3px 0 0 var(--color-nav-accent);
+}
 
 .nav-section {
-  color: #89aaa5;
+  color: var(--color-nav-muted);
   font-size: 9px;
   letter-spacing: 1.4px;
   padding: 17px 12px 6px;

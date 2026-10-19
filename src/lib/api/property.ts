@@ -14,11 +14,23 @@ const proxy = (path: string) => APP_ROUTES.proxy(path);
 
 export function createProperty(payload: {
   name: string;
-  location?: string;
-  acquisition_value?: number;
-  current_value?: number;
-  next_valuation?: string;
+  type?: string;
+  location: string;
+  title_number?: string;
   lettable_area_sqft?: number;
+  /** Required: the cost basis every return on the asset is measured from. */
+  acquisition_date: string;
+  currency?: string;
+  acquisition_value: number;
+  held_by?: string;
+  /** Blank is the fund itself rather than any one mandate. */
+  portfolio_id?: string;
+  /** Defaults to the acquisition value and date. */
+  current_value?: number;
+  valuation_date?: string;
+  valuer?: string;
+  /** Left empty this falls 12 months after the valuation date. */
+  next_valuation?: string;
 }) {
   return api.post<Property>(proxy(BACKEND_ROUTES.property.properties), payload);
 }

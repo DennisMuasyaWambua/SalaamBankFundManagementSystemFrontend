@@ -22,11 +22,11 @@ export function Sidebar({
   })).filter((section) => section.items.length > 0);
 
   return (
-    <aside className="fixed top-0 bottom-0 left-0 w-[255px] overflow-auto px-3 py-4 text-[#dce9e7] bg-linear-to-b from-nav to-nav-deep max-lg:w-[210px]">
+    <aside className="fixed top-0 bottom-0 left-0 w-[255px] overflow-auto px-3 py-4 text-nav-text bg-linear-to-b from-nav to-nav-deep max-lg:w-[210px]">
       <Link href="/dashboard" className="block no-underline text-inherit">
         <div className="px-3 py-1.5">
           <div className="font-extrabold text-xl tracking-[2px]">SALAAM</div>
-          <small className="block text-[#c7d1cf] text-[9px] tracking-[1.5px] font-medium mt-[3px]">
+          <small className="block text-nav-muted text-[9px] tracking-[1.5px] font-medium mt-[3px]">
             INVESTMENT BANK • FUND MANAGEMENT
           </small>
         </div>
@@ -43,7 +43,7 @@ export function Sidebar({
         ))}
 
         {sections.length === 0 ? (
-          <p className="px-3 mt-6 text-[11px] text-[#a9c2be] leading-relaxed">
+          <p className="px-3 mt-6 text-[11px] text-nav-muted leading-relaxed">
             Your account has no screens assigned yet. An administrator needs to give you a role —
             reload this page once that is done.
           </p>

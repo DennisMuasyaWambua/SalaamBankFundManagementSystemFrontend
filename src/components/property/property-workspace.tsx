@@ -1,10 +1,10 @@
 "use client";
 
-import { Fragment, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Pill, StatusPill } from "@/components/ui/pill";
 import { DataTable, type Column } from "@/components/ui/table";
 import { APP_ROUTES, BACKEND_ROUTES } from "@/lib/api/endpoints";
-import { formatDate, formatKsh, formatPercent } from "@/lib/format";
+import { formatDate, formatKsh, formatMoney, formatPercent } from "@/lib/format";
 import type {
   LeaseRow,
   PropertyDocumentRow,
@@ -28,10 +28,9 @@ import {
 import { RentScheduleCell } from "./rent-schedule";
 
 /**
- * The property module's one card: the lifecycle strip, the tabs it drives,
- * the actions each stage offers, and the register for the stage. Every
- * figure comes from the server page; a saved form refreshes the page, so
- * nothing here keeps a copy of the data.
+ * The property module's one card: the tabs, the actions each one offers, and
+ * the register behind it. Every figure comes from the server page; a saved
+ * form refreshes the page, so nothing here keeps a copy of the data.
  */
 
 export interface PropertyData {
@@ -42,6 +41,8 @@ export interface PropertyData {
   invoices: RentInvoiceRow[];
   expenses: PropertyExpenseRow[];
   valuations: ValuationRow[];
+  /** The mandates a property can be allocated to, for Add Property. */
+  portfolios: Array<{ id: string; name: string }>;
 }
 
 type StageKey =
@@ -52,40 +53,34 @@ type StageKey =
   | "Expenses"
   | "Valuations";
 
-const STAGES: Array<{ key: StageKey; blurb: string; info: string; next: string }> = [
+const STAGES: Array<{ key: StageKey; info: string; next: string }> = [
   {
     key: "Properties",
-    blurb: "Asset register & performance",
     info: "Property register, occupancy, rent performance and next valuation.",
     next: "Add Property",
   },
   {
     key: "Tenants & Leases",
-    blurb: "Occupancy and contracts",
     info: "Tenants, lease dates, annual rent and the rent each bill carries.",
     next: "Add Lease",
   },
   {
     key: "Documents",
-    blurb: "Property records & evidence",
     info: "Property documents, versions, expiry dates and status.",
     next: "Add Document",
   },
   {
     key: "Rent Collection",
-    blurb: "Invoices, receipts & arrears",
     info: "Rent invoices, payments received and outstanding balances.",
     next: "Create Rent Invoice",
   },
   {
     key: "Expenses",
-    blurb: "Operating costs",
     info: "Property operating costs entered as bills, and what remains unpaid.",
     next: "Add Expense",
   },
   {
     key: "Valuations",
-    blurb: "Valuation history & NAV",
     info: "Valuation history, changes in value and next valuation date.",
     next: "Add Valuation",
   },
@@ -111,33 +106,6 @@ export function PropertyWorkspace({ data }: { data: PropertyData }) {
 
   return (
     <>
-      <div className="lifecycle-nav">
-        <div className="lifecycle-title">
-          <div>
-            <b>Property lifecycle</b>
-            <span>Select a stage below to move through the process without leaving this module.</span>
-          </div>
-          <div className="lifecycle-current">{stage.key}</div>
-        </div>
-        <div className="lifecycle-steps">
-          {STAGES.map((item, index) => (
-            <Fragment key={item.key}>
-              {index > 0 ? <i className="lifecycle-arrow">›</i> : null}
-              <button
-                type="button"
-                className="lifecycle-step"
-                data-active={item.key === stage.key}
-                onClick={() => choose(item.key)}
-              >
-                <span>{String(index + 1).padStart(2, "0")}</span>
-                <b>{item.key}</b>
-                <small>{item.blurb}</small>
-              </button>
-            </Fragment>
-          ))}
-        </div>
-      </div>
-
       <div className="flex gap-1 border-b border-line mb-4 overflow-x-auto" role="tablist">
         {STAGES.map((item) => (
           <button
@@ -182,7 +150,7 @@ export function PropertyWorkspace({ data }: { data: PropertyData }) {
         <div className="selection-detail">
           <div>
             <b>Selected record</b>
-            <span>Use the lifecycle stages above to continue processing this record.</span>
+            <span>Use the tabs above to continue processing this record.</span>
           </div>
           <div className="selection-values">
             {selection.fields.slice(0, 6).map(([label, value]) => (
@@ -201,7 +169,7 @@ export function PropertyWorkspace({ data }: { data: PropertyData }) {
 function StageActions({ stage, data }: { stage: StageKey; data: PropertyData }) {
   switch (stage) {
     case "Properties":
-      return <AddPropertyAction />;
+      return <AddPropertyAction properties={data.properties} portfolios={data.portfolios} />;
     case "Tenants & Leases":
       return (
         <>
@@ -234,10 +202,28 @@ function fieldsOf<T>(columns: Column<T>[], row: T): Array<[string, ReactNode]> {
 }
 
 const propertyColumns: Column<PropertyRow>[] = [
-  { header: "Property", cell: (row) => <b>{row.name}</b> },
+  {
+    header: "Property",
+    cell: (row) => (
+      <span>
+        <b className="block">{row.name}</b>
+        <span className="muted">
+          {[row.type, row.reference].filter(Boolean).join(" · ") || "—"}
+        </span>
+      </span>
+    ),
+  },
   { header: "Location", cell: (row) => row.location || "—" },
-  { header: "Acquisition", cell: (row) => formatKsh(row.acquisition_value), align: "right" },
-  { header: "Current Value", cell: (row) => formatKsh(row.current_value), align: "right" },
+  {
+    header: "Acquisition",
+    cell: (row) => formatMoney(row.acquisition_value, row.currency),
+    align: "right",
+  },
+  {
+    header: "Current Value",
+    cell: (row) => formatMoney(row.current_value, row.currency),
+    align: "right",
+  },
   {
     header: "Occupancy",
     cell: (row) => (

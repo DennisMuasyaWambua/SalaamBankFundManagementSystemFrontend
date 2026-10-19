@@ -7,6 +7,7 @@ import { getFromBackend } from "@/lib/api/server";
 import { formatKsh, formatNumber } from "@/lib/format";
 import type {
   LeaseRow,
+  Portfolio,
   PropertyDocumentRow,
   PropertyExpenseRow,
   PropertyRow,
@@ -18,7 +19,7 @@ import type {
 
 /**
  * The whole property module: the figures, the actions that add to it, and
- * the lifecycle workspace over its registers.
+ * the tabbed workspace over its registers.
  *
  * Property is the one investment class that is not raised on the order
  * blotter. A building is acquired, let to a tenant, revalued by a valuer and
@@ -34,7 +35,7 @@ export async function PropertyModule() {
   // Every register is fetched at once: the data is small, and the tabs
   // switch without a round trip. A register that fails to load reports
   // itself and leaves the others standing.
-  const [summary, properties, tenants, leases, documents, invoices, expenses, valuations] =
+  const [summary, properties, tenants, leases, documents, invoices, expenses, valuations, portfolios] =
     await Promise.all([
       getFromBackend<PropertySummary>(BACKEND_ROUTES.property.summary),
       getFromBackend<PropertyRow[]>(BACKEND_ROUTES.property.properties),
@@ -44,6 +45,9 @@ export async function PropertyModule() {
       getFromBackend<RentInvoiceRow[]>(BACKEND_ROUTES.property.rentInvoices),
       getFromBackend<PropertyExpenseRow[]>(BACKEND_ROUTES.property.expenses),
       getFromBackend<ValuationRow[]>(BACKEND_ROUTES.property.valuations),
+      // For the mandate a property is allocated to. A desk without
+      // portfolios:read simply registers it at fund level.
+      getFromBackend<Portfolio[]>(BACKEND_ROUTES.portfolios.list),
     ]);
 
   if (summary.forbidden || !summary.data) {
@@ -63,6 +67,7 @@ export async function PropertyModule() {
     invoices: invoices.data ?? [],
     expenses: expenses.data ?? [],
     valuations: valuations.data ?? [],
+    portfolios: (portfolios.data ?? []).map(({ id, name }) => ({ id, name })),
   };
 
   return (
@@ -70,7 +75,7 @@ export async function PropertyModule() {
       <div className="flex flex-wrap items-center justify-end gap-2 mb-3.5">
         <DataSourceNote live endpoint="GET /api/property/…" />
         <AddLeaseAction properties={data.properties} tenants={data.tenants} />
-        <AddPropertyAction />
+        <AddPropertyAction properties={data.properties} portfolios={data.portfolios} />
       </div>
 
       <Grid cols={3}>
