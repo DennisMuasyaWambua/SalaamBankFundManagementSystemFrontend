@@ -39,6 +39,15 @@ export function createLease(payload: {
   end_date: string;
   annual_rent: number;
   frequency: string;
+  /** The rent-schedule terms. All optional: a lease that states none bills
+   *  its flat annual rent on its frequency. See RentSchedule. */
+  area_sqft?: number;
+  rent_rate_per_sqft?: number;
+  service_rate_per_sqft?: number;
+  rate_basis?: string;
+  escalation_pct?: number;
+  escalate_service?: boolean;
+  client_share_pct?: number;
 }) {
   return api.post<LeaseRow>(proxy(BACKEND_ROUTES.property.leases), payload);
 }

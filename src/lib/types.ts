@@ -2272,6 +2272,116 @@ export interface LeaseRow {
   /** Annual rent divided by the bills a year. */
   rent_per_period: number;
   status: LeaseStatus | string;
+
+  /**
+   * The commercial terms a rent schedule is worked out from. All optional:
+   * a lease that states none bills its flat `annual_rent` on its
+   * `frequency`, which is how every lease was captured before the schedule
+   * existed. See RentSchedule.
+   */
+  area_sqft: number;
+  rent_rate_per_sqft: number;
+  service_rate_per_sqft: number;
+  /** "MONTHLY" — three months to a quarterly invoice — or "QUARTERLY". */
+  rate_basis: string;
+  escalation_pct: number;
+  escalate_service: boolean;
+  client_share_pct: number;
+  /** "2026-08=80;2027-01=60" — see RentScheduleTerms.share_changes. */
+  share_changes: string;
+  rate_changes: string;
+}
+
+/** A renegotiation of the rent rate itself, effective from the first
+ *  quarterly invoice dated on or after the month it names. */
+export interface RentRateChange {
+  effective_from: string;
+  rate_per_sqft: number;
+}
+
+/** The terms one lease's rent schedule was worked out under. */
+export interface RentScheduleTerms {
+  area_sqft: number;
+  rent_rate_per_sqft: number;
+  service_rate_per_sqft: number;
+  rate_basis: string;
+  /** How many months of rate one quarterly invoice bills: 3 on a monthly
+   *  rate, 1 on a quarterly one. */
+  months_per_invoice: number;
+  escalation_pct: number;
+  escalate_service: boolean;
+  client_share_pct: number;
+  firm_share_pct: number;
+  years: number;
+  invoices: number;
+  share_changes?: PrivateFinancingShareChange[];
+  rate_changes?: RentRateChange[];
+}
+
+/** One month inside a quarterly invoice — the unit the split is applied on,
+ *  because a renegotiation bites at a month boundary and a quarter billed in
+ *  advance can straddle one. */
+export interface RentMonth {
+  period: string;
+  label: string;
+  invoice_number: number;
+  lease_year: number;
+  rent: number;
+  service_charge: number;
+  net: number;
+  client_share_pct: number;
+  firm_share_pct: number;
+  client_share: number;
+  firm_share: number;
+}
+
+/** One quarterly invoice: the quarter billed in advance, and its months. */
+export interface RentInvoiceSchedule {
+  number: number;
+  /** "Jan 2026 – Mar 2026". */
+  label: string;
+  period: string;
+  lease_year: number;
+  /** The rate this invoice was struck at, after escalation and any change. */
+  rate_per_sqft: number;
+  rent: number;
+  service_charge: number;
+  net: number;
+  client_share: number;
+  firm_share: number;
+  /** Every distinct split the invoice's months were divided on — two where
+   *  the quarter straddles a renegotiation. */
+  client_share_pcts: number[];
+  months: RentMonth[];
+  due: boolean;
+}
+
+/**
+ * GET /api/property/leases/{id}/rent-schedule — one lease's rent over its
+ * whole term.
+ *
+ * Rent is struck on area by rate, billed a quarter in advance, and escalates
+ * each anniversary. Only the rent is shared with the client: the service
+ * charge reimburses a cost and is billed whole.
+ */
+export interface RentSchedule {
+  lease_id: string;
+  property_id: string;
+  property_name: string;
+  tenant_id: string;
+  tenant_name: string;
+  start_date: string;
+  end_date: string;
+  as_of: string;
+  terms: RentScheduleTerms;
+  invoices: RentInvoiceSchedule[];
+  months: RentMonth[];
+  total_rent: number;
+  total_service_charge: number;
+  total_net: number;
+  total_client_share: number;
+  total_firm_share: number;
+  first_invoice_net: number;
 }
 
 /** GET /api/property/rent-invoices */

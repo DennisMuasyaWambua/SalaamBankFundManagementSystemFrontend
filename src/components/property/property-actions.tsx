@@ -351,15 +351,40 @@ export function AddLeaseAction({
   const [end, setEnd] = useState("");
   const [annualRent, setAnnualRent] = useState("");
   const [frequency, setFrequency] = useState<RentFrequency>("QUARTERLY");
+  // The rent-schedule terms. Optional: left blank the lease simply bills
+  // its flat annual rent, which is how every lease was captured before the
+  // schedule existed. Filled in, the lease gets a quarterly schedule that
+  // escalates and divides — see components/property/rent-schedule.tsx.
+  const [area, setArea] = useState("");
+  const [rentRate, setRentRate] = useState("");
+  const [serviceRate, setServiceRate] = useState("");
+  const [rateBasis, setRateBasis] = useState("MONTHLY");
+  const [escalation, setEscalation] = useState("");
+  const [escalateService, setEscalateService] = useState(false);
+  const [clientShare, setClientShare] = useState("");
   const { error, setError, pending, save } = useSave(() => {
     setOpen(false);
     setStart("");
     setEnd("");
     setAnnualRent("");
+    setArea("");
+    setRentRate("");
+    setServiceRate("");
+    setEscalation("");
+    setClientShare("");
   });
 
   const rent = toAmount(annualRent);
   const perYear = RENT_FREQUENCIES.find((option) => option.value === frequency)?.perYear ?? 1;
+  const areaValue = toAmount(area) ?? 0;
+  const rentRateValue = toAmount(rentRate) ?? 0;
+  const serviceRateValue = toAmount(serviceRate) ?? 0;
+  const shareValue = toAmount(clientShare);
+  // What the first quarterly invoice would come to, shown as you type so
+  // the terms can be checked against the lease before saving.
+  const monthsPerInvoice = rateBasis === "QUARTERLY" ? 1 : 3;
+  const previewRent = Math.round(areaValue * rentRateValue * monthsPerInvoice * 100) / 100;
+  const previewService = Math.round(areaValue * serviceRateValue * monthsPerInvoice * 100) / 100;
 
   function submit() {
     if (!propertyID) return setError("Choose the property");
@@ -367,6 +392,12 @@ export function AddLeaseAction({
     if (!start || !end) return setError("Lease start and end dates are required");
     if (end < start) return setError("The lease cannot end before it starts");
     if (rent === null || rent <= 0) return setError("Annual rent must be a positive amount");
+    if (shareValue !== null && (shareValue < 0 || shareValue > 100)) {
+      return setError("The client's share of rent must be between 0 and 100 per cent");
+    }
+    if (areaValue > 0 && rentRateValue <= 0) {
+      return setError("A lease with a lettable area needs a rent rate per square foot");
+    }
     void save(() =>
       createLease({
         property_id: propertyID,
@@ -375,6 +406,13 @@ export function AddLeaseAction({
         end_date: end,
         annual_rent: rent,
         frequency,
+        area_sqft: areaValue,
+        rent_rate_per_sqft: rentRateValue,
+        service_rate_per_sqft: serviceRateValue,
+        rate_basis: rateBasis,
+        escalation_pct: toAmount(escalation) ?? 0,
+        escalate_service: escalateService,
+        client_share_pct: shareValue ?? 0,
       }),
     );
   }
@@ -430,6 +468,54 @@ export function AddLeaseAction({
                   {option.label}
                 </option>
               ))}
+            </Select>
+          </Field>
+        </FormGrid>
+
+        <p className="muted mt-3.5 mb-2">
+          <b>Rent schedule (optional).</b> Capture the area and rates and the lease gets a
+          quarterly schedule billed in advance, escalating each anniversary, with the rent
+          divided between the client and SIBK. Leave them blank and the lease simply bills the
+          flat annual rent above. The service charge is billed to the tenant and never shared.
+        </p>
+        <FormGrid>
+          <Field label="Lettable area (sqft)">
+            <CalcInput value={area} onChange={setArea} placeholder="0" />
+          </Field>
+          <Field label="Rate basis">
+            <Select value={rateBasis} onChange={(event) => setRateBasis(event.target.value)}>
+              <option value="MONTHLY">Per month — a quarterly invoice bills three</option>
+              <option value="QUARTERLY">Per quarter — bills as stated</option>
+            </Select>
+          </Field>
+          <Field
+            label="Rent & parking rate (per sqft)"
+            hint={previewRent > 0 ? `${formatKsh(previewRent)} a quarter` : undefined}
+          >
+            <CalcInput value={rentRate} onChange={setRentRate} placeholder="0.00" />
+          </Field>
+          <Field
+            label="Service charge rate (per sqft)"
+            hint={previewService > 0 ? `${formatKsh(previewService)} a quarter — not shared` : undefined}
+          >
+            <CalcInput value={serviceRate} onChange={setServiceRate} placeholder="0.00" />
+          </Field>
+          <Field label="Annual escalation %" hint="Applied on each lease anniversary.">
+            <CalcInput value={escalation} onChange={setEscalation} placeholder="0" />
+          </Field>
+          <Field
+            label="Client share of rent %"
+            hint={shareValue !== null ? `SIBK takes ${100 - shareValue}%` : "Blank uses the standard 30%."}
+          >
+            <CalcInput value={clientShare} onChange={setClientShare} placeholder="30" />
+          </Field>
+          <Field label="Escalate the service charge too?">
+            <Select
+              value={escalateService ? "yes" : "no"}
+              onChange={(event) => setEscalateService(event.target.value === "yes")}
+            >
+              <option value="no">No — rent and parking only</option>
+              <option value="yes">Yes — both escalate</option>
             </Select>
           </Field>
         </FormGrid>

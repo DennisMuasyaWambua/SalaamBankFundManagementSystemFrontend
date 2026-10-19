@@ -288,6 +288,7 @@ export const BACKEND_ROUTES = {
     documents: "/api/property/documents", // portfolios:read
     tenants: "/api/property/tenants", // portfolios:read / portfolios:write
     leases: "/api/property/leases", // portfolios:read / portfolios:write
+    rentSchedule: (leaseID: string) => `/api/property/leases/${leaseID}/rent-schedule`, // portfolios:read
     rentInvoices: "/api/property/rent-invoices", // portfolios:read / accounting:write
     rentPayment: (invoiceID: string) => `/api/property/rent-invoices/${invoiceID}/payments`, // accounting:write
     expenses: "/api/property/expenses", // portfolios:read / accounting:write

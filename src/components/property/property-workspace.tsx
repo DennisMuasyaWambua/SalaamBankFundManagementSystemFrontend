@@ -25,6 +25,7 @@ import {
   RecordRentPaymentAction,
   frequencyLabel,
 } from "./property-actions";
+import { RentScheduleCell } from "./rent-schedule";
 
 /**
  * The property module's one card: the lifecycle strip, the tabs it drives,
@@ -264,6 +265,15 @@ const leaseColumns: Column<LeaseRow>[] = [
   { header: "Frequency", cell: (row) => frequencyLabel(row.frequency) },
   { header: "Rent / Bill", cell: (row) => formatKsh(row.rent_per_period), align: "right" },
   { header: "Status", cell: (row) => <StatusPill status={row.status} /> },
+  // A lease captured with its area and rate opens the schedule it bills on:
+  // the quarterly invoices it escalates through over its whole term, and
+  // how the rent in each divides. One captured on a flat annual rent has no
+  // schedule to run, and says so rather than opening an empty table.
+  {
+    header: "",
+    align: "right",
+    cell: (row) => <RentScheduleCell lease={row} />,
+  },
 ];
 
 const tenantColumns: Column<TenantRow>[] = [
