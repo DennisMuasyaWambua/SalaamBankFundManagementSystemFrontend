@@ -2391,6 +2391,12 @@ export interface LeaseRow {
   /** "2026-08=80;2027-01=60" — see RentScheduleTerms.share_changes. */
   share_changes: string;
   rate_changes: string;
+
+  /** Where the tenant pays. The custodian comes off the register, so a
+   *  receipt can be matched against the statement it sends. */
+  rent_custodian_id?: string | null;
+  rent_custodian: string;
+  rent_account: string;
 }
 
 /** A renegotiation of the rent rate itself, effective from the first

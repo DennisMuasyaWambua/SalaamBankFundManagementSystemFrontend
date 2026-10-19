@@ -6,6 +6,7 @@ import { BACKEND_ROUTES } from "@/lib/api/endpoints";
 import { getFromBackend } from "@/lib/api/server";
 import { formatKsh, formatNumber } from "@/lib/format";
 import type {
+  Custodian,
   LeaseRow,
   Portfolio,
   PropertyDocumentRow,
@@ -35,20 +36,33 @@ export async function PropertyModule() {
   // Every register is fetched at once: the data is small, and the tabs
   // switch without a round trip. A register that fails to load reports
   // itself and leaves the others standing.
-  const [summary, properties, tenants, leases, documents, invoices, expenses, valuations, portfolios] =
-    await Promise.all([
-      getFromBackend<PropertySummary>(BACKEND_ROUTES.property.summary),
-      getFromBackend<PropertyRow[]>(BACKEND_ROUTES.property.properties),
-      getFromBackend<TenantRow[]>(BACKEND_ROUTES.property.tenants),
-      getFromBackend<LeaseRow[]>(BACKEND_ROUTES.property.leases),
-      getFromBackend<PropertyDocumentRow[]>(BACKEND_ROUTES.property.documents),
-      getFromBackend<RentInvoiceRow[]>(BACKEND_ROUTES.property.rentInvoices),
-      getFromBackend<PropertyExpenseRow[]>(BACKEND_ROUTES.property.expenses),
-      getFromBackend<ValuationRow[]>(BACKEND_ROUTES.property.valuations),
-      // For the mandate a property is allocated to. A desk without
-      // portfolios:read simply registers it at fund level.
-      getFromBackend<Portfolio[]>(BACKEND_ROUTES.portfolios.list),
-    ]);
+  const [
+    summary,
+    properties,
+    tenants,
+    leases,
+    documents,
+    invoices,
+    expenses,
+    valuations,
+    portfolios,
+    custodians,
+  ] = await Promise.all([
+    getFromBackend<PropertySummary>(BACKEND_ROUTES.property.summary),
+    getFromBackend<PropertyRow[]>(BACKEND_ROUTES.property.properties),
+    getFromBackend<TenantRow[]>(BACKEND_ROUTES.property.tenants),
+    getFromBackend<LeaseRow[]>(BACKEND_ROUTES.property.leases),
+    getFromBackend<PropertyDocumentRow[]>(BACKEND_ROUTES.property.documents),
+    getFromBackend<RentInvoiceRow[]>(BACKEND_ROUTES.property.rentInvoices),
+    getFromBackend<PropertyExpenseRow[]>(BACKEND_ROUTES.property.expenses),
+    getFromBackend<ValuationRow[]>(BACKEND_ROUTES.property.valuations),
+    // For the mandate a property is allocated to. A desk without
+    // portfolios:read simply registers it at fund level.
+    getFromBackend<Portfolio[]>(BACKEND_ROUTES.portfolios.list),
+    // Where a lease's rent is received. The register is the only source
+    // of custodian names, so a receipt can be matched to its statement.
+    getFromBackend<Custodian[]>(BACKEND_ROUTES.custodians.list),
+  ]);
 
   if (summary.forbidden || !summary.data) {
     return <ApiErrorPanel error={summary.error ?? "No property data"} forbidden={summary.forbidden} />;
@@ -68,13 +82,20 @@ export async function PropertyModule() {
     expenses: expenses.data ?? [],
     valuations: valuations.data ?? [],
     portfolios: (portfolios.data ?? []).map(({ id, name }) => ({ id, name })),
+    custodians: (custodians.data ?? [])
+      .filter((custodian) => custodian.active)
+      .map(({ id, name }) => ({ id, name })),
   };
 
   return (
     <>
       <div className="flex flex-wrap items-center justify-end gap-2 mb-3.5">
         <DataSourceNote live endpoint="GET /api/property/…" />
-        <AddLeaseAction properties={data.properties} tenants={data.tenants} />
+        <AddLeaseAction
+          properties={data.properties}
+          tenants={data.tenants}
+          custodians={data.custodians}
+        />
         <AddPropertyAction properties={data.properties} portfolios={data.portfolios} />
       </div>
 

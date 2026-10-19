@@ -47,13 +47,16 @@ export function createTenant(payload: {
 
 export function createLease(payload: {
   property_id: string;
-  tenant_id: string;
+  /** Either the tenant already on the register, or a name to put on it. */
+  tenant_id?: string;
+  tenant_name?: string;
   start_date: string;
   /** Either this or term_months is required; given, the term is read off
    *  it. Given term_months instead, the end date is computed from it. */
   end_date?: string;
   term_months?: number;
-  annual_rent: number;
+  /** Derived from the area and rate when left out. */
+  annual_rent?: number;
   frequency: string;
   /** The rent-schedule terms. All optional: a lease that states none bills
    *  its flat annual rent on its frequency. See RentSchedule. */
@@ -64,6 +67,9 @@ export function createLease(payload: {
   escalation_pct?: number;
   escalate_service?: boolean;
   client_share_pct?: number;
+  /** Where the rent is received; the custodian comes off the register. */
+  rent_custodian_id?: string;
+  rent_account?: string;
 }) {
   return api.post<LeaseRow>(proxy(BACKEND_ROUTES.property.leases), payload);
 }

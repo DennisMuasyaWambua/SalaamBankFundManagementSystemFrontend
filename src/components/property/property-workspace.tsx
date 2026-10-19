@@ -43,6 +43,8 @@ export interface PropertyData {
   valuations: ValuationRow[];
   /** The mandates a property can be allocated to, for Add Property. */
   portfolios: Array<{ id: string; name: string }>;
+  /** Where a lease's rent is received, for Add Lease. */
+  custodians: Array<{ id: string; name: string }>;
 }
 
 type StageKey =
@@ -174,7 +176,12 @@ function StageActions({ stage, data }: { stage: StageKey; data: PropertyData }) 
       return (
         <>
           <AddTenantAction />
-          <AddLeaseAction properties={data.properties} tenants={data.tenants} variant="primary" />
+          <AddLeaseAction
+            properties={data.properties}
+            tenants={data.tenants}
+            custodians={data.custodians}
+            variant="primary"
+          />
         </>
       );
     case "Documents":

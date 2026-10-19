@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { CalcInput } from "@/components/ui/calc-input";
 import { Grid, KpiCard } from "@/components/ui/card";
 import { Field, FormError, FormGrid, Input, Select, Textarea } from "@/components/ui/form";
@@ -20,7 +20,7 @@ import {
 } from "@/lib/api/property";
 import { useAuth } from "@/lib/auth/auth-context";
 import { toAmount } from "@/lib/calc";
-import { formatKsh, formatMoney } from "@/lib/format";
+import { formatKsh, formatMoney, formatPercent } from "@/lib/format";
 import {
   PROPERTY_HOLDINGS,
   PROPERTY_TYPES,
@@ -83,6 +83,11 @@ type Variant = "primary" | "secondary";
 
 function today(): string {
   return new Date().toISOString().slice(0, 10);
+}
+
+/** Money and percentages are carried to two places, as the books are. */
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
 }
 
 function plusDays(date: string, days: number): string {
@@ -804,92 +809,177 @@ export function AddTenantAction({ variant = "secondary" }: { variant?: Variant }
   );
 }
 
-/* ---- Add Lease ---- */
+/* ---- Add Lease ----
+   The tenant, the space, the rates and the dates — everything the rent
+   schedule is generated from, on one form with a running summary of what
+   the lease will bill beside it. The summary is there because the figures
+   that matter are none of the ones typed: a reader checks the monthly rent,
+   the invoice and the share against the signed lease, and each is a
+   product of three or four fields that are easy to key wrongly. */
+
+const RATE_BASES = [
+  { value: "MONTHLY", label: "Per month" },
+  { value: "ANNUAL", label: "Per year" },
+];
+
+/** Lease end = start + term − 1 day, the spec's own formula. */
+function leaseEndFromTerm(start: string, months: number): string {
+  const value = new Date(`${start}T00:00:00Z`);
+  if (Number.isNaN(value.getTime()) || months <= 0) return "";
+  value.setUTCMonth(value.getUTCMonth() + months);
+  value.setUTCDate(value.getUTCDate() - 1);
+  return value.toISOString().slice(0, 10);
+}
+
+/** The whole months between the two dates, rounded down — the same reading
+ *  back, so a term and an end date never drift apart. */
+function leaseTermFromDates(start: string, end: string): number {
+  const from = new Date(`${start}T00:00:00Z`);
+  const to = new Date(`${end}T00:00:00Z`);
+  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) return 0;
+  // The day after the end is where the next term would start, which is
+  // what makes a term of exactly N months land on N rather than N − 1.
+  to.setUTCDate(to.getUTCDate() + 1);
+  let months =
+    (to.getUTCFullYear() - from.getUTCFullYear()) * 12 + (to.getUTCMonth() - from.getUTCMonth());
+  if (to.getUTCDate() < from.getUTCDate()) months -= 1;
+  return Math.max(0, months);
+}
 
 export function AddLeaseAction({
   properties,
   tenants,
+  custodians = [],
   variant = "secondary",
 }: {
   properties: PropertyRow[];
   tenants: TenantRow[];
+  /** The custodian register — where the rent is received. */
+  custodians?: Array<{ id: string; name: string }>;
   variant?: Variant;
 }) {
+  const tenantListID = useId();
   const [open, setOpen] = useState(false);
+
   const [propertyID, setPropertyID] = useState("");
-  const [tenantID, setTenantID] = useState("");
-  const [start, setStart] = useState("");
-  const [end, setEnd] = useState("");
-  const [termMonths, setTermMonths] = useState("");
-  const [annualRent, setAnnualRent] = useState("");
-  const [frequency, setFrequency] = useState<RentFrequency>("QUARTERLY");
-  // The rent-schedule terms. Optional: left blank the lease simply bills
-  // its flat annual rent, which is how every lease was captured before the
-  // schedule existed. Filled in, the lease gets a quarterly schedule that
-  // escalates and divides — see components/property/rent-schedule.tsx.
+  const [tenantName, setTenantName] = useState("");
   const [area, setArea] = useState("");
+  const [rateBasis, setRateBasis] = useState("MONTHLY");
   const [rentRate, setRentRate] = useState("");
   const [serviceRate, setServiceRate] = useState("");
-  const [rateBasis, setRateBasis] = useState("MONTHLY");
+  const [frequency, setFrequency] = useState<RentFrequency>("QUARTERLY");
   const [escalation, setEscalation] = useState("");
   const [escalateService, setEscalateService] = useState(false);
-  const [clientShare, setClientShare] = useState("");
+  const [clientShare, setClientShare] = useState("30");
+
+  const [start, setStart] = useState("");
+  const [end, setEnd] = useState("");
+  const [termYears, setTermYears] = useState("");
+  const [termMonths, setTermMonths] = useState("");
+
+  const [custodianID, setCustodianID] = useState("");
+  const [rentAccount, setRentAccount] = useState("");
+
   const { error, setError, pending, save } = useSave(() => {
     setOpen(false);
-    setStart("");
-    setEnd("");
-    setTermMonths("");
-    setAnnualRent("");
+    setPropertyID("");
+    setTenantName("");
     setArea("");
+    setRateBasis("MONTHLY");
     setRentRate("");
     setServiceRate("");
+    setFrequency("QUARTERLY");
     setEscalation("");
-    setClientShare("");
+    setEscalateService(false);
+    setClientShare("30");
+    setStart("");
+    setEnd("");
+    setTermYears("");
+    setTermMonths("");
+    setCustodianID("");
+    setRentAccount("");
   });
 
-  const rent = toAmount(annualRent);
-  const perYear = RENT_FREQUENCIES.find((option) => option.value === frequency)?.perYear ?? 1;
+  const property = properties.find((row) => row.id === propertyID);
+  const currency = property?.currency || "USD";
+  const cm = (value: number) => formatMoney(value, currency);
+
   const areaValue = toAmount(area) ?? 0;
   const rentRateValue = toAmount(rentRate) ?? 0;
   const serviceRateValue = toAmount(serviceRate) ?? 0;
   const shareValue = toAmount(clientShare);
-  const termMonthsValue = termMonths.trim() ? Math.round(toAmount(termMonths) ?? 0) : 0;
-  // What the first bill would come to, shown as you type so the terms can
-  // be checked against the lease before saving. The rate is normalised to
-  // monthly (per year ÷ 12, per quarter ÷ 3) and then struck by however
-  // many months the billing frequency puts on one bill.
-  const monthlyDivisor = rateBasis === "ANNUAL" ? 12 : rateBasis === "QUARTERLY" ? 3 : 1;
+  const perYear = RENT_FREQUENCIES.find((option) => option.value === frequency)?.perYear ?? 4;
   const monthsPerInvoice = Math.round(12 / perYear);
-  const previewRent =
-    Math.round(((areaValue * rentRateValue) / monthlyDivisor) * monthsPerInvoice * 100) / 100;
-  const previewService =
-    Math.round(((areaValue * serviceRateValue) / monthlyDivisor) * monthsPerInvoice * 100) / 100;
+
+  // A rate quoted per year is divided by 12 before anything is struck off
+  // it, so every figure below is monthly whatever the lease was quoted in.
+  const monthlyDivisor = rateBasis === "ANNUAL" ? 12 : 1;
+  const monthlyRent = round2((areaValue * rentRateValue) / monthlyDivisor);
+  const monthlyService = round2((areaValue * serviceRateValue) / monthlyDivisor);
+  const invoiceBeforeTax = round2((monthlyRent + monthlyService) * monthsPerInvoice);
+  const annualRent = round2(monthlyRent * 12);
+  const totalPerSqft = round2(rentRateValue + serviceRateValue);
+
+  const wholeTerm = (toAmount(termYears) ?? 0) * 12 + (toAmount(termMonths) ?? 0);
+  // What the building is let at once this lease is signed — the figure the
+  // register will show against the property tomorrow.
+  const lettable = property?.lettable_area_sqft ?? 0;
+  const leasedBefore = property?.leased_area_sqft ?? 0;
+  const letAfterPct =
+    lettable > 0 ? Math.min(100, round2(((leasedBefore + areaValue) / lettable) * 100)) : null;
+
+  /** Start, term and end are three readings of one fact: setting any of
+   *  them moves whichever of the other two it decides. */
+  function chooseStart(value: string) {
+    setStart(value);
+    if (value && wholeTerm > 0) setEnd(leaseEndFromTerm(value, wholeTerm));
+    else if (value && end) applyTerm(leaseTermFromDates(value, end));
+  }
+
+  function applyTerm(months: number) {
+    setTermYears(String(Math.floor(months / 12)));
+    setTermMonths(String(months % 12));
+  }
+
+  function chooseTerm(years: string, months: string) {
+    setTermYears(years);
+    setTermMonths(months);
+    const whole = (toAmount(years) ?? 0) * 12 + (toAmount(months) ?? 0);
+    if (start && whole > 0) setEnd(leaseEndFromTerm(start, whole));
+  }
+
+  function chooseEnd(value: string) {
+    setEnd(value);
+    if (start && value) applyTerm(leaseTermFromDates(start, value));
+  }
 
   function submit() {
     if (!propertyID) return setError("Choose the property");
-    if (!tenantID) return setError("Choose the tenant");
-    if (!start) return setError("The lease start date is required");
-    if (!end && termMonthsValue <= 0) {
-      return setError("Either the lease's end date or its term in months is required");
-    }
-    if (end && termMonthsValue <= 0 && end < start) {
+    if (!tenantName.trim()) return setError("Enter the tenant");
+    if (areaValue <= 0) return setError("Enter the leasable area");
+    if (rentRateValue <= 0) return setError("Enter the rent and parking price per square foot");
+    if (!start) return setError("Select the lease start date");
+    if (!end && wholeTerm <= 0) return setError("Enter the lease end date or its term");
+    if (end && wholeTerm <= 0 && end < start) {
       return setError("The lease cannot end before it starts");
     }
-    if (rent === null || rent <= 0) return setError("Annual rent must be a positive amount");
     if (shareValue !== null && (shareValue < 0 || shareValue > 100)) {
       return setError("The client's share of rent must be between 0 and 100 per cent");
     }
-    if (areaValue > 0 && rentRateValue <= 0) {
-      return setError("A lease with a lettable area needs a rent rate per square foot");
-    }
+
+    // A name already on the register is matched to it rather than entered
+    // twice; anything else is added as the lease is saved.
+    const existing = tenants.find(
+      (row) => row.name.trim().toLowerCase() === tenantName.trim().toLowerCase(),
+    );
     void save(() =>
       createLease({
         property_id: propertyID,
-        tenant_id: tenantID,
+        tenant_id: existing?.id,
+        tenant_name: existing ? undefined : tenantName.trim(),
         start_date: start,
-        end_date: termMonthsValue > 0 ? undefined : end,
-        term_months: termMonthsValue > 0 ? termMonthsValue : undefined,
-        annual_rent: rent,
+        end_date: wholeTerm > 0 ? undefined : end,
+        term_months: wholeTerm > 0 ? wholeTerm : undefined,
         frequency,
         area_sqft: areaValue,
         rent_rate_per_sqft: rentRateValue,
@@ -898,6 +988,8 @@ export function AddLeaseAction({
         escalation_pct: toAmount(escalation) ?? 0,
         escalate_service: escalateService,
         client_share_pct: shareValue ?? 0,
+        rent_custodian_id: custodianID || undefined,
+        rent_account: rentAccount.trim() || undefined,
       }),
     );
   }
@@ -913,111 +1005,243 @@ export function AddLeaseAction({
       <Modal
         open={open}
         onClose={() => setOpen(false)}
-        title="Add Tenant / Lease"
-        description="Links a tenant to a property for a term. Rent is then invoiced per period under Rent Collection."
-        footer={<Footer onCancel={() => setOpen(false)} onSubmit={submit} pending={pending} label="Save lease" />}
+        size="wide"
+        title="Add Lease"
+        description="Capture the tenant, space, rates and lease dates. Rent billing and rent sharing are generated from this lease."
+        footer={
+          <>
+            <button type="button" className="btn-secondary" onClick={() => setOpen(false)}>
+              Cancel
+            </button>
+            <span className="grow" />
+            <button type="button" className="btn-primary" disabled={pending} onClick={submit}>
+              {pending ? "Saving…" : "Save lease"}
+            </button>
+          </>
+        }
       >
-        <FormGrid>
-          <Field label="Property" hint={properties.length === 0 ? "Add a property first." : undefined}>
-            <PropertySelect properties={properties} value={propertyID} onChange={setPropertyID} />
-          </Field>
-          <Field
-            label="Tenant"
-            hint={tenants.length === 0 ? "No tenants on the register yet — use Add Tenant first." : undefined}
-          >
-            <Select value={tenantID} onChange={(event) => setTenantID(event.target.value)}>
-              <option value="">Select a tenant…</option>
-              {tenants.map((tenant) => (
-                <option key={tenant.id} value={tenant.id}>
-                  {tenant.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label="Lease start">
-            <Input type="date" value={start} onChange={(event) => setStart(event.target.value)} />
-          </Field>
-          <Field label="Lease end" hint={termMonthsValue > 0 ? "Computed from the term below." : undefined}>
-            <Input
-              type="date"
-              value={end}
-              disabled={termMonthsValue > 0}
-              onChange={(event) => setEnd(event.target.value)}
-              min={start || undefined}
-            />
-          </Field>
-          <Field label="Term (months)" hint="Either this or the end date — they are kept in step.">
-            <CalcInput value={termMonths} onChange={setTermMonths} placeholder="e.g. 60" />
-          </Field>
-          <Field
-            label="Annual rent (KES)"
-            hint={rent !== null && rent > 0 ? `${formatKsh(rent / perYear)} per ${frequencyLabel(frequency).toLowerCase()} bill` : "A sum works too, e.g. 13223.6*4"}
-          >
-            <CalcInput value={annualRent} onChange={setAnnualRent} placeholder="0.00" />
-          </Field>
-          <Field label="Rent frequency">
-            <Select value={frequency} onChange={(event) => setFrequency(event.target.value as RentFrequency)}>
-              {RENT_FREQUENCIES.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </Select>
-          </Field>
-        </FormGrid>
+        <div className="grid gap-4 lg:grid-cols-[1.1fr_1fr]">
+          <div>
+            <FormGrid>
+              <Field
+                label="Property *"
+                full
+                hint={properties.length === 0 ? "Add a property first." : undefined}
+              >
+                <PropertySelect properties={properties} value={propertyID} onChange={setPropertyID} />
+              </Field>
+              <Field
+                label="Tenant *"
+                full
+                hint="A name not already on the register is added to it as the lease is saved."
+              >
+                <Input
+                  required
+                  list={tenantListID}
+                  value={tenantName}
+                  onChange={(event) => setTenantName(event.target.value)}
+                  placeholder="e.g. Ulesson Education Limited"
+                />
+                <datalist id={tenantListID}>
+                  {tenants.map((tenant) => (
+                    <option key={tenant.id} value={tenant.name} />
+                  ))}
+                </datalist>
+              </Field>
 
-        <p className="muted mt-3.5 mb-2">
-          <b>Rent schedule (optional).</b> Capture the area and rates and the lease gets a
-          schedule billed in advance at the frequency above, escalating each anniversary, with
-          the rent divided between the client and SIBK. Leave them blank and the lease simply
-          bills the flat annual rent above. The service charge is billed to the tenant and never
-          shared.
-        </p>
-        <FormGrid>
-          <Field label="Lettable area (sqft)">
-            <CalcInput value={area} onChange={setArea} placeholder="0" />
-          </Field>
-          <Field label="Rate basis">
-            <Select value={rateBasis} onChange={(event) => setRateBasis(event.target.value)}>
-              <option value="MONTHLY">Per month</option>
-              <option value="ANNUAL">Per year — divided by 12</option>
-              <option value="QUARTERLY">Per quarter — divided by 3</option>
-            </Select>
-          </Field>
-          <Field
-            label="Rent & parking rate (per sqft)"
-            hint={previewRent > 0 ? `${formatKsh(previewRent)} per ${frequencyLabel(frequency).toLowerCase()} bill` : undefined}
-          >
-            <CalcInput value={rentRate} onChange={setRentRate} placeholder="0.00" />
-          </Field>
-          <Field
-            label="Service charge rate (per sqft)"
-            hint={previewService > 0 ? `${formatKsh(previewService)} per ${frequencyLabel(frequency).toLowerCase()} bill — not shared` : undefined}
-          >
-            <CalcInput value={serviceRate} onChange={setServiceRate} placeholder="0.00" />
-          </Field>
-          <Field label="Annual escalation %" hint="Applied on each lease anniversary.">
-            <CalcInput value={escalation} onChange={setEscalation} placeholder="0" />
-          </Field>
-          <Field
-            label="Client share of rent %"
-            hint={shareValue !== null ? `SIBK takes ${100 - shareValue}%` : "Blank uses the standard 30%."}
-          >
-            <CalcInput value={clientShare} onChange={setClientShare} placeholder="30" />
-          </Field>
-          <Field label="Escalate the service charge too?">
-            <Select
-              value={escalateService ? "yes" : "no"}
-              onChange={(event) => setEscalateService(event.target.value === "yes")}
-            >
-              <option value="no">No — rent and parking only</option>
-              <option value="yes">Yes — both escalate</option>
-            </Select>
-          </Field>
-        </FormGrid>
+              <Field label="Leasable area (sqft) *">
+                <CalcInput value={area} onChange={setArea} placeholder="0" />
+              </Field>
+              <Field label="Rate basis">
+                <Select value={rateBasis} onChange={(event) => setRateBasis(event.target.value)}>
+                  {RATE_BASES.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+
+              <Field label={`Rent & parking price per sqft (${currency}) *`}>
+                <CalcInput value={rentRate} onChange={setRentRate} placeholder="0.00" />
+              </Field>
+              <Field label={`Service charge per sqft (${currency})`}>
+                <CalcInput value={serviceRate} onChange={setServiceRate} placeholder="0.00" />
+              </Field>
+
+              <Field label={`Total price per sqft (${currency})`} hint="Rent and parking plus service charge.">
+                <Input readOnly tabIndex={-1} value={totalPerSqft ? totalPerSqft.toFixed(2) : ""} />
+              </Field>
+              <Field label="Rent frequency (billing)">
+                <Select
+                  value={frequency}
+                  onChange={(event) => setFrequency(event.target.value as RentFrequency)}
+                >
+                  {RENT_FREQUENCIES.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+
+              <Field label="Annual escalation (%)" hint="Applied on each lease anniversary.">
+                <CalcInput value={escalation} onChange={setEscalation} placeholder="0" />
+              </Field>
+              <Field label="Escalate service charge too?">
+                <Select
+                  value={escalateService ? "yes" : "no"}
+                  onChange={(event) => setEscalateService(event.target.value === "yes")}
+                >
+                  <option value="no">No</option>
+                  <option value="yes">Yes</option>
+                </Select>
+              </Field>
+
+              <Field label="Client share of rent & parking (%)">
+                <CalcInput value={clientShare} onChange={setClientShare} placeholder="30" />
+              </Field>
+              <Field label="SIBK share (%)" hint="Always the rest of the client's share.">
+                <Input
+                  readOnly
+                  tabIndex={-1}
+                  value={shareValue === null ? "" : String(round2(100 - shareValue))}
+                />
+              </Field>
+            </FormGrid>
+
+            <h4 className="mt-5 mb-2 pt-3 border-t border-line text-[11px] font-extrabold uppercase tracking-wide text-nav-2">
+              Lease period
+            </h4>
+            <FormGrid>
+              <Field label="Lease start *">
+                <Input type="date" value={start} onChange={(event) => chooseStart(event.target.value)} />
+              </Field>
+              <Field label="Lease end">
+                <Input
+                  type="date"
+                  value={end}
+                  min={start || undefined}
+                  onChange={(event) => chooseEnd(event.target.value)}
+                />
+              </Field>
+              <Field label="Term (years)">
+                <CalcInput
+                  value={termYears}
+                  onChange={(value) => chooseTerm(value, termMonths)}
+                  placeholder="0"
+                />
+              </Field>
+              <Field label="Term (months)">
+                <CalcInput
+                  value={termMonths}
+                  onChange={(value) => chooseTerm(termYears, value)}
+                  placeholder="0"
+                />
+              </Field>
+            </FormGrid>
+
+            <h4 className="mt-5 mb-2 pt-3 border-t border-line text-[11px] font-extrabold uppercase tracking-wide text-nav-2">
+              Rent receipt
+            </h4>
+            <FormGrid>
+              <Field
+                label="Rent receiving custodian"
+                hint={custodians.length === 0 ? "None on the register yet." : undefined}
+              >
+                <Select value={custodianID} onChange={(event) => setCustodianID(event.target.value)}>
+                  <option value="">Not set</option>
+                  {custodians.map((custodian) => (
+                    <option key={custodian.id} value={custodian.id}>
+                      {custodian.name}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Rent receiving account">
+                <Input
+                  value={rentAccount}
+                  onChange={(event) => setRentAccount(event.target.value)}
+                  placeholder="e.g. Absa Custody - Collection A/C"
+                />
+              </Field>
+            </FormGrid>
+          </div>
+
+          <div className="rounded-lg border border-line bg-[#fbfcfc] p-3 self-start">
+            <h4 className="mt-0 mb-2 text-[12px] font-semibold">Live preview · lease summary</h4>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="rounded-lg border border-line bg-white p-2.5">
+                <small className="label block">Rent &amp; parking / month</small>
+                <b>{cm(monthlyRent)}</b>
+              </div>
+              <div className="rounded-lg border border-line bg-white p-2.5">
+                <small className="label block">Service charge / month</small>
+                <b>{cm(monthlyService)}</b>
+              </div>
+            </div>
+
+            <PreviewRow
+              label={`${frequencyLabel(frequency)} invoice (before tax)`}
+              value={cm(invoiceBeforeTax)}
+            />
+            <PreviewRow label="Annual rent & parking" value={cm(annualRent)} />
+            <PreviewRow
+              label="Rent & parking share (client / SIBK)"
+              value={shareValue === null ? "—" : `${shareValue} / ${round2(100 - shareValue)}`}
+            />
+            <PreviewRow
+              label="Lease term"
+              value={
+                wholeTerm > 0
+                  ? `${Math.floor(wholeTerm / 12)} yr ${wholeTerm % 12} mo (${wholeTerm} months)`
+                  : "—"
+              }
+            />
+            <PreviewRow label="Lease period" value={start && end ? `${start} to ${end}` : "—"} />
+
+            {letAfterPct === null ? (
+              <p className="muted mt-2 mb-0">
+                {property
+                  ? "This property carries no lettable area, so the share let cannot be worked out."
+                  : "Choose a property to see how much of it this lease lets."}
+              </p>
+            ) : (
+              <>
+                <PreviewRow
+                  label="Share of the building let after this lease"
+                  value={formatPercent(letAfterPct, 0)}
+                />
+                <div className="progress mt-1">
+                  <i style={{ width: `${letAfterPct}%` }} />
+                </div>
+                <p className="muted mt-1 mb-0">
+                  {(property?.vacant_area_sqft ?? 0).toLocaleString()} sqft available before this
+                  lease
+                </p>
+              </>
+            )}
+
+            <p className="muted mt-2 mb-0">
+              Only rent &amp; parking is shared. Service charge is billed but not shared.
+              Rent-share and price changes are set on the Expenses (rent billing) tab.
+            </p>
+          </div>
+        </div>
+
         <FormError message={error} />
       </Modal>
     </>
+  );
+}
+
+/** One line of the lease summary: what it is, and what it comes to. */
+function PreviewRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-baseline justify-between gap-3 mt-1.5 text-[11px]">
+      <span className="muted">{label}</span>
+      <b className="whitespace-nowrap">{value}</b>
+    </div>
   );
 }
 
