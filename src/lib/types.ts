@@ -919,6 +919,52 @@ export interface AssetClassSummary {
    * section shows that in place of the generic placement rows.
    */
   private_credit?: PrivateCreditBook;
+  /**
+   * Cash only, alongside custodian_balances: a full statement per custody
+   * cash account, read off the general ledger — opening balance, every
+   * posting, a running balance after each, the way the custodian's own
+   * statement reads. See CashAccountStatement.
+   */
+  cash_statements?: CashAccountStatement[];
+}
+
+/**
+ * One posting against a custody cash account, read the way a bank presents
+ * it to the holder rather than the way the ledger itself keeps it: money in
+ * is Credit, money out is Debit — the reverse of a debit raising an asset in
+ * our own books.
+ */
+export interface CashStatementLine {
+  date: string;
+  entry_no: string;
+  category: string;
+  details: string;
+  /** Money out. */
+  debit: number;
+  /** Money in. */
+  credit: number;
+  balance: number;
+}
+
+/**
+ * One custody cash account's statement over a period — opening balance,
+ * every posting in date order with a running balance after each, and the
+ * period's totals. Built from the general ledger (JournalEntry against the
+ * account), not from the simpler AUM-less-invested figure the custodian
+ * balance cards above use; the two can disagree, which is what Custody &
+ * Reconciliation exists to catch.
+ */
+export interface CashAccountStatement {
+  account_code: string;
+  account_name: string;
+  currency: string;
+  from?: string;
+  to?: string;
+  opening_balance: number;
+  lines: CashStatementLine[];
+  total_debit: number;
+  total_credit: number;
+  closing_balance: number;
 }
 
 /**

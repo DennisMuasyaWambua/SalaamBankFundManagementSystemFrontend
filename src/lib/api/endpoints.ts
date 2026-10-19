@@ -311,6 +311,19 @@ export const BACKEND_ROUTES = {
     statement: "/api/accounting/statement", // accounting:read
     investments: "/api/accounting/investments", // accounting:read
     journal: "/api/accounting/journal", // accounting:read
+    /**
+     * The universe's Cash section, or one custody account narrowed by
+     * date: pass `account` for a single account's statement, `from` / `to`
+     * to narrow its window. No account named returns every one of them.
+     */
+    cashStatements: (params?: { account?: string; from?: string; to?: string }) => {
+      const query = new URLSearchParams();
+      if (params?.account) query.set("account", params.account);
+      if (params?.from) query.set("from", params.from);
+      if (params?.to) query.set("to", params.to);
+      const suffix = query.toString();
+      return `/api/accounting/cash-statements${suffix ? `?${suffix}` : ""}`; // accounting:read
+    },
     trialBalance: "/api/accounting/trial-balance", // accounting:read
     profitAndLoss: "/api/accounting/profit-and-loss", // accounting:read
     balanceSheet: "/api/accounting/balance-sheet", // accounting:read

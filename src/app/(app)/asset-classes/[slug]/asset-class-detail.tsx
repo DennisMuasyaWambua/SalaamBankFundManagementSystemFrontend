@@ -8,6 +8,7 @@ import {
   DepositProfitScheduleButton,
 } from "@/components/investments/profit-schedule";
 import { FacilityScheduleButton } from "@/components/investments/facility-schedule";
+import { CashStatements } from "@/components/accounting/cash-statement";
 import { useCurrency } from "@/components/currency/currency-context";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
 import { Pill, StatusPill } from "@/components/ui/pill";
@@ -82,6 +83,11 @@ function CashByCustodian({
         <KpiCard label="Custodian accounts" value={balances.length} />
       </Grid>
       <Card className="mt-3.5" title="Cash by custodian">
+        <p className="muted mt-0">
+          Each custodian&rsquo;s share of the book&rsquo;s uninvested cash — what has been placed
+          less what approved orders have put to work. The statements below are the ledger these
+          figures are checked against, not what they are built from.
+        </p>
         <DataTable
           columns={custodianBalanceColumns(currency)}
           rows={balances}
@@ -89,6 +95,18 @@ function CashByCustodian({
           empty="No custodian holds any cash."
         />
       </Card>
+      {summary.cash_statements && summary.cash_statements.length > 0 ? (
+        <Card className="mt-3.5" title="Custody cash statements">
+          <p className="muted mt-0">
+            Every posting against each custody cash account, read off the general ledger the way
+            the custodian&rsquo;s own statement reads it: an opening balance, each movement in
+            date order, a running balance, and the period&rsquo;s totals. Figures are in the
+            account&rsquo;s own currency — they are not converted, since a statement that mixed
+            currencies would no longer agree with the custodian&rsquo;s own.
+          </p>
+          <CashStatements statements={summary.cash_statements} />
+        </Card>
+      ) : null}
     </>
   );
 }

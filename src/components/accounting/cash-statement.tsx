@@ -1,0 +1,210 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { Card } from "@/components/ui/card";
+import { Field, FormError, Input } from "@/components/ui/form";
+import { Pill } from "@/components/ui/pill";
+import { BACKEND_ROUTES } from "@/lib/api/endpoints";
+import { APP_ROUTES } from "@/lib/api/endpoints";
+import { api, ApiError } from "@/lib/api/http";
+import { downloadCsv } from "@/lib/csv";
+import { formatDate, formatMoney } from "@/lib/format";
+import type { CashAccountStatement } from "@/lib/types";
+
+/**
+ * One custody cash account read as a bank statement — the investment
+ * universe's Cash segment, in the same detail a custodian's own statement
+ * carries: an opening balance, every posting since in date order with a
+ * running balance after each, and the period's totals.
+ *
+ * Money in is shown as Credit and money out as Debit, the way a bank
+ * presents an account to its holder — the reverse of our own books, where a
+ * debit is what raises the asset. The backend does this flip; see
+ * CashStatementLine on the Go side.
+ *
+ * This is read off the general ledger, not off the simpler figure the
+ * custodian-balance cards elsewhere on this page use (AUM less what has
+ * been invested). The two are not always the same number: this is the
+ * line-by-line record the other is only a running total of, and a gap
+ * between them is exactly what Custody & Reconciliation exists to surface,
+ * not a bug in either.
+ */
+
+function fetchCashStatement(account: string, from: string, to: string) {
+  return api.get<CashAccountStatement>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.accounting.cashStatements({ account, from, to })),
+  );
+}
+
+function CashAccountCard({ initial }: { initial: CashAccountStatement }) {
+  const [statement, setStatement] = useState(initial);
+  const [from, setFrom] = useState(initial.from ?? "");
+  const [to, setTo] = useState(initial.to ?? "");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const money = (value: number) => formatMoney(value, statement.currency);
+
+  async function applyRange(nextFrom: string, nextTo: string) {
+    setLoading(true);
+    setError(null);
+    try {
+      const result = await fetchCashStatement(statement.account_code, nextFrom, nextTo);
+      setStatement(result);
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "The statement could not be read");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function exportCsv() {
+    downloadCsv(
+      `cash-statement-${statement.account_code}.csv`,
+      ["Date", "ID", "Category", "Details", "Debit", "Credit", "Balance"],
+      [
+        ["", "", "", "Opening balance", "", "", statement.opening_balance],
+        ...statement.lines.map((line) => [
+          line.date,
+          line.entry_no,
+          line.category,
+          line.details,
+          line.debit,
+          line.credit,
+          line.balance,
+        ]),
+        ["", "", "", "Total", statement.total_debit, statement.total_credit, statement.closing_balance],
+      ],
+    );
+  }
+
+  return (
+    <Card
+      title={`${statement.account_name} (${statement.currency})`}
+      action={
+        <div className="flex flex-wrap items-end gap-2">
+          <Field label="From">
+            <Input
+              type="date"
+              value={from}
+              onChange={(event) => setFrom(event.target.value)}
+              onBlur={() => void applyRange(from, to)}
+            />
+          </Field>
+          <Field label="To">
+            <Input
+              type="date"
+              value={to}
+              onChange={(event) => setTo(event.target.value)}
+              onBlur={() => void applyRange(from, to)}
+            />
+          </Field>
+          <button type="button" className="btn-secondary" onClick={exportCsv}>
+            Excel
+          </button>
+        </div>
+      }
+    >
+      <FormError message={error} />
+      <div className="flex flex-wrap gap-4 mb-3 muted">
+        <span>
+          Opening balance <b>{money(statement.opening_balance)}</b>
+        </span>
+        <span>
+          Closing balance <b>{money(statement.closing_balance)}</b>
+        </span>
+        {loading ? <span>Loading…</span> : null}
+      </div>
+
+      <div className="overflow-x-auto">
+        <table className="table table-dense">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>ID</th>
+              <th>Category</th>
+              <th>Details</th>
+              <th className="text-right">Debit</th>
+              <th className="text-right">Credit</th>
+              <th className="text-right">Balance</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td colSpan={6} className="font-semibold">
+                Opening balance
+              </td>
+              <td className="text-right font-semibold whitespace-nowrap">
+                {money(statement.opening_balance)}
+              </td>
+            </tr>
+            {statement.lines.map((line, index) => (
+              <tr key={`${line.entry_no}-${index}`}>
+                <td className="whitespace-nowrap">{formatDate(line.date)}</td>
+                <td className="whitespace-nowrap">{line.entry_no}</td>
+                <td className="whitespace-nowrap">
+                  <Pill tone="grey">{line.category}</Pill>
+                </td>
+                <td>{line.details}</td>
+                <td className="text-right whitespace-nowrap">{line.debit ? money(line.debit) : "—"}</td>
+                <td className="text-right whitespace-nowrap">{line.credit ? money(line.credit) : "—"}</td>
+                <td className="text-right whitespace-nowrap">{money(line.balance)}</td>
+              </tr>
+            ))}
+            {statement.lines.length === 0 ? (
+              <tr>
+                <td colSpan={7} className="muted text-center">
+                  No postings against this account in the period.
+                </td>
+              </tr>
+            ) : null}
+          </tbody>
+          <tfoot>
+            <tr className="font-semibold">
+              <td colSpan={4}>Total ({statement.lines.length} posting(s))</td>
+              <td className="text-right whitespace-nowrap">{money(statement.total_debit)}</td>
+              <td className="text-right whitespace-nowrap">{money(statement.total_credit)}</td>
+              <td className="text-right whitespace-nowrap">{money(statement.closing_balance)}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </Card>
+  );
+}
+
+export function CashStatements({ statements }: { statements: CashAccountStatement[] }) {
+  // Opens on the account with the most activity, so a desk lands straight on
+  // the live account rather than on, say, the house account most books never
+  // post to — not the first one alphabetically, which would be arbitrary.
+  const defaultCode = useMemo(() => {
+    const active = [...statements].sort((a, b) => b.lines.length - a.lines.length)[0];
+    return active?.account_code ?? statements[0]?.account_code ?? "";
+  }, [statements]);
+  const [code, setCode] = useState(defaultCode);
+  const active = statements.find((statement) => statement.account_code === code) ?? statements[0];
+
+  if (!active) {
+    return <p className="muted">No custody cash account is on file.</p>;
+  }
+
+  return (
+    <>
+      <div className="seg mb-3.5" role="group" aria-label="Custody cash account">
+        {statements.map((statement) => (
+          <button
+            key={statement.account_code}
+            type="button"
+            data-active={statement.account_code === active.account_code}
+            aria-pressed={statement.account_code === active.account_code}
+            onClick={() => setCode(statement.account_code)}
+          >
+            {statement.account_name}
+            {statement.lines.length > 0 ? ` (${statement.lines.length})` : ""}
+          </button>
+        ))}
+      </div>
+      <CashAccountCard key={active.account_code} initial={active} />
+    </>
+  );
+}
