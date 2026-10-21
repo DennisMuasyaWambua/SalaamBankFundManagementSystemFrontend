@@ -822,6 +822,12 @@ const RATE_BASES = [
   { value: "ANNUAL", label: "Per year" },
 ];
 
+// A lease is quoted on these terms until the desk says otherwise — the
+// same defaults a fresh form opens on, so a standard lease needs only the
+// space, the rate and the tenant typed in.
+const DEFAULT_ESCALATION = "5";
+const DEFAULT_TERM_MONTHS = 36;
+
 /** Lease end = start + term − 1 day, the spec's own formula. */
 function leaseEndFromTerm(start: string, months: number): string {
   const value = new Date(`${start}T00:00:00Z`);
@@ -864,18 +870,19 @@ export function AddLeaseAction({
   const [propertyID, setPropertyID] = useState("");
   const [tenantName, setTenantName] = useState("");
   const [area, setArea] = useState("");
+  const [areaTouched, setAreaTouched] = useState(false);
   const [rateBasis, setRateBasis] = useState("MONTHLY");
   const [rentRate, setRentRate] = useState("");
   const [serviceRate, setServiceRate] = useState("");
   const [frequency, setFrequency] = useState<RentFrequency>("QUARTERLY");
-  const [escalation, setEscalation] = useState("");
+  const [escalation, setEscalation] = useState(DEFAULT_ESCALATION);
   const [escalateService, setEscalateService] = useState(false);
   const [clientShare, setClientShare] = useState("30");
 
-  const [start, setStart] = useState("");
-  const [end, setEnd] = useState("");
-  const [termYears, setTermYears] = useState("");
-  const [termMonths, setTermMonths] = useState("");
+  const [start, setStart] = useState(today);
+  const [end, setEnd] = useState(() => leaseEndFromTerm(today(), DEFAULT_TERM_MONTHS));
+  const [termYears, setTermYears] = useState(String(Math.floor(DEFAULT_TERM_MONTHS / 12)));
+  const [termMonths, setTermMonths] = useState(String(DEFAULT_TERM_MONTHS % 12));
 
   const [custodianID, setCustodianID] = useState("");
   const [rentAccount, setRentAccount] = useState("");
@@ -885,17 +892,18 @@ export function AddLeaseAction({
     setPropertyID("");
     setTenantName("");
     setArea("");
+    setAreaTouched(false);
     setRateBasis("MONTHLY");
     setRentRate("");
     setServiceRate("");
     setFrequency("QUARTERLY");
-    setEscalation("");
+    setEscalation(DEFAULT_ESCALATION);
     setEscalateService(false);
     setClientShare("30");
-    setStart("");
-    setEnd("");
-    setTermYears("");
-    setTermMonths("");
+    setStart(today());
+    setEnd(leaseEndFromTerm(today(), DEFAULT_TERM_MONTHS));
+    setTermYears(String(Math.floor(DEFAULT_TERM_MONTHS / 12)));
+    setTermMonths(String(DEFAULT_TERM_MONTHS % 12));
     setCustodianID("");
     setRentAccount("");
   });
@@ -927,6 +935,16 @@ export function AddLeaseAction({
   const leasedBefore = property?.leased_area_sqft ?? 0;
   const letAfterPct =
     lettable > 0 ? Math.min(100, round2(((leasedBefore + areaValue) / lettable) * 100)) : null;
+
+  /** Choosing a property fills the leasable area with whatever is left
+   *  vacant on it, the way a desk would start from the space available —
+   *  but only while the area hasn't been typed into by hand. */
+  function chooseProperty(id: string) {
+    setPropertyID(id);
+    if (areaTouched) return;
+    const chosen = properties.find((row) => row.id === id);
+    if (chosen && chosen.vacant_area_sqft > 0) setArea(String(chosen.vacant_area_sqft));
+  }
 
   /** Start, term and end are three readings of one fact: setting any of
    *  them moves whichever of the other two it decides. */
@@ -1028,7 +1046,7 @@ export function AddLeaseAction({
                 full
                 hint={properties.length === 0 ? "Add a property first." : undefined}
               >
-                <PropertySelect properties={properties} value={propertyID} onChange={setPropertyID} />
+                <PropertySelect properties={properties} value={propertyID} onChange={chooseProperty} />
               </Field>
               <Field
                 label="Tenant *"
@@ -1050,7 +1068,14 @@ export function AddLeaseAction({
               </Field>
 
               <Field label="Leasable area (sqft) *">
-                <CalcInput value={area} onChange={setArea} placeholder="0" />
+                <CalcInput
+                  value={area}
+                  onChange={(value) => {
+                    setAreaTouched(true);
+                    setArea(value);
+                  }}
+                  placeholder="0"
+                />
               </Field>
               <Field label="Rate basis">
                 <Select value={rateBasis} onChange={(event) => setRateBasis(event.target.value)}>
@@ -1218,6 +1243,9 @@ export function AddLeaseAction({
                 <p className="muted mt-1 mb-0">
                   {(property?.vacant_area_sqft ?? 0).toLocaleString()} sqft available before this
                   lease
+                  {areaValue > (property?.vacant_area_sqft ?? 0) ? (
+                    <b className="text-negative"> · this lease exceeds it</b>
+                  ) : null}
                 </p>
               </>
             )}
