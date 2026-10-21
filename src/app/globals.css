@@ -513,24 +513,31 @@ body {
     grid-template-columns: repeat(6, 1fr);
   }
 }
-.selection-values span {
+/* Only the card itself and its direct label/value — never a descendant
+   selector, which would also catch whatever the cell's own content nests
+   inside it (a pill, a muted reference line) and turn each of those into
+   its own little bordered box, squeezed inside a card too short for it. */
+.selection-values > span {
+  display: block;
   padding: 7px 8px;
   background: #fff;
   border: 1px solid #e3ebe7;
   border-radius: 6px;
   min-width: 0;
+  height: auto;
 }
-.selection-values small {
+.selection-values > span > small {
   display: block;
   color: #8b9691;
   font-size: 9px;
 }
-.selection-values b {
+.selection-values > span > b {
   display: block;
+  margin-top: 2px;
   font-size: 11px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow: visible;
+  white-space: normal;
+  word-break: break-word;
 }
 }
 
