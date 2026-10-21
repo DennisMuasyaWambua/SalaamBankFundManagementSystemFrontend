@@ -28,12 +28,18 @@ function frequencyWords(frequency: string): string {
 
 /** Raises the real bill for one schedule row: posts a rent invoice carrying
  *  the row's own rent, service charge and tax breakdown and the client/SIBK
- *  split, so the bill's figures never drift from what the schedule showed. */
+ *  split, so the bill's figures never drift from what the schedule showed.
+ *  Dated on the first day of the period it bills — rent is raised in
+ *  advance, so that is the day the bill is actually struck on — with the
+ *  due date the same, as the prototype's own invoice dialog defaults it. */
 function createBillFromInvoice(leaseID: string, row: RentInvoiceSchedule) {
+  const invoiceDate = `${row.period}-01`;
   return api.post(APP_ROUTES.proxy(BACKEND_ROUTES.property.rentInvoices), {
     lease_id: leaseID,
     period: row.label,
     amount: row.total,
+    issue_date: invoiceDate,
+    due_date: invoiceDate,
     rent_amount: row.rent,
     service_amount: row.service_charge,
     tax_amount: row.sales_tax,
@@ -565,8 +571,72 @@ export function RentScheduleButton({
   );
 }
 
+/**
+ * The Expenses tab's own content: pick a lease and its whole rent billing
+ * workbench — schedule, sharing and the bills raised from it — sits right
+ * there on the page, the way the prototype's own Expenses tab does, rather
+ * than behind a per-lease button. Defaults to the first lease a desk is
+ * most likely to want: an active one, oldest first.
+ */
+export function RentBillingPanel({
+  leases,
+}: {
+  leases: Array<{
+    id: string;
+    tenant_name: string;
+    property_name: string;
+    area_sqft: number;
+    rent_rate_per_sqft: number;
+    status: string;
+  }>;
+}) {
+  const billable = leases.filter((lease) => lease.area_sqft > 0 && lease.rent_rate_per_sqft > 0);
+  const defaultLease =
+    billable.find((lease) => lease.status === "ACTIVE") ?? billable[0] ?? null;
+  const [leaseID, setLeaseID] = useState(defaultLease?.id ?? "");
+  const selected = billable.find((lease) => lease.id === leaseID) ?? defaultLease;
+  const { data, error } = useRentSchedule(selected?.id ?? "", Boolean(selected));
+
+  if (!billable.length) {
+    return (
+      <div className="pb-empty rounded-xl border-2 border-dashed border-line p-10 text-center">
+        <div className="text-4xl mb-2">🧾</div>
+        <b>No leases to bill yet</b>
+        <p className="muted mt-1">
+          Rent is billed from a lease captured with its area and rate. Add one under Tenants &amp;
+          Leases and its invoices, rent sharing and bills will appear here.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <div className="flex flex-wrap items-end gap-3 mb-4">
+        <Field label="Lease (tenant · property)" hint="Rent billing is generated from the selected lease.">
+          <Select value={selected?.id ?? ""} onChange={(event) => setLeaseID(event.target.value)}>
+            {billable.map((lease) => (
+              <option key={lease.id} value={lease.id}>
+                {lease.tenant_name} · {lease.property_name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      </div>
+
+      <FormError message={error} />
+      {data ? (
+        <RentScheduleView schedule={data} />
+      ) : error ? null : (
+        <p className="muted">Working out the schedule…</p>
+      )}
+    </>
+  );
+}
+
 /** A lease with no area and rate has no schedule; the button says so rather
- *  than opening an empty dialog. */
+ *  than opening an empty dialog. Kept for any screen that still wants a
+ *  per-row link rather than the Expenses tab's own picker. */
 export function RentScheduleCell({ lease }: { lease: { id: string; area_sqft: number; rent_rate_per_sqft: number; tenant_name: string; property_name: string } }) {
   if (!lease.area_sqft || !lease.rent_rate_per_sqft) {
     return (

@@ -25,7 +25,7 @@ import {
   RecordRentPaymentAction,
   frequencyLabel,
 } from "./property-actions";
-import { RentScheduleCell } from "./rent-schedule";
+import { RentBillingPanel } from "./rent-schedule";
 
 /**
  * The property module's one card: the tabs, the actions each one offers, and
@@ -51,8 +51,8 @@ type StageKey =
   | "Properties"
   | "Tenants & Leases"
   | "Documents"
-  | "Rent Collection"
   | "Expenses"
+  | "Property Costs"
   | "Valuations";
 
 const STAGES: Array<{ key: StageKey; info: string; next: string }> = [
@@ -72,12 +72,12 @@ const STAGES: Array<{ key: StageKey; info: string; next: string }> = [
     next: "Add Document",
   },
   {
-    key: "Rent Collection",
-    info: "Rent invoices, payments received and outstanding balances.",
+    key: "Expenses",
+    info: "Rent billing: the schedule a lease is invoiced on, how it shares between client and SIBK, and the bills raised from it.",
     next: "Create Rent Invoice",
   },
   {
-    key: "Expenses",
+    key: "Property Costs",
     info: "Property operating costs entered as bills, and what remains unpaid.",
     next: "Add Expense",
   },
@@ -134,13 +134,6 @@ export function PropertyWorkspace({ data }: { data: PropertyData }) {
         <span>{stage.info}</span>
       </div>
 
-      {stage.key === "Rent Collection" ? (
-        <div className="workflow-banner">
-          <b>Rent workflow:</b> Lease → Generate invoice → Record payment → Reconcile outstanding
-          balance → Post to income/cash.
-        </div>
-      ) : null}
-
       <StageTable
         stage={stage.key}
         data={data}
@@ -186,14 +179,14 @@ function StageActions({ stage, data }: { stage: StageKey; data: PropertyData }) 
       );
     case "Documents":
       return <AddDocumentAction properties={data.properties} />;
-    case "Rent Collection":
+    case "Expenses":
       return (
         <>
           <CreateRentInvoiceAction leases={data.leases} />
           <RecordRentPaymentAction invoices={data.invoices} />
         </>
       );
-    case "Expenses":
+    case "Property Costs":
       return <AddExpenseAction properties={data.properties} />;
     case "Valuations":
       return <AddValuationAction properties={data.properties} />;
@@ -252,14 +245,53 @@ const propertyColumns: Column<PropertyRow>[] = [
   { header: "Next Valuation", cell: (row) => formatDate(row.next_valuation) },
 ];
 
+/** "MONTHLY" reads as "/mo", "ANNUAL" as "/yr" — the suffix the prototype's
+ *  own Price / sqft column carries beside the rate. */
+function rateBasisSuffix(basis: string): string {
+  switch (basis) {
+    case "ANNUAL":
+      return "/yr";
+    case "QUARTERLY":
+      return "/qtr";
+    default:
+      return "/mo";
+  }
+}
+
 const leaseColumns: Column<LeaseRow>[] = [
   { header: "Tenant", cell: (row) => <b>{row.tenant_name}</b> },
   { header: "Property", cell: (row) => row.property_name },
+  {
+    header: "Leasable Area (sqft)",
+    cell: (row) => (row.area_sqft > 0 ? row.area_sqft.toLocaleString() : "—"),
+    align: "right",
+  },
+  {
+    header: "Price / sqft",
+    cell: (row) =>
+      row.rent_rate_per_sqft > 0
+        ? `${formatKsh(row.rent_rate_per_sqft + row.service_rate_per_sqft)} ${rateBasisSuffix(row.rate_basis)}`
+        : "—",
+    align: "right",
+  },
   { header: "Lease Start", cell: (row) => formatDate(row.start_date) },
   { header: "Lease End", cell: (row) => formatDate(row.end_date) },
+  {
+    header: "Lease Term",
+    cell: (row) =>
+      row.term_months > 0
+        ? `${Math.floor(row.term_months / 12)} yr ${row.term_months % 12} mo`
+        : "—",
+  },
   { header: "Annual Rent", cell: (row) => formatKsh(row.annual_rent), align: "right" },
   { header: "Frequency", cell: (row) => frequencyLabel(row.frequency) },
-  { header: "Rent / Bill", cell: (row) => formatKsh(row.rent_per_period), align: "right" },
+  {
+    header: "Rent Account",
+    cell: (row) =>
+      row.rent_custodian || row.rent_account
+        ? [row.rent_custodian, row.rent_account].filter(Boolean).join(" / ")
+        : "—",
+  },
   {
     header: "Status",
     cell: (row) => (
@@ -272,15 +304,6 @@ const leaseColumns: Column<LeaseRow>[] = [
         ) : null}
       </span>
     ),
-  },
-  // A lease captured with its area and rate opens the schedule it bills on:
-  // the quarterly invoices it escalates through over its whole term, and
-  // how the rent in each divides. One captured on a flat annual rent has no
-  // schedule to run, and says so rather than opening an empty table.
-  {
-    header: "",
-    align: "right",
-    cell: (row) => <RentScheduleCell lease={row} />,
   },
 ];
 
@@ -430,18 +453,24 @@ function StageTable({
           empty="Nothing filed yet. Use Add Document to upload a title deed, lease or valuation report."
         />
       );
-    case "Rent Collection":
-      return (
-        <DataTable
-          columns={invoiceColumns}
-          rows={data.invoices}
-          rowKey={(row) => row.id}
-          selectedKey={selectedKey}
-          onRowClick={(row) => onSelect(row.id, fieldsOf(invoiceColumns, row))}
-          empty="No rent invoices yet. Create one from a lease; payments are then recorded against it."
-        />
-      );
     case "Expenses":
+      return (
+        <>
+          <RentBillingPanel leases={data.leases} />
+          <h4 className="mt-5 mb-2 text-[12px] font-semibold text-muted uppercase tracking-wide">
+            Rent invoices raised
+          </h4>
+          <DataTable
+            columns={invoiceColumns}
+            rows={data.invoices}
+            rowKey={(row) => `invoice-${row.id}`}
+            selectedKey={selectedKey}
+            onRowClick={(row) => onSelect(`invoice-${row.id}`, fieldsOf(invoiceColumns, row))}
+            empty="No bills created yet — use Create bill on a schedule row above, or Create Rent Invoice."
+          />
+        </>
+      );
+    case "Property Costs":
       return (
         <DataTable
           columns={expenseColumns}
