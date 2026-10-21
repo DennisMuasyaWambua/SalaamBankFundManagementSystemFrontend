@@ -288,7 +288,17 @@ export const BACKEND_ROUTES = {
     documents: "/api/property/documents", // portfolios:read
     tenants: "/api/property/tenants", // portfolios:read / portfolios:write
     leases: "/api/property/leases", // portfolios:read / portfolios:write
-    rentSchedule: (leaseID: string) => `/api/property/leases/${leaseID}/rent-schedule`, // portfolios:read
+    rentSchedule: (leaseID: string, salesTaxPct?: number) =>
+      `/api/property/leases/${leaseID}/rent-schedule${
+        salesTaxPct != null ? `?sales_tax_pct=${salesTaxPct}` : ""
+      }`, // portfolios:read
+    leaseShareChanges: (leaseID: string) => `/api/property/leases/${leaseID}/share-changes`, // portfolios:write
+    leaseShareChange: (leaseID: string, month: string) =>
+      `/api/property/leases/${leaseID}/share-changes/${month}`, // portfolios:write
+    leaseBaseShare: (leaseID: string) => `/api/property/leases/${leaseID}/share`, // portfolios:write
+    leaseRateChanges: (leaseID: string) => `/api/property/leases/${leaseID}/rate-changes`, // portfolios:write
+    leaseRateChange: (leaseID: string, month: string) =>
+      `/api/property/leases/${leaseID}/rate-changes/${month}`, // portfolios:write
     rentInvoices: "/api/property/rent-invoices", // portfolios:read / accounting:write
     rentPayment: (invoiceID: string) => `/api/property/rent-invoices/${invoiceID}/payments`, // accounting:write
     expenses: "/api/property/expenses", // portfolios:read / accounting:write

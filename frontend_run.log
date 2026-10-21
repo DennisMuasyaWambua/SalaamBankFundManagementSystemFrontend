@@ -1,0 +1,31 @@
+﻿▲ Next.js 16.3.4 (Turbopack)
+- Local:         http://localhost:3000
+- Network:       http://192.168.144.124:3000
+- Environments: .env.local
+✓ Ready in 347ms
+node.exe : ⚠ Warning: Next.js ignored package-lock.json in C:\Users\Dennis because it is outside the current Git 
+repository (C:\Users\Dennis\Software\FundManagementFrontend).
+At line:1 char:1
++ & "C:\Program Files\nodejs/node.exe" "C:\Program Files\nodejs/node_mo ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (⚠ Warning: Next...ementFrontend).:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+ To use this directory, set `turbopack.root` in your Next.js config.
+
+✓ Running next.config.ts took 32ms
+⚠ The "middleware" file convention is deprecated. Please use "proxy" instead.
+
+  To migrate automatically, run:
+  npx @next/codemod@canary middleware-to-proxy .
+
+  Learn more: https://nextjs.org/docs/messages/middleware-to-proxy
+
+ GET /dashboard 200 in 628ms (next.js: 176ms, proxy.ts: 3ms, application-code: 449ms)
+ GET /api/proxy/notifications?include_read=true&limit=25 200 in 697ms (next.js: 655ms, application-code: 42ms)
+ GET /api/proxy/notifications?include_read=true&limit=25 200 in 42ms (next.js: 13ms, application-code: 28ms)
+ GET /api/proxy/notifications?include_read=true&limit=25 200 in 32ms (next.js: 10ms, application-code: 22ms)
+ GET /api/proxy/notifications?include_read=true&limit=25 200 in 22ms (next.js: 11ms, application-code: 12ms)
+ GET /property 200 in 235ms (next.js: 19ms, proxy.ts: 5ms, application-code: 211ms)
+ GET /api/proxy/notifications?include_read=true&limit=25 200 in 47ms (next.js: 11ms, application-code: 36ms)
+ GET /api/proxy/notifications?include_read=true&limit=25 200 in 30ms (next.js: 2ms, application-code: 28ms)

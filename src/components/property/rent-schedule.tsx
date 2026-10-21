@@ -2,15 +2,17 @@
 
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { Grid, KpiCard } from "@/components/ui/card";
-import { Field, FormError, Select } from "@/components/ui/form";
-import { Modal } from "@/components/ui/modal";
+import { Field, FormError, Input, Select } from "@/components/ui/form";
 import { Pill } from "@/components/ui/pill";
+import { toAmount } from "@/lib/calc";
 import { BACKEND_ROUTES } from "@/lib/api/endpoints";
 import { api, ApiError } from "@/lib/api/http";
 import { APP_ROUTES } from "@/lib/api/endpoints";
 import { downloadCsv } from "@/lib/csv";
 import { formatKsh, formatPercent } from "@/lib/format";
 import type { RentInvoiceSchedule, RentMonth, RentSchedule } from "@/lib/types";
+
+const DEFAULT_INCOME_ACCOUNT = "2011 Accrued Income";
 
 /** How a lease's frequency reads in a sentence. */
 function frequencyWords(frequency: string): string {
@@ -32,7 +34,11 @@ function frequencyWords(frequency: string): string {
  *  Dated on the first day of the period it bills — rent is raised in
  *  advance, so that is the day the bill is actually struck on — with the
  *  due date the same, as the prototype's own invoice dialog defaults it. */
-function createBillFromInvoice(leaseID: string, row: RentInvoiceSchedule) {
+function createBillFromInvoice(
+  leaseID: string,
+  row: RentInvoiceSchedule,
+  incomeAccount: string,
+) {
   const invoiceDate = `${row.period}-01`;
   return api.post(APP_ROUTES.proxy(BACKEND_ROUTES.property.rentInvoices), {
     lease_id: leaseID,
@@ -45,7 +51,7 @@ function createBillFromInvoice(leaseID: string, row: RentInvoiceSchedule) {
     tax_amount: row.sales_tax,
     client_share: row.client_share,
     sibk_share: row.firm_share,
-    description: `Rent (${row.label})`,
+    description: `Rent (${row.label}) — ${incomeAccount}`,
   });
 }
 
@@ -71,21 +77,25 @@ const MONTH = "month";
 type View = typeof QUARTER | typeof MONTH;
 const ALL_YEARS = "";
 
-function fetchRentSchedule(leaseID: string) {
-  return api.get<RentSchedule>(APP_ROUTES.proxy(BACKEND_ROUTES.property.rentSchedule(leaseID)));
+function fetchRentSchedule(leaseID: string, salesTaxPct?: number) {
+  return api.get<RentSchedule>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.property.rentSchedule(leaseID, salesTaxPct)),
+  );
 }
 
-function useRentSchedule(leaseID: string, open: boolean) {
+function useRentSchedule(leaseID: string, open: boolean, salesTaxPct?: number) {
   const [data, setData] = useState<RentSchedule | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !leaseID) return;
     let cancelled = false;
-    // Nothing is reset here on the way in: each button belongs to one
-    // lease, so the schedule it already holds is still that lease's, and
-    // clearing it synchronously would only make the dialog flash empty.
-    fetchRentSchedule(leaseID)
+    // Nothing is reset here on the way in: the schedule shown is still the
+    // selected lease's own, and clearing it synchronously on every refetch
+    // (a lease switch, a tax-rate edit, a renegotiation) would only make the
+    // panel flash empty.
+    fetchRentSchedule(leaseID, salesTaxPct)
       .then((result) => {
         if (cancelled) return;
         setData(result);
@@ -100,9 +110,9 @@ function useRentSchedule(leaseID: string, open: boolean) {
     return () => {
       cancelled = true;
     };
-  }, [leaseID, open]);
+  }, [leaseID, open, salesTaxPct, reloadKey]);
 
-  return { data, error };
+  return { data, error, reload: () => setReloadKey((key) => key + 1) };
 }
 
 /** The split a row was divided on, as "30 / 70" — or both figures where a
@@ -169,14 +179,366 @@ const monthRow = (row: RentMonth): ScheduleRow => ({
   due: true,
 });
 
-export function RentScheduleView({ schedule }: { schedule: RentSchedule }) {
+/**
+ * The Expenses tab's own content — the prototype's rent-billing workbench,
+ * not a modal: pick a lease, tune the sales tax and the income account a
+ * bill carries, renegotiate the rent share or the rate from a given month,
+ * and raise bills straight off the schedule. Defaults to the first lease a
+ * desk is most likely to want: an active one.
+ */
+export function RentBillingPanel({
+  leases,
+}: {
+  leases: Array<{
+    id: string;
+    tenant_name: string;
+    property_name: string;
+    area_sqft: number;
+    rent_rate_per_sqft: number;
+    service_rate_per_sqft: number;
+    rate_basis: string;
+    frequency: string;
+    escalation_pct: number;
+    escalate_service: boolean;
+    start_date: string;
+    end_date: string;
+    status: string;
+  }>;
+}) {
+  const billable = leases.filter((lease) => lease.area_sqft > 0 && lease.rent_rate_per_sqft > 0);
+  const defaultLease = billable.find((lease) => lease.status === "ACTIVE") ?? billable[0] ?? null;
+  const [leaseID, setLeaseID] = useState(defaultLease?.id ?? "");
+  const selected = billable.find((lease) => lease.id === leaseID) ?? defaultLease;
+
+  const [salesTaxPct, setSalesTaxPct] = useState(16);
+  const [incomeAccount, setIncomeAccount] = useState(DEFAULT_INCOME_ACCOUNT);
+  const [shareMonth, setShareMonth] = useState("");
+  const [sharePct, setSharePct] = useState("");
+  const [rateMonth, setRateMonth] = useState("");
+  const [ratePerSqft, setRatePerSqft] = useState("");
+  const [editorError, setEditorError] = useState<string | null>(null);
+  const [editorBusy, setEditorBusy] = useState(false);
+
+  const { data, error, reload } = useRentSchedule(selected?.id ?? "", Boolean(selected), salesTaxPct);
+
+  if (!billable.length) {
+    return (
+      <div className="rounded-xl border-2 border-dashed border-line p-10 text-center">
+        <div className="text-4xl mb-2">🧾</div>
+        <b>No leases to bill yet</b>
+        <p className="muted mt-1">
+          Rent is billed from a lease captured with its area and rate. Add one under Tenants &amp;
+          Leases and its invoices, rent sharing and bills will appear here.
+        </p>
+      </div>
+    );
+  }
+
+  async function run(action: () => Promise<unknown>) {
+    setEditorBusy(true);
+    setEditorError(null);
+    try {
+      await action();
+      reload();
+    } catch (cause) {
+      setEditorError(cause instanceof ApiError ? cause.message : "The change could not be saved");
+    } finally {
+      setEditorBusy(false);
+    }
+  }
+
+  function commitBaseShare(value: number) {
+    if (!selected) return;
+    if (data && value === data.terms.client_share_pct) return;
+    void run(() =>
+      api.patch(APP_ROUTES.proxy(BACKEND_ROUTES.property.leaseBaseShare(selected.id)), {
+        client_share_pct: value,
+      }),
+    );
+  }
+
+  function addShareChange() {
+    if (!selected) return;
+    const value = toAmount(sharePct);
+    if (!shareMonth || value === null || value < 0 || value > 100) {
+      setEditorError("Enter a month and a client share between 0 and 100.");
+      return;
+    }
+    void run(() =>
+      api.post(APP_ROUTES.proxy(BACKEND_ROUTES.property.leaseShareChanges(selected.id)), {
+        effective_from: shareMonth,
+        client_share_pct: value,
+      }),
+    ).then(() => {
+      setShareMonth("");
+      setSharePct("");
+    });
+  }
+
+  function removeShareChange(month: string) {
+    if (!selected) return;
+    void run(() =>
+      api.delete(APP_ROUTES.proxy(BACKEND_ROUTES.property.leaseShareChange(selected.id, month))),
+    );
+  }
+
+  function addRateChange() {
+    if (!selected) return;
+    const value = toAmount(ratePerSqft);
+    if (!rateMonth || value === null || value < 0) {
+      setEditorError("Enter a month and a rate that isn't negative.");
+      return;
+    }
+    void run(() =>
+      api.post(APP_ROUTES.proxy(BACKEND_ROUTES.property.leaseRateChanges(selected.id)), {
+        effective_from: rateMonth,
+        rate_per_sqft: value,
+      }),
+    ).then(() => {
+      setRateMonth("");
+      setRatePerSqft("");
+    });
+  }
+
+  function removeRateChange(month: string) {
+    if (!selected) return;
+    void run(() =>
+      api.delete(APP_ROUTES.proxy(BACKEND_ROUTES.property.leaseRateChange(selected.id, month))),
+    );
+  }
+
+  return (
+    <>
+      <div className="grid gap-3 mb-3" style={{ gridTemplateColumns: "2.2fr 1fr 1.4fr 1fr 1fr" }}>
+        <Field label="Lease (tenant · property)">
+          <Select value={selected?.id ?? ""} onChange={(event) => setLeaseID(event.target.value)}>
+            {billable.map((lease) => (
+              <option key={lease.id} value={lease.id}>
+                {lease.tenant_name} · {lease.property_name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field
+          label="Sales tax (%)"
+          hint="A workbench figure — previews bills differently, renegotiates nothing."
+        >
+          <Input
+            type="number"
+            step="0.1"
+            min={0}
+            max={100}
+            value={salesTaxPct}
+            onChange={(event) => setSalesTaxPct(Number(event.target.value) || 0)}
+          />
+        </Field>
+        <Field label="Income account on bills">
+          <Input value={incomeAccount} onChange={(event) => setIncomeAccount(event.target.value)} />
+        </Field>
+        {selected && data ? (
+          <BaseShareFields
+            key={selected.id}
+            clientSharePct={data.terms.client_share_pct}
+            onCommit={commitBaseShare}
+          />
+        ) : (
+          <>
+            <Field label="Base client share of rent (%)">
+              <Input type="number" disabled value="" />
+            </Field>
+            <Field label="SIBK base share">
+              <Input readOnly tabIndex={-1} value="" />
+            </Field>
+          </>
+        )}
+      </div>
+
+      {selected ? (
+        <p className="muted mb-3">
+          From the lease: <b>{selected.tenant_name}</b> · {selected.property_name} ·{" "}
+          {selected.area_sqft.toLocaleString()} sqft · rent &amp; parking{" "}
+          {formatKsh(selected.rent_rate_per_sqft)} + service charge{" "}
+          {formatKsh(selected.service_rate_per_sqft)} /sqft per month ·{" "}
+          {selected.escalation_pct || 0}% escalation (
+          {selected.escalate_service ? "incl. service charge" : "rent & parking only"}) ·{" "}
+          {frequencyWords(selected.frequency)} billing · {selected.start_date} to{" "}
+          {selected.end_date}
+        </p>
+      ) : null}
+
+      <ChangeEditor
+        label="Client rent-share changes"
+        valueLabel="New client %"
+        month={shareMonth}
+        onMonth={setShareMonth}
+        value={sharePct}
+        onValue={setSharePct}
+        onAdd={addShareChange}
+        busy={editorBusy}
+        base={data ? `Base ${data.terms.client_share_pct}%` : undefined}
+        chips={
+          data?.terms.share_changes?.map((change) => ({
+            key: change.effective_from,
+            label: `From ${change.effective_from} → ${change.client_share_pct}%`,
+            onRemove: () => removeShareChange(change.effective_from),
+          })) ?? []
+        }
+      />
+      <ChangeEditor
+        label="Price (rent & parking /sqft) changes"
+        valueLabel="New rate"
+        month={rateMonth}
+        onMonth={setRateMonth}
+        value={ratePerSqft}
+        onValue={setRatePerSqft}
+        onAdd={addRateChange}
+        busy={editorBusy}
+        chips={
+          data?.terms.rate_changes?.map((change) => ({
+            key: change.effective_from,
+            label: `From ${change.effective_from} → ${formatKsh(change.rate_per_sqft)}`,
+            onRemove: () => removeRateChange(change.effective_from),
+          })) ?? []
+        }
+      />
+
+      <FormError message={editorError ?? error} />
+
+      {data ? (
+        <RentSchedulePanel
+          schedule={data}
+          salesTaxPct={salesTaxPct}
+          incomeAccount={incomeAccount}
+          onBilled={reload}
+        />
+      ) : error ? null : (
+        <p className="muted">Working out the schedule…</p>
+      )}
+    </>
+  );
+}
+
+/** The base client-share input and its SIBK readout. Keyed by lease id from
+ *  the caller, so switching leases starts it fresh from that lease's own
+ *  base share without an effect reaching in to overwrite what's typed. */
+function BaseShareFields({
+  clientSharePct,
+  onCommit,
+}: {
+  clientSharePct: number;
+  onCommit: (value: number) => void;
+}) {
+  const [value, setValue] = useState(String(clientSharePct));
+  const parsed = toAmount(value);
+  const sibk = parsed === null ? null : Math.round((100 - parsed) * 100) / 100;
+
+  function commit() {
+    if (parsed === null || parsed < 0 || parsed > 100) return;
+    onCommit(parsed);
+  }
+
+  return (
+    <>
+      <Field label="Base client share of rent (%)">
+        <Input
+          type="number"
+          min={0}
+          max={100}
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+          onBlur={commit}
+        />
+      </Field>
+      <Field label="SIBK base share">
+        <Input readOnly tabIndex={-1} value={sibk === null ? "" : `${sibk}%`} />
+      </Field>
+    </>
+  );
+}
+
+/** One renegotiation editor: a month, a new value, an Add button, and the
+ *  changes already on file as removable chips. */
+function ChangeEditor({
+  label,
+  valueLabel,
+  month,
+  onMonth,
+  value,
+  onValue,
+  onAdd,
+  busy,
+  base,
+  chips,
+}: {
+  label: string;
+  valueLabel: string;
+  month: string;
+  onMonth: (value: string) => void;
+  value: string;
+  onValue: (value: string) => void;
+  onAdd: () => void;
+  busy: boolean;
+  base?: string;
+  chips: Array<{ key: string; label: string; onRemove: () => void }>;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2 mb-2 text-[11px]">
+      <b>{label}</b>
+      <span className="muted">from month</span>
+      <input
+        type="month"
+        className="input !w-auto"
+        value={month}
+        onChange={(event) => onMonth(event.target.value)}
+      />
+      <input
+        type="number"
+        className="input !w-28"
+        placeholder={valueLabel}
+        value={value}
+        onChange={(event) => onValue(event.target.value)}
+      />
+      <button type="button" className="btn-secondary !py-1 !px-2" disabled={busy} onClick={onAdd}>
+        Add
+      </button>
+      {base ? <Pill tone="grey">{base}</Pill> : null}
+      {chips.map((chip) => (
+        <span key={chip.key} className="inline-flex items-center gap-1">
+          <Pill tone="grey">{chip.label}</Pill>
+          <button
+            type="button"
+            className="text-negative border-0 bg-transparent cursor-pointer"
+            title="Remove"
+            onClick={chip.onRemove}
+          >
+            ×
+          </button>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** The schedule itself: the 8 KPI tiles, the per-invoice/per-month toggle,
+ *  and the table with Create bill. */
+function RentSchedulePanel({
+  schedule,
+  salesTaxPct,
+  incomeAccount,
+  onBilled,
+}: {
+  schedule: RentSchedule;
+  salesTaxPct: number;
+  incomeAccount: string;
+  onBilled: () => void;
+}) {
   const [view, setView] = useState<View>(QUARTER);
   const [year, setYear] = useState(ALL_YEARS);
   const [showDistribution, setShowDistribution] = useState(true);
   // Which invoice numbers a bill has been raised for this session, and
   // which one is posting right now — a schedule row has no notion of
   // "already billed" of its own, so this is purely what happened in this
-  // dialog since it opened.
+  // panel since the lease was selected.
   const [billed, setBilled] = useState<Set<number>>(new Set());
   const [posting, setPosting] = useState<number | null>(null);
   const [billError, setBillError] = useState<string | null>(null);
@@ -198,14 +560,16 @@ export function RentScheduleView({ schedule }: { schedule: RentSchedule }) {
 
   const { terms } = schedule;
   const perInvoice = terms.months_per_invoice === 1 ? "a month" : "a period";
+  const firstInvoice = schedule.invoices[0];
 
   async function createBill(row: ScheduleRow) {
     if (!row.invoice) return;
     setPosting(row.number);
     setBillError(null);
     try {
-      await createBillFromInvoice(schedule.lease_id, row.invoice);
+      await createBillFromInvoice(schedule.lease_id, row.invoice, incomeAccount);
       setBilled((prior) => new Set(prior).add(row.number));
+      onBilled();
     } catch (cause) {
       setBillError(cause instanceof ApiError ? cause.message : "The bill could not be raised");
     } finally {
@@ -257,28 +621,25 @@ export function RentScheduleView({ schedule }: { schedule: RentSchedule }) {
     <>
       <Grid cols={4}>
         <KpiCard
-          label="First invoice (untaxed)"
-          value={formatKsh(schedule.first_invoice_net)}
-          hint={`${formatKsh(schedule.invoices[0].rent)} rent · ${formatKsh(schedule.invoices[0].service_charge)} service charge`}
+          label="First invoice (incl. tax)"
+          value={firstInvoice ? formatKsh(firstInvoice.total) : "—"}
         />
+        <KpiCard label="Total before tax" value={formatKsh(schedule.total_net)} />
         <KpiCard
-          label="Net invoiced over the term"
-          value={formatKsh(schedule.total_net)}
-          hint={`${terms.invoices} ${frequencyWords(terms.frequency)} invoices over ${terms.years} year(s)`}
-        />
-        <KpiCard
-          label="Sales tax over the term"
+          label={`Total sales tax (${formatPercent(salesTaxPct, salesTaxPct % 1 === 0 ? 0 : 1)})`}
           value={formatKsh(schedule.total_sales_tax)}
-          hint={`${formatKsh(schedule.total_gross)} including tax`}
         />
+        <KpiCard label="Total incl. tax" value={formatKsh(schedule.total_gross)} />
+        <KpiCard label="Total rent & parking (shared)" value={formatKsh(schedule.total_rent)} />
         <KpiCard
-          label="Client share of rent"
-          value={formatKsh(schedule.total_client_share)}
-          hint={`SIBK ${formatKsh(schedule.total_firm_share)} · service charge and tax not shared`}
+          label="Service charge (not shared)"
+          value={formatKsh(schedule.total_service_charge)}
         />
+        <KpiCard label="Client share of rent" value={formatKsh(schedule.total_client_share)} />
+        <KpiCard label="SIBK share of rent" value={formatKsh(schedule.total_firm_share)} />
       </Grid>
 
-      <p className="muted">
+      <p className="muted mt-3">
         {terms.area_sqft.toLocaleString()} sqft at {schedule.invoices[0].rate_per_sqft} a month for
         rent and parking, plus {terms.service_rate_per_sqft} a month service charge — billed{" "}
         {frequencyWords(terms.frequency)} in advance, {perInvoice} to a bill
@@ -287,23 +648,9 @@ export function RentScheduleView({ schedule }: { schedule: RentSchedule }) {
               terms.escalate_service ? " on both" : " on the rent only"
             }`
           : ""}
-        . Sales tax of {formatPercent(terms.sales_tax_pct, 0)} applies to the untaxed amount. Only
-        the rent divides: client {formatPercent(terms.client_share_pct, 0)}, SIBK{" "}
+        . Only the rent divides: client {formatPercent(terms.client_share_pct, 0)}, SIBK{" "}
         {formatPercent(terms.firm_share_pct, 0)}. The service charge reimburses a cost and is kept
         whole, so the shares below add to the rent, not to the net invoice.
-        {terms.share_changes && terms.share_changes.length > 0 ? (
-          <>
-            {" "}
-            <b>Renegotiated</b>
-            {terms.share_changes.map((change) => (
-              <span key={change.effective_from}>
-                {" · "}from {change.effective_from} {formatPercent(change.client_share_pct, 0)}
-              </span>
-            ))}
-            . A bill straddling a change carries both percentages; earlier months are never
-            restated.
-          </>
-        ) : null}
       </p>
 
       <FormError message={billError} />
@@ -521,134 +868,5 @@ export function RentScheduleView({ schedule }: { schedule: RentSchedule }) {
         </table>
       </div>
     </>
-  );
-}
-
-export function RentScheduleButton({
-  leaseID,
-  name,
-  className = "btn-secondary !py-1 !px-2",
-}: {
-  leaseID: string;
-  /** Tenant and property, for the dialog's heading. */
-  name: string;
-  className?: string;
-}) {
-  const [open, setOpen] = useState(false);
-  const { data, error } = useRentSchedule(leaseID, open);
-
-  return (
-    <>
-      <button
-        type="button"
-        className={className}
-        onClick={(event) => {
-          event.stopPropagation();
-          setOpen(true);
-        }}
-      >
-        Rent schedule
-      </button>
-      <Modal
-        open={open}
-        onClose={() => setOpen(false)}
-        size="full"
-        title={`Rent schedule — ${name}`}
-        description={
-          data
-            ? `${data.property_name} · ${data.start_date} → ${data.end_date} · billed quarterly in advance`
-            : "Quarter by quarter over the lease's own term."
-        }
-      >
-        <FormError message={error} />
-        {data ? (
-          <RentScheduleView schedule={data} />
-        ) : error ? null : (
-          <p className="muted">Working out the schedule…</p>
-        )}
-      </Modal>
-    </>
-  );
-}
-
-/**
- * The Expenses tab's own content: pick a lease and its whole rent billing
- * workbench — schedule, sharing and the bills raised from it — sits right
- * there on the page, the way the prototype's own Expenses tab does, rather
- * than behind a per-lease button. Defaults to the first lease a desk is
- * most likely to want: an active one, oldest first.
- */
-export function RentBillingPanel({
-  leases,
-}: {
-  leases: Array<{
-    id: string;
-    tenant_name: string;
-    property_name: string;
-    area_sqft: number;
-    rent_rate_per_sqft: number;
-    status: string;
-  }>;
-}) {
-  const billable = leases.filter((lease) => lease.area_sqft > 0 && lease.rent_rate_per_sqft > 0);
-  const defaultLease =
-    billable.find((lease) => lease.status === "ACTIVE") ?? billable[0] ?? null;
-  const [leaseID, setLeaseID] = useState(defaultLease?.id ?? "");
-  const selected = billable.find((lease) => lease.id === leaseID) ?? defaultLease;
-  const { data, error } = useRentSchedule(selected?.id ?? "", Boolean(selected));
-
-  if (!billable.length) {
-    return (
-      <div className="pb-empty rounded-xl border-2 border-dashed border-line p-10 text-center">
-        <div className="text-4xl mb-2">🧾</div>
-        <b>No leases to bill yet</b>
-        <p className="muted mt-1">
-          Rent is billed from a lease captured with its area and rate. Add one under Tenants &amp;
-          Leases and its invoices, rent sharing and bills will appear here.
-        </p>
-      </div>
-    );
-  }
-
-  return (
-    <>
-      <div className="flex flex-wrap items-end gap-3 mb-4">
-        <Field label="Lease (tenant · property)" hint="Rent billing is generated from the selected lease.">
-          <Select value={selected?.id ?? ""} onChange={(event) => setLeaseID(event.target.value)}>
-            {billable.map((lease) => (
-              <option key={lease.id} value={lease.id}>
-                {lease.tenant_name} · {lease.property_name}
-              </option>
-            ))}
-          </Select>
-        </Field>
-      </div>
-
-      <FormError message={error} />
-      {data ? (
-        <RentScheduleView schedule={data} />
-      ) : error ? null : (
-        <p className="muted">Working out the schedule…</p>
-      )}
-    </>
-  );
-}
-
-/** A lease with no area and rate has no schedule; the button says so rather
- *  than opening an empty dialog. Kept for any screen that still wants a
- *  per-row link rather than the Expenses tab's own picker. */
-export function RentScheduleCell({ lease }: { lease: { id: string; area_sqft: number; rent_rate_per_sqft: number; tenant_name: string; property_name: string } }) {
-  if (!lease.area_sqft || !lease.rent_rate_per_sqft) {
-    return (
-      <span className="muted" title="Capture the lettable area and rate against this lease">
-        <Pill tone="grey">No schedule</Pill>
-      </span>
-    );
-  }
-  return (
-    <RentScheduleButton
-      leaseID={lease.id}
-      name={`${lease.tenant_name} · ${lease.property_name}`}
-    />
   );
 }
