@@ -920,6 +920,16 @@ export interface AssetClassSummary {
    */
   private_credit?: PrivateCreditBook;
   /**
+   * Property only. A building is acquired into its own register and
+   * revalued there rather than placed via an order, so the class carries
+   * the register's own KPI summary in place of the generic placement rows.
+   * The frontend never reaches this branch in practice — see
+   * AssetClassDetailPage, which opens Property straight into the module's
+   * own page instead — but the field is real on the wire for any other
+   * caller of GET /api/orders/asset-class-summary.
+   */
+  property?: PropertySummary;
+  /**
    * Cash only, alongside custodian_balances: a full statement per custody
    * cash account, read off the general ledger — opening balance, every
    * posting, a running balance after each, the way the custodian's own

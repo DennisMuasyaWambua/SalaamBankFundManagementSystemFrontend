@@ -22,6 +22,30 @@ import type {
  *  instrument is bought in whatever it is denominated in. */
 const CURRENCIES = ["USD", "KES", "GBP", "EUR"];
 
+/** The two classes whose custody fee is a detail on the order itself — see
+ *  custody_fee_pct on the fixed deposit and private credit specs in
+ *  services/order_capture.go. */
+const CUSTODY_FEE_CLASSES = new Set(["fixed deposit", "private credit"]);
+
+/**
+ * The custody fee a bank actually charges, where the firm has negotiated one
+ * — Absa and BOA quote a flat rate rather than the firm's own standard
+ * (0.1% p.a. on a deposit's principal, 1% of profit on a facility), so
+ * picking either one as the custodian carries its own rate onto the order.
+ * Matched the same way the ledger itself resolves a custody cash account —
+ * see cashAccountFor in services/accounting.go — so a name that posts to
+ * Absa's or BOA's account also prices at their fee.
+ */
+const CUSTODY_FEE_BY_BANK: Array<{ matches: (name: string) => boolean; pct: number }> = [
+  { matches: (name) => name.includes("absa"), pct: 0.1 },
+  { matches: (name) => name.includes("boa") || name.includes("bank of africa"), pct: 1 },
+];
+
+function custodyFeeFor(custodianName: string): number | null {
+  const name = custodianName.toLowerCase();
+  return CUSTODY_FEE_BY_BANK.find((bank) => bank.matches(name))?.pct ?? null;
+}
+
 /** Stands in until the service answers, and for a class it does not describe. */
 const NEUTRAL_SPEC: OrderCaptureSpec = {
   asset_class: "",
@@ -148,6 +172,27 @@ export function OrderCaptureModal({
     // The detail belongs to the class it was captured under; carrying it
     // across would submit one class's terms against another's order.
     setDetails({});
+    // A custodian already chosen still prices the same way under the new
+    // class, where that class even has a custody fee of its own to price.
+    if (counterparty && CUSTODY_FEE_CLASSES.has(next.trim().toLowerCase())) {
+      const fee = custodyFeeFor(counterparty);
+      if (fee !== null) {
+        setDetails((current) => ({ ...current, custody_fee_pct: String(fee) }));
+      }
+    }
+  }
+
+  /** Setting the custodian also prices the custody fee at whatever that bank
+   *  actually charges, on a class that carries one — see custodyFeeFor.
+   *  Picking a custodian with no rate on file leaves the field as it stood,
+   *  so a fee typed by hand for an unlisted bank is never overwritten. */
+  function chooseCustodian(name: string) {
+    setCounterparty(name);
+    if (!CUSTODY_FEE_CLASSES.has(selectedAsset.trim().toLowerCase())) return;
+    const fee = custodyFeeFor(name);
+    if (fee !== null) {
+      setDetails((current) => ({ ...current, custody_fee_pct: String(fee) }));
+    }
   }
 
   async function onSubmit() {
@@ -313,12 +358,14 @@ export function OrderCaptureModal({
           <Field
             label="Custodian bank"
             hint={
-              custodians.length
-                ? "From the custodian register."
-                : "No active custodians in the register yet."
+              CUSTODY_FEE_CLASSES.has(selectedAsset.trim().toLowerCase())
+                ? "Absa and BOA price their own custody fee onto the order below; any other custodian keeps the class's standard rate."
+                : custodians.length
+                  ? "From the custodian register."
+                  : "No active custodians in the register yet."
             }
           >
-            <Select value={counterparty} onChange={(event) => setCounterparty(event.target.value)}>
+            <Select value={counterparty} onChange={(event) => chooseCustodian(event.target.value)}>
               <option value="">Not stated</option>
               {custodians.map((custodian) => (
                 <option key={custodian.id} value={custodian.name}>

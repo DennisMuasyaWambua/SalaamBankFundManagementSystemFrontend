@@ -1,7 +1,6 @@
 "use client";
 
 import { Fragment, useEffect, useMemo, useState } from "react";
-import { Grid, KpiCard } from "@/components/ui/card";
 import { Field, FormError, Input, Select } from "@/components/ui/form";
 import { Pill } from "@/components/ui/pill";
 import { toAmount } from "@/lib/calc";
@@ -67,14 +66,19 @@ function createBillFromInvoice(
  *   - Only the rent is shared. The service charge reimburses a cost: it is
  *     billed to the tenant and kept whole, never split with the client, so
  *     the distribution columns deliberately do not add to the net invoice.
- *   - A renegotiation bites at a month boundary, and a quarter can straddle
+ *   - A renegotiation bites at a month boundary, and an invoice can straddle
  *     one — so an invoice spanning a change shows both percentages, and the
- *     per-month view exists to show how it actually divided.
+ *     calendar-quarter view exists to show how it actually divided across
+ *     Jan–Mar, Apr–Jun and so on, regardless of the lease's own billing
+ *     period.
  */
 
 const QUARTER = "quarter";
-const MONTH = "month";
-type View = typeof QUARTER | typeof MONTH;
+/** The calendar-quarter view — Jan–Mar, Apr–Jun and so on — not to be
+ *  confused with QUARTER above, which is the per-invoice view and reads
+ *  quarterly only when the lease itself bills quarterly; see bucketQuarters. */
+const CAL_QUARTER = "calendar-quarter";
+type View = typeof QUARTER | typeof CAL_QUARTER;
 const ALL_YEARS = "";
 
 function fetchRentSchedule(leaseID: string, salesTaxPct?: number) {
@@ -142,6 +146,10 @@ interface ScheduleRow {
   /** Set on an invoice row — a bill can only be raised a whole period at a
    *  time, never for one month inside it. */
   invoice?: RentInvoiceSchedule;
+  /** Set on a calendar-quarter row: which invoice(s) its months were billed
+   *  under, since a calendar quarter need not be the lease's own billing
+   *  period — see bucketQuarters. */
+  invoiceRef?: string;
 }
 
 const invoiceRow = (row: RentInvoiceSchedule): ScheduleRow => ({
@@ -162,22 +170,59 @@ const invoiceRow = (row: RentInvoiceSchedule): ScheduleRow => ({
   invoice: row,
 });
 
-const monthRow = (row: RentMonth): ScheduleRow => ({
-  key: `m${row.invoice_number}-${row.period}`,
-  number: row.invoice_number,
-  when: row.label,
-  leaseYear: row.lease_year,
-  rate: null,
-  rent: row.rent,
-  serviceCharge: row.service_charge,
-  net: row.net,
-  salesTax: null,
-  total: null,
-  sharePcts: [row.client_share_pct],
-  clientShare: row.client_share,
-  firmShare: row.firm_share,
-  due: true,
-});
+const round2 = (value: number) => Math.round(value * 100) / 100;
+
+/** Jan–Mar, Apr–Jun, Jul–Sep, Oct–Dec — the calendar's own quarters, not the
+ *  lease's: a lease bills in advance from whatever month it started in
+ *  (quarterly, monthly, semi-annually or annually), so its own invoice
+ *  periods need not land on a calendar quarter at all. This reads the book
+ *  the way a calendar does instead, by summing the months that fall in each
+ *  one — which is also why a bucket here does not carry a single invoice
+ *  number: it can span more than one. */
+function bucketQuarters(months: RentMonth[]): ScheduleRow[] {
+  const byQuarter = new Map<string, RentMonth[]>();
+  for (const month of months) {
+    const [year, monthNo] = month.period.split("-").map(Number);
+    const quarter = Math.floor((monthNo - 1) / 3) + 1;
+    const key = `${year}-Q${quarter}`;
+    const bucket = byQuarter.get(key);
+    if (bucket) bucket.push(month);
+    else byQuarter.set(key, [month]);
+  }
+
+  const rows: ScheduleRow[] = [];
+  let number = 0;
+  for (const key of [...byQuarter.keys()].sort()) {
+    const bucket = byQuarter.get(key) ?? [];
+    number += 1;
+    const [year, quarterLabel] = key.split("-Q");
+    const invoiceNumbers = [...new Set(bucket.map((month) => month.invoice_number))].sort(
+      (a, b) => a - b,
+    );
+    const invoiceRef =
+      invoiceNumbers.length === 1
+        ? `INV-${String(invoiceNumbers[0]).padStart(3, "0")}`
+        : `INV-${String(invoiceNumbers[0]).padStart(3, "0")} – INV-${String(invoiceNumbers[invoiceNumbers.length - 1]).padStart(3, "0")}`;
+    rows.push({
+      key: `c${key}`,
+      number,
+      when: `Q${quarterLabel} ${year}`,
+      leaseYear: bucket[0].lease_year,
+      rate: null,
+      rent: round2(bucket.reduce((sum, month) => sum + month.rent, 0)),
+      serviceCharge: round2(bucket.reduce((sum, month) => sum + month.service_charge, 0)),
+      net: round2(bucket.reduce((sum, month) => sum + month.net, 0)),
+      salesTax: null,
+      total: null,
+      sharePcts: [...new Set(bucket.map((month) => month.client_share_pct))],
+      clientShare: round2(bucket.reduce((sum, month) => sum + month.client_share, 0)),
+      firmShare: round2(bucket.reduce((sum, month) => sum + month.firm_share, 0)),
+      due: true,
+      invoiceRef,
+    });
+  }
+  return rows;
+}
 
 /**
  * The Expenses tab's own content — the prototype's rent-billing workbench,
@@ -405,12 +450,7 @@ export function RentBillingPanel({
       <FormError message={editorError ?? error} />
 
       {data ? (
-        <RentSchedulePanel
-          schedule={data}
-          salesTaxPct={salesTaxPct}
-          incomeAccount={incomeAccount}
-          onBilled={reload}
-        />
+        <RentSchedulePanel schedule={data} incomeAccount={incomeAccount} onBilled={reload} />
       ) : error ? null : (
         <p className="muted">Working out the schedule…</p>
       )}
@@ -519,16 +559,14 @@ function ChangeEditor({
   );
 }
 
-/** The schedule itself: the 8 KPI tiles, the per-invoice/per-month toggle,
- *  and the table with Create bill. */
+/** The schedule itself: the per-invoice/per-month toggle and the table with
+ *  Create bill. */
 function RentSchedulePanel({
   schedule,
-  salesTaxPct,
   incomeAccount,
   onBilled,
 }: {
   schedule: RentSchedule;
-  salesTaxPct: number;
   incomeAccount: string;
   onBilled: () => void;
 }) {
@@ -550,7 +588,7 @@ function RentSchedulePanel({
 
   const rows = useMemo(() => {
     const all =
-      view === MONTH ? schedule.months.map(monthRow) : schedule.invoices.map(invoiceRow);
+      view === CAL_QUARTER ? bucketQuarters(schedule.months) : schedule.invoices.map(invoiceRow);
     return year === ALL_YEARS ? all : all.filter((row) => String(row.leaseYear) === year);
   }, [schedule.invoices, schedule.months, view, year]);
 
@@ -560,7 +598,6 @@ function RentSchedulePanel({
 
   const { terms } = schedule;
   const perInvoice = terms.months_per_invoice === 1 ? "a month" : "a period";
-  const firstInvoice = schedule.invoices[0];
 
   async function createBill(row: ScheduleRow) {
     if (!row.invoice) return;
@@ -581,9 +618,9 @@ function RentSchedulePanel({
     downloadCsv(
       `rent-schedule-${schedule.tenant_name || schedule.lease_id}-${view}.csv`,
       [
-        view === MONTH ? "Month" : "Invoice",
+        view === CAL_QUARTER ? "Quarter" : "Invoice",
         "Tenant",
-        view === MONTH ? "Period" : "Period billed in advance",
+        view === CAL_QUARTER ? "Invoice(s)" : "Period billed in advance",
         ...(view === QUARTER ? ["Rate per sqft"] : []),
         "Rent & parking",
         "Service charge",
@@ -594,9 +631,9 @@ function RentSchedulePanel({
         "SIBK share",
       ],
       rows.map((row) => [
-        view === MONTH ? row.when : `INV-${String(row.number).padStart(3, "0")}`,
+        view === CAL_QUARTER ? row.when : `INV-${String(row.number).padStart(3, "0")}`,
         schedule.tenant_name,
-        row.when,
+        view === CAL_QUARTER ? (row.invoiceRef ?? "") : row.when,
         ...(view === QUARTER ? [row.rate ?? ""] : []),
         row.rent,
         row.serviceCharge,
@@ -619,26 +656,6 @@ function RentSchedulePanel({
 
   return (
     <>
-      <Grid cols={4}>
-        <KpiCard
-          label="First invoice (incl. tax)"
-          value={firstInvoice ? formatKsh(firstInvoice.total) : "—"}
-        />
-        <KpiCard label="Total before tax" value={formatKsh(schedule.total_net)} />
-        <KpiCard
-          label={`Total sales tax (${formatPercent(salesTaxPct, salesTaxPct % 1 === 0 ? 0 : 1)})`}
-          value={formatKsh(schedule.total_sales_tax)}
-        />
-        <KpiCard label="Total incl. tax" value={formatKsh(schedule.total_gross)} />
-        <KpiCard label="Total rent & parking (shared)" value={formatKsh(schedule.total_rent)} />
-        <KpiCard
-          label="Service charge (not shared)"
-          value={formatKsh(schedule.total_service_charge)}
-        />
-        <KpiCard label="Client share of rent" value={formatKsh(schedule.total_client_share)} />
-        <KpiCard label="SIBK share of rent" value={formatKsh(schedule.total_firm_share)} />
-      </Grid>
-
       <p className="muted mt-3">
         {terms.area_sqft.toLocaleString()} sqft at {schedule.invoices[0].rate_per_sqft} a month for
         rent and parking, plus {terms.service_rate_per_sqft} a month service charge — billed{" "}
@@ -667,11 +684,11 @@ function RentSchedulePanel({
           </button>
           <button
             type="button"
-            data-active={view === MONTH}
-            aria-pressed={view === MONTH}
-            onClick={() => setView(MONTH)}
+            data-active={view === CAL_QUARTER}
+            aria-pressed={view === CAL_QUARTER}
+            onClick={() => setView(CAL_QUARTER)}
           >
-            Per month
+            Per quarter
           </button>
         </div>
 
@@ -708,8 +725,8 @@ function RentSchedulePanel({
         <table className="table table-dense">
           <thead>
             <tr>
-              <th>{view === MONTH ? "Month" : "Invoice"}</th>
-              <th>{view === MONTH ? "Period" : "Period billed in advance"}</th>
+              <th>{view === CAL_QUARTER ? "Quarter" : "Invoice"}</th>
+              <th>{view === CAL_QUARTER ? "Invoice(s)" : "Period billed in advance"}</th>
               {view === QUARTER ? (
                 <th className="text-right" title="After escalation and any captured rate change">
                   Rate / sqft
@@ -757,16 +774,14 @@ function RentSchedulePanel({
                   ) : null}
                   <tr>
                     <td className="whitespace-nowrap">
-                      {view === MONTH ? row.when : `INV-${String(row.number).padStart(3, "0")}`}
+                      {view === CAL_QUARTER ? row.when : `INV-${String(row.number).padStart(3, "0")}`}
                       {view === QUARTER && !row.due ? (
                         <span className="muted"> · upcoming</span>
                       ) : null}
                     </td>
                     <td className="whitespace-nowrap">
-                      {view === MONTH ? (
-                        <span className="muted">
-                          INV-{String(row.number).padStart(3, "0")}
-                        </span>
+                      {view === CAL_QUARTER ? (
+                        <span className="muted">{row.invoiceRef}</span>
                       ) : (
                         row.when
                       )}
@@ -834,7 +849,7 @@ function RentSchedulePanel({
           <tfoot>
             <tr className="font-semibold">
               <td colSpan={view === QUARTER ? 3 : 2}>
-                Total ({rows.length} {view === MONTH ? "months" : "invoices"})
+                Total ({rows.length} {view === CAL_QUARTER ? "quarters" : "invoices"})
               </td>
               <td className="text-right whitespace-nowrap">{formatKsh(total((r) => r.rent))}</td>
               <td className="text-right whitespace-nowrap">

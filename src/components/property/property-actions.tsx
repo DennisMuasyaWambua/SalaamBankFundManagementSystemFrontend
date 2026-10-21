@@ -9,6 +9,7 @@ import { Modal } from "@/components/ui/modal";
 import { PERMISSIONS } from "@/lib/api/endpoints";
 import { ApiError } from "@/lib/api/http";
 import {
+  addLeaseShareChange,
   createLease,
   createProperty,
   createPropertyExpense,
@@ -1457,6 +1458,87 @@ export function RecordRentPaymentAction({
           </Field>
           <Field label="Reference" full>
             <Input value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Bank reference or receipt number" />
+          </Field>
+        </FormGrid>
+        <FormError message={error} />
+      </Modal>
+    </>
+  );
+}
+
+/* ---- Change Profit Split (a lease's own rent share) ---- */
+
+function thisMonth(): string {
+  return today().slice(0, 7);
+}
+
+/**
+ * Renegotiates one lease's rent split between the client and SIBK, dated
+ * from the month it takes effect — the same dated-change pattern a private
+ * credit facility's own split uses. Only the rent divides; the service
+ * charge reimburses a cost and is never shared, whatever this is set to.
+ */
+export function ChangeLeaseSplitAction({ lease }: { lease: LeaseRow }) {
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState(String(lease.client_share_pct));
+  const [from, setFrom] = useState(thisMonth);
+  const { error, setError, pending, save } = useSave(() => setOpen(false));
+
+  const next = Number(value);
+  const valid =
+    value.trim() !== "" &&
+    Number.isFinite(next) &&
+    next >= 0 &&
+    next <= 100 &&
+    /^\d{4}-\d{2}$/.test(from);
+
+  function submit() {
+    if (!valid) {
+      return setError("Give a client share between 0 and 100, and a month to apply it from.");
+    }
+    void save(() => addLeaseShareChange(lease.id, { effective_from: from, client_share_pct: next }));
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        className="btn-secondary !py-1 !px-2"
+        onClick={(event) => {
+          event.stopPropagation();
+          setValue(String(lease.client_share_pct));
+          setFrom(thisMonth());
+          setError(null);
+          setOpen(true);
+        }}
+      >
+        Change profit split
+      </button>
+      <Modal
+        open={open}
+        onClose={() => setOpen(false)}
+        title={`Change profit split — ${lease.tenant_name}`}
+        description="Renegotiates how the rent divides between the client and SIBK, from the month named onward. Earlier months keep the split they were divided on; the service charge is never shared."
+        footer={
+          <Footer onCancel={() => setOpen(false)} onSubmit={submit} pending={pending} label="Change split" />
+        }
+      >
+        <FormGrid>
+          <Field
+            label="Client share %"
+            hint={`Currently ${formatPercent(lease.client_share_pct, 0)} client / ${formatPercent(100 - lease.client_share_pct, 0)} SIBK`}
+          >
+            <Input
+              type="number"
+              min={0}
+              max={100}
+              step="0.01"
+              value={value}
+              onChange={(event) => setValue(event.target.value)}
+            />
+          </Field>
+          <Field label="Effective from" hint="The month the new split starts applying.">
+            <Input type="month" value={from} onChange={(event) => setFrom(event.target.value)} />
           </Field>
         </FormGrid>
         <FormError message={error} />

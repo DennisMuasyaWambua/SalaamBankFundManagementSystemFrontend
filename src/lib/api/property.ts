@@ -136,3 +136,12 @@ export function uploadPropertyDocument(
 export function deletePropertyDocument(propertyID: string, documentID: string) {
   return api.delete<void>(proxy(BACKEND_ROUTES.property.propertyDocument(propertyID, documentID)));
 }
+
+/** Renegotiates a lease's rent split from the month named onward; earlier
+ *  months keep the split they were divided on. See RentScheduleTerms. */
+export function addLeaseShareChange(
+  leaseID: string,
+  payload: { effective_from: string; client_share_pct: number },
+) {
+  return api.post<LeaseRow>(proxy(BACKEND_ROUTES.property.leaseShareChanges(leaseID)), payload);
+}

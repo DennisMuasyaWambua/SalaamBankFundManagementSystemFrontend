@@ -21,6 +21,7 @@ import {
   AddPropertyAction,
   AddTenantAction,
   AddValuationAction,
+  ChangeLeaseSplitAction,
   CreateRentInvoiceAction,
   RecordRentPaymentAction,
   frequencyLabel,
@@ -304,6 +305,20 @@ const leaseColumns: Column<LeaseRow>[] = [
         ) : null}
       </span>
     ),
+  },
+  {
+    header: "Profit Split",
+    cell: (row) =>
+      row.area_sqft > 0 && row.rent_rate_per_sqft > 0
+        ? `${formatPercent(row.client_share_pct, 0)} client / ${formatPercent(100 - row.client_share_pct, 0)} SIBK`
+        : "—",
+    align: "right",
+  },
+  {
+    header: "",
+    align: "right",
+    cell: (row) =>
+      row.area_sqft > 0 && row.rent_rate_per_sqft > 0 ? <ChangeLeaseSplitAction lease={row} /> : null,
   },
 ];
 
