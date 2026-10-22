@@ -618,7 +618,25 @@ body {
 
   .card {
     box-shadow: none;
+  }
+
+  /* Keeping a whole card together is right for a small summary tile, but a
+     card wrapping a long table is the common case on a report — a general
+     ledger or a transaction listing can run to hundreds of rows, far taller
+     than a page. Avoiding a break inside it then does the opposite of what
+     was intended: the whole card, table and all, is pushed onto the next
+     page rather than split, leaving everything after the page's header a
+     blank gap the height of the page. A card with no table in it is still
+     kept whole — a KPI tile or a small client card reads badly split. */
+  .card:not(:has(table)) {
     break-inside: avoid;
+  }
+
+  /* The title and its description stay with whatever follows them rather
+     than being left alone at the foot of a page with the table starting
+     fresh on the next. */
+  .card-title {
+    break-after: avoid;
   }
 
   /* A table that scrolls sideways on screen has to print whole: left as a
@@ -634,6 +652,14 @@ body {
      left over; figures never do, since a wrapped number cannot be read. */
   .table {
     table-layout: auto;
+  }
+  .table thead {
+    display: table-header-group;
+  }
+  /* One row never splits across a page break — a row cut mid-way reads as
+     two half-rows rather than one, on either side of the break. */
+  .table tr {
+    break-inside: avoid;
   }
   .table td,
   .table th {
