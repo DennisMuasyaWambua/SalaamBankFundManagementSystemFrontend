@@ -3,6 +3,7 @@
 import { useCallback, useState } from "react";
 import { DataSourceNote } from "@/components/ui/feedback";
 import { PageHeader } from "@/components/ui/page-header";
+import { ReportLetterhead } from "@/components/reports/report-letterhead";
 import { getAccountingSummary } from "@/lib/api/accounting";
 import { formatKsh } from "@/lib/format";
 import type { AccountingSummary, LedgerAccount, TransactionType } from "@/lib/types";
@@ -86,6 +87,8 @@ export function AccountingWorkspace({
     setModalOpen(true);
   }
 
+  const activeLabel = TABS.find((item) => item.key === tab)?.label ?? "Accounting";
+
   return (
     <>
       <PageHeader
@@ -113,17 +116,31 @@ export function AccountingWorkspace({
         ))}
       </div>
 
-      {summary ? <KpiStrip summary={summary} /> : null}
+      {/*
+        Every panel's own "PDF / Print" button is a plain window.print() —
+        the print stylesheet (globals.css) hides everything on the page
+        except #print-area, so without this wrapper a printed accounting
+        panel came out entirely blank. The letterhead is screen-hidden and
+        print-only, the same way every other report in the app carries the
+        firm's mark into its PDF; see ReportLetterhead.
+      */}
+      <div id="print-area">
+        <div className="hidden print:block">
+          <ReportLetterhead reportTitle={`Accounting — ${activeLabel}`} />
+        </div>
 
-      <PanelForTab
-        key={`${tab}-${revision}`}
-        tab={tab}
-        portfolios={portfolios}
-        accounts={accounts}
-        onChanged={refresh}
-        onCapture={openCapture}
-        onOpenTab={setTab}
-      />
+        {summary ? <KpiStrip summary={summary} /> : null}
+
+        <PanelForTab
+          key={`${tab}-${revision}`}
+          tab={tab}
+          portfolios={portfolios}
+          accounts={accounts}
+          onChanged={refresh}
+          onCapture={openCapture}
+          onOpenTab={setTab}
+        />
+      </div>
 
       <TransactionModal
         key={modalType ?? "capture"}
