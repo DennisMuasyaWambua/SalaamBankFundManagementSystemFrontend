@@ -29,5 +29,12 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!api|_next/static|_next/image|favicon.ico).*)"],
+  // A static asset under /public — the logo on the signed-out login page,
+  // say — has no session of its own to carry, and without this exclusion
+  // falls through to the same redirect every other unauthenticated request
+  // gets: the browser asks for an image and is handed a login-page redirect
+  // instead, so the asset never renders signed out at all.
+  matcher: [
+    "/((?!api|_next/static|_next/image|favicon.ico|.*\\.(?:png|jpg|jpeg|gif|svg|ico|webp|avif)$).*)",
+  ],
 };

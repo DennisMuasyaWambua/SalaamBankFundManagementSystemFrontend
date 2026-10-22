@@ -1,11 +1,20 @@
+import Image from "next/image";
+
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen grid lg:grid-cols-[1.1fr_1fr]">
       <section className="hidden lg:flex flex-col justify-between p-12 text-nav-text bg-linear-to-b from-nav to-nav-deep">
         <div>
-          <div className="font-extrabold text-2xl tracking-[2px]">SALAAM</div>
-          <small className="block text-nav-muted text-[10px] tracking-[1.5px] mt-1">
-            INVESTMENT BANK • FUND MANAGEMENT
+          <Image
+            src="/salaam-logo.png"
+            alt="Salaam Investment Bank"
+            width={400}
+            height={154}
+            className="h-12 w-auto rounded"
+            priority
+          />
+          <small className="block text-nav-muted text-[10px] tracking-[1.5px] mt-2">
+            FUND MANAGEMENT
           </small>
         </div>
 

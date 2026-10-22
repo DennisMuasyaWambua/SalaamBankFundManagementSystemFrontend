@@ -2,7 +2,7 @@
 - Local:         http://localhost:3000
 - Network:       http://192.168.144.124:3000
 - Environments: .env.local
-✓ Ready in 569ms
+✓ Ready in 349ms
 node.exe : ⚠ Warning: Next.js ignored package-lock.json in C:\Users\Dennis because it is outside the current Git 
 repository (C:\Users\Dennis\Software\FundManagementFrontend).
 At line:1 char:1
@@ -13,7 +13,7 @@ At line:1 char:1
  
  To use this directory, set `turbopack.root` in your Next.js config.
 
-✓ Running next.config.ts took 375ms
+✓ Running next.config.ts took 39ms
 ⚠ The "middleware" file convention is deprecated. Please use "proxy" instead.
 
   To migrate automatically, run:
@@ -21,106 +21,89 @@ At line:1 char:1
 
   Learn more: https://nextjs.org/docs/messages/middleware-to-proxy
 
- GET /dashboard 200 in 523ms (next.js: 159ms, proxy.ts: 52ms, application-code: 313ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 645ms (next.js: 620ms, application-code: 25ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 39ms (next.js: 9ms, application-code: 30ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 25ms (next.js: 9ms, application-code: 16ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 24ms (next.js: 9ms, application-code: 15ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 25ms (next.js: 11ms, application-code: 13ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 23ms (next.js: 12ms, application-code: 11ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 40ms (next.js: 14ms, application-code: 26ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 50ms (next.js: 24ms, application-code: 25ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 30ms (next.js: 14ms, application-code: 17ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 34ms (next.js: 19ms, application-code: 16ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 51ms (next.js: 20ms, application-code: 31ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 33ms (next.js: 13ms, application-code: 20ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 45ms (next.js: 19ms, application-code: 26ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 40ms (next.js: 12ms, application-code: 28ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 33ms (next.js: 19ms, application-code: 14ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 30ms (next.js: 18ms, application-code: 11ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 35ms (next.js: 18ms, application-code: 17ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 32ms (next.js: 17ms, application-code: 16ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 30ms (next.js: 16ms, application-code: 14ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 32ms (next.js: 15ms, application-code: 17ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 39ms (next.js: 24ms, application-code: 16ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 25ms (next.js: 12ms, application-code: 13ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 35ms (next.js: 19ms, application-code: 16ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 25ms (next.js: 13ms, application-code: 12ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 34ms (next.js: 17ms, application-code: 17ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 35ms (next.js: 19ms, application-code: 16ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 23ms (next.js: 9ms, application-code: 13ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 40ms (next.js: 11ms, application-code: 29ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 28ms (next.js: 11ms, application-code: 17ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 17ms (next.js: 9ms, application-code: 8ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 23ms (next.js: 14ms, application-code: 10ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 26ms (next.js: 11ms, application-code: 16ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 39ms (next.js: 16ms, application-code: 23ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 25ms (next.js: 13ms, application-code: 12ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 38ms (next.js: 16ms, application-code: 22ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 23ms (next.js: 9ms, application-code: 14ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 26ms (next.js: 12ms, application-code: 14ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 27ms (next.js: 11ms, application-code: 16ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 28ms (next.js: 8ms, application-code: 20ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 25ms (next.js: 12ms, application-code: 14ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 20ms (next.js: 10ms, application-code: 10ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 25ms (next.js: 14ms, application-code: 11ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 20ms (next.js: 10ms, application-code: 10ms)
- GET /dashboard 200 in 61ms (next.js: 4ms, proxy.ts: 10ms, application-code: 47ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 34ms (next.js: 9ms, application-code: 24ms)
- GET /dashboard 200 in 36ms (next.js: 4ms, proxy.ts: 4ms, application-code: 28ms)
- GET /dashboard 200 in 36ms (next.js: 3ms, proxy.ts: 3ms, application-code: 30ms)
- GET /dashboard 200 in 42ms (next.js: 3ms, proxy.ts: 4ms, application-code: 36ms)
- GET /dashboard 200 in 37ms (next.js: 3ms, proxy.ts: 3ms, application-code: 30ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 33ms (next.js: 11ms, application-code: 22ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 18ms (next.js: 10ms, application-code: 8ms)
- GET /dashboard 200 in 34ms (next.js: 4ms, proxy.ts: 3ms, application-code: 27ms)
- GET /dashboard 200 in 35ms (next.js: 3ms, proxy.ts: 2ms, application-code: 30ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 18ms (next.js: 10ms, application-code: 9ms)
- GET /dashboard 200 in 35ms (next.js: 2ms, proxy.ts: 3ms, application-code: 30ms)
- GET /dashboard 200 in 40ms (next.js: 4ms, proxy.ts: 3ms, application-code: 32ms)
- GET /dashboard 200 in 35ms (next.js: 3ms, proxy.ts: 3ms, application-code: 29ms)
- GET /dashboard 200 in 42ms (next.js: 2ms, proxy.ts: 2ms, application-code: 37ms)
- GET /dashboard 200 in 43ms (next.js: 3ms, proxy.ts: 3ms, application-code: 38ms)
- GET /dashboard 200 in 33ms (next.js: 3ms, proxy.ts: 2ms, application-code: 28ms)
- GET /dashboard 200 in 41ms (next.js: 3ms, proxy.ts: 3ms, application-code: 36ms)
- GET /dashboard 200 in 34ms (next.js: 2ms, proxy.ts: 2ms, application-code: 30ms)
- GET /dashboard 200 in 35ms (next.js: 3ms, proxy.ts: 3ms, application-code: 29ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 25ms (next.js: 12ms, application-code: 14ms)
- GET /dashboard 200 in 35ms (next.js: 4ms, proxy.ts: 3ms, application-code: 29ms)
- GET /dashboard 200 in 32ms (next.js: 3ms, proxy.ts: 2ms, application-code: 27ms)
- GET /dashboard 200 in 39ms (next.js: 8ms, proxy.ts: 3ms, application-code: 29ms)
-✓ Compiled in 60ms
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 24ms (next.js: 13ms, application-code: 12ms)
-✓ Compiled in 49ms
- GET /dashboard 200 in 46ms (next.js: 6ms, proxy.ts: 3ms, application-code: 37ms)
- GET /dashboard 200 in 40ms (next.js: 6ms, proxy.ts: 3ms, application-code: 32ms)
-✓ Compiled in 51ms
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 22ms (next.js: 9ms, application-code: 13ms)
- GET /dashboard 200 in 166ms (next.js: 4ms, proxy.ts: 4ms, application-code: 158ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 36ms (next.js: 12ms, application-code: 24ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 27ms (next.js: 1.5ms, application-code: 25ms)
- GET /dashboard 200 in 160ms (next.js: 2ms, proxy.ts: 2ms, application-code: 155ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 25ms (next.js: 15ms, application-code: 11ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 11ms (next.js: 1.4ms, application-code: 10ms)
- GET /property 200 in 353ms (next.js: 23ms, proxy.ts: 2ms, application-code: 327ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 40ms (next.js: 10ms, application-code: 30ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 16ms (next.js: 1.6ms, application-code: 15ms)
- GET /api/proxy/property/leases/3900d4ac-25d6-4af8-8d18-16a904c1b44f/rent-schedule?sales_tax_pct=16 200 in 22ms (next.js: 10ms, application-code: 13ms)
- GET /api/proxy/property/leases/3900d4ac-25d6-4af8-8d18-16a904c1b44f/rent-schedule?sales_tax_pct=16 200 in 27ms (next.js: 1.4ms, application-code: 25ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 22ms (next.js: 9ms, application-code: 13ms)
- GET /custody 200 in 560ms (next.js: 485ms, proxy.ts: 4ms, application-code: 71ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 37ms (next.js: 9ms, application-code: 27ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 10ms (next.js: 1.6ms, application-code: 9ms)
- GET /admin 200 in 374ms (next.js: 131ms, proxy.ts: 1.9ms, application-code: 242ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 29ms (next.js: 12ms, application-code: 16ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 13ms (next.js: 1.3ms, application-code: 12ms)
- GET /orders 200 in 253ms (next.js: 154ms, proxy.ts: 2ms, application-code: 97ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 43ms (next.js: 10ms, application-code: 32ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 28ms (next.js: 1.5ms, application-code: 26ms)
- GET /api/proxy/orders/capture-spec 200 in 27ms (next.js: 12ms, application-code: 15ms)
- GET /api/proxy/portfolios 200 in 32ms (next.js: 10ms, application-code: 22ms)
- GET /api/proxy/custodians 200 in 54ms (next.js: 2ms, application-code: 52ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 23ms (next.js: 9ms, application-code: 14ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 17ms (next.js: 9ms, application-code: 9ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 24ms (next.js: 15ms, application-code: 9ms)
- GET /api/proxy/notifications?include_read=true&limit=25 200 in 20ms (next.js: 10ms, application-code: 9ms)
+ GET /login?next=%2Fdashboard 200 in 503ms (next.js: 254ms, proxy.ts: 4ms, application-code: 244ms)
+⨯ The requested resource isn't a valid image for /salaam-logo.png received null
+ GET /login 200 in 67ms (next.js: 5ms, proxy.ts: 7ms, application-code: 55ms)
+⨯ The requested resource isn't a valid image for /salaam-logo.png received null
+⨯ The requested resource isn't a valid image for /salaam-logo.png received null
+✓ Compiled in 123ms
+ GET /login 200 in 101ms (next.js: 15ms, proxy.ts: 30ms, application-code: 56ms)
+[browser] A tree hydrated but some attributes of the server rendered HTML didn't match the client properties. This won't 
+be patched up. This can happen if a SSR-ed Client Component used:
+
+- A server/client branch `if (typeof window !== 'undefined')`.
+- Variable input such as `Date.now()` or `Math.random()` which changes each time it's called.
+- Date formatting in a user's locale which doesn't match the server.
+- External changing data without sending a snapshot of it along with the HTML.
+- Invalid HTML tag nesting.
+
+It can also happen if the client has a browser extension installed which messes with the HTML before React loaded.
+
+https://react.dev/link/hydration-mismatch
+
+  ...
+    <ErrorBoundary errorComponent={undefined} errorStyles={undefined} errorScripts={undefined}>
+      <LoadingBoundary name="login/" loading={null}>
+        <HTTPAccessFallbackBoundary notFound={undefined} forbidden={undefined} unauthorized={undefined}>
+          <RedirectBoundary>
+            <RedirectErrorBoundary router={{...}}>
+              <InnerLayoutRouter url="/login" tree={[...]} params={{}} cacheNode={{rsc:{...}, ...}} segmentPath={[...]} 
+...>
+                <SegmentViewNode type="page" pagePath="(auth)/log...">
+                  <SegmentTrieNode>
+                  <LoginPage>
+                    <Suspense fallback={null}>
+                      <LoginForm>
+                        <div className="card">
+                          <h1>
+                          <p>
+                          <FormError>
+                          <form onSubmit={function onSubmit} className="grid gap-3">
+                            <Field label="Work email">
+                              <div className="">
+                                <label>
+                                <Input type="email" required={true} autoComplete="email" placeholder="name@salaa..." ...>
+                                  <input
+                                    type="email"
+                                    required={true}
+                                    autoComplete="email"
+                                    placeholder="name@salaaminvestments.com"
+                                    value=""
+                                    onChange={function onChange}
+                                    className={"input "}
+-                                   fdprocessedid="ioy6u7"
+                                  >
+                            <Field label="Password">
+                              <div className="">
+                                <label>
+                                <PasswordInput required={true} autoComplete="current-pa..." value="" ...>
+                                  <div className="relative">
+                                    <input
+                                      required={true}
+                                      autoComplete="current-password"
+                                      value=""
+                                      onChange={function onChange}
+                                      type="password"
+                                      className={"input pr-9 "}
+-                                     fdprocessedid="5q4r6b"
+                                    >
+                                    ...
+                            <div>
+                            <button
+                              type="submit"
+                              className="btn-primary mt-1"
+                              disabled={false}
+-                             fdprocessedid="pruqh"
+                            >
++                             Sign in
+                          ...
+                ...
+              ...
+    ...
+ 
+ POST /api/auth/login 401 in 195ms (next.js: 78ms, application-code: 117ms)
+ POST /api/auth/login 200 in 112ms (next.js: 7ms, application-code: 105ms)
+ GET /dashboard 200 in 368ms (next.js: 53ms, proxy.ts: 5ms, application-code: 310ms)
+ GET /dashboard 200 in 266ms (next.js: 7ms, proxy.ts: 4ms, application-code: 255ms)
+ GET /api/proxy/notifications?include_read=true&limit=25 200 in 584ms (next.js: 557ms, application-code: 27ms)
+ GET /api/proxy/notifications?include_read=true&limit=25 200 in 42ms (next.js: 16ms, application-code: 26ms)

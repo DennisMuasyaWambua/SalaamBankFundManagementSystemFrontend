@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
@@ -25,9 +26,16 @@ export function Sidebar({
     <aside className="fixed top-0 bottom-0 left-0 w-[255px] overflow-auto px-3 py-4 text-nav-text bg-linear-to-b from-nav to-nav-deep max-lg:w-[210px]">
       <Link href="/dashboard" className="block no-underline text-inherit">
         <div className="px-3 py-1.5">
-          <div className="font-extrabold text-xl tracking-[2px]">SALAAM</div>
-          <small className="block text-nav-muted text-[9px] tracking-[1.5px] font-medium mt-[3px]">
-            INVESTMENT BANK • FUND MANAGEMENT
+          <Image
+            src="/salaam-logo.png"
+            alt="Salaam Investment Bank"
+            width={400}
+            height={154}
+            className="h-9 w-auto rounded"
+            priority
+          />
+          <small className="block text-nav-muted text-[9px] tracking-[1.5px] font-medium mt-[6px]">
+            FUND MANAGEMENT
           </small>
         </div>
       </Link>
