@@ -49,3 +49,4 @@ At line:1 char:1
  GET /portfolios 200 in 965ms (next.js: 717ms, proxy.ts: 3ms, application-code: 244ms)
  GET /api/proxy/notifications?include_read=true&limit=25 200 in 45ms (next.js: 10ms, application-code: 34ms)
  GET /api/proxy/notifications?include_read=true&limit=25 200 in 29ms (next.js: 1.8ms, application-code: 27ms)
+ GET /api/proxy/notifications?include_read=true&limit=25 200 in 26ms (next.js: 11ms, application-code: 16ms)
