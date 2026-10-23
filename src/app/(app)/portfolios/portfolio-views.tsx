@@ -8,6 +8,7 @@ import { Card } from "@/components/ui/card";
 import { ApiErrorPanel } from "@/components/ui/feedback";
 import { Pill, StatusPill, type PillTone } from "@/components/ui/pill";
 import { DataTable, type Column } from "@/components/ui/table";
+import { SearchInput, Toolbar } from "@/components/ui/toolbar";
 import { formatMoney, shortId } from "@/lib/format";
 import type { PortfolioAllocationBreakdowns, PortfolioSummary } from "@/lib/types";
 
@@ -76,28 +77,57 @@ export function PortfolioViews({
 }) {
   const router = useRouter();
   const [view, setView] = useState<ViewMode>("table");
+  const [query, setQuery] = useState("");
   const openDetail = (row: PortfolioSummary) => router.push(`/portfolios/${row.id}`);
   // Assigned once across the whole book, so a class is the same colour on every
   // card and on the detail screen the card opens.
   const classColors = useMemo(() => buildClassColors(breakdowns), [breakdowns]);
 
+  const filtered = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return portfolios;
+    return portfolios.filter((row) =>
+      [row.name, row.client_name, row.mandate_type, row.custodian, row.legacy_reference, row.status]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+        .includes(needle),
+    );
+  }, [portfolios, query]);
+
+  const emptyMessage =
+    portfolios.length === 0
+      ? "No portfolios yet. Create one against a client to start capturing orders."
+      : "No portfolio matches this search.";
+
   return (
     <Card className="mt-3.5" action={<ViewToggle view={view} onChange={setView} />}>
       <ApiErrorPanel error={error} />
+      <Toolbar>
+        <SearchInput
+          placeholder="Search client or portfolio name, mandate, custodian…"
+          value={query}
+          onChange={setQuery}
+        />
+        <span className="muted ml-auto">
+          {filtered.length} of {portfolios.length} portfolio{portfolios.length === 1 ? "" : "s"}
+        </span>
+      </Toolbar>
       {view === "table" ? (
         <DataTable
           columns={columns}
-          rows={portfolios}
+          rows={filtered}
           rowKey={(row) => row.id}
-          empty="No portfolios yet. Create one against a client to start capturing orders."
+          empty={emptyMessage}
           onRowClick={openDetail}
         />
       ) : (
         <PortfolioCardGrid
-          portfolios={portfolios}
+          portfolios={filtered}
           breakdowns={breakdowns}
           classColors={classColors}
           onOpen={openDetail}
+          empty={emptyMessage}
         />
       )}
     </Card>
@@ -134,18 +164,16 @@ function PortfolioCardGrid({
   breakdowns,
   classColors,
   onOpen,
+  empty,
 }: {
   portfolios: PortfolioSummary[];
   breakdowns: PortfolioAllocationBreakdowns;
   classColors: Record<string, string>;
   onOpen: (row: PortfolioSummary) => void;
+  empty: string;
 }) {
   if (portfolios.length === 0) {
-    return (
-      <p className="py-8 text-center text-muted m-0">
-        No portfolios yet. Create one against a client to start capturing orders.
-      </p>
-    );
+    return <p className="py-8 text-center text-muted m-0">{empty}</p>;
   }
 
   return (
