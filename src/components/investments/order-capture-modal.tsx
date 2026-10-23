@@ -453,9 +453,13 @@ export function OrderCaptureModal({
               Gross profit = principal × rate × days held ÷ day-count basis — struck on{" "}
               <b>{dayCountBasisFor(currency)} days</b> for a placement in {currency}
               {dayCountBasisFor(currency) === 360 ? " (360 for USD)" : " (365 for every other currency)"}.
-              The custody fee above follows the custodian: Absa prices on the principal, a twelfth of
-              the annual rate each month; BOA prices on the profit each month actually earns and
-              carries no withholding, at source or final.
+              Days held is End − Start by default (the day count field below); choosing Inclusive adds
+              one more day for the end date itself. A deposit rolling over monthly from its own start
+              date — 13 December to 13 January, say — reads as one period, its whole profit credited to
+              the month it ends in, not split across the two calendar months it spans. The custody fee
+              above follows the custodian: Absa prices on the principal, a twelfth of the annual rate
+              each month; BOA prices on the profit each month actually earns and carries no
+              withholding, at source or final.
             </p>
           ) : null}
 
