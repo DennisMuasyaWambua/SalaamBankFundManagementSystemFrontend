@@ -483,7 +483,7 @@ export function JournalEntriesPanel({
     { header: "Narration", cell: (row) => row.narration || "—" },
     { header: "Debit", cell: (row) => accountLabel(accounts, row.debit_account) },
     { header: "Credit", cell: (row) => accountLabel(accounts, row.credit_account) },
-    { header: "Amount", align: "right", cell: (row) => formatKsh(row.base_amount) },
+    { header: "Amount", align: "right", cell: (row) => amountLabel(row.amount, row.currency) },
     { header: "Prepared", cell: (row) => row.maker_name || "—" },
     { header: "Status", cell: (row) => <StatusPill status={row.status} /> },
     {
