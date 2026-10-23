@@ -245,6 +245,25 @@ export function updateFacilityProfitSplit(
   });
 }
 
+/**
+ * Renegotiates a fixed deposit's own profit rate, dated from the month it
+ * takes effect (YYYY-MM) — a monthly-rollover Wakala placement repriced
+ * between legs without being closed out and raised afresh each time.
+ * Months before the change keep the rate they were struck at.
+ */
+export function addFixedDepositRateChange(orderID: string, ratePct: number, effectiveFrom: string) {
+  return api.post<Order>(APP_ROUTES.proxy(BACKEND_ROUTES.orders.rateChanges(orderID)), {
+    rate_pct: ratePct,
+    effective_from: effectiveFrom,
+  });
+}
+
+/** Drops one dated rate change; that month onward reverts to the rate in
+ *  force immediately before it. */
+export function removeFixedDepositRateChange(orderID: string, month: string) {
+  return api.delete<Order>(APP_ROUTES.proxy(BACKEND_ROUTES.orders.rateChange(orderID, month)));
+}
+
 export function assignRole(userID: number, role: string) {
   return api.patch<User>(APP_ROUTES.proxy(BACKEND_ROUTES.admin.assignRole(userID)), { role });
 }

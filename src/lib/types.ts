@@ -1120,8 +1120,13 @@ export interface SukukOrderDetail {
 export interface ProfitScheduleTerms {
   withholding_tax_pct: number;
   final_withholding_tax_pct: number;
-  /** Per annum on the principal, charged a twelfth each month. */
+  /** Per annum on the principal, charged a twelfth each month — or, on the
+   *  profit basis, a share of the month's own gross profit. Which one this
+   *  means is named by custody_fee_basis. */
   custody_fee_pct: number;
+  /** "principal" (every custodian but one) or "profit" (BOA, which prices
+   *  its own custody fee on what the month actually earned). */
+  custody_fee_basis: "principal" | "profit";
   /** Charged on the custody fee. */
   excise_duty_pct: number;
   /** Charged on the custody fee plus the excise duty on it. */
@@ -1130,7 +1135,17 @@ export interface ProfitScheduleTerms {
   /** 360 for a USD placement, 365 for everything else. */
   day_count_basis: number;
   day_count: "exclusive" | "inclusive";
+  /** A renegotiated profit rate, dated from the month it takes effect.
+   *  Earlier months keep the rate they were struck at. */
+  rate_changes?: FixedDepositRateChange[];
   overridden: boolean;
+}
+
+/** One renegotiation of a fixed deposit's own profit rate — the same
+ *  dated-change shape a lease's rent rate uses. */
+export interface FixedDepositRateChange {
+  effective_from: string;
+  rate_pct: number;
 }
 
 /** What one month, or a run of them, comes to. */

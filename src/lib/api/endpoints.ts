@@ -267,6 +267,10 @@ export const BACKEND_ROUTES = {
     closeFacility: (id: string) => `/api/orders/${id}/close-facility`, // orders:create
     /** Changes how a facility's profit divides, for what is not yet collected. */
     facilityProfitSplit: (id: string) => `/api/orders/${id}/profit-split`, // orders:create
+    /** Renegotiates a fixed deposit's own profit rate, dated from the month
+     *  it takes effect — a monthly rollover's own rate change. */
+    rateChanges: (id: string) => `/api/orders/${id}/rate-changes`, // orders:create
+    rateChange: (id: string, month: string) => `/api/orders/${id}/rate-changes/${month}`, // orders:create
     delete: (id: string) => `/api/orders/${id}`, // orders:approve
     documents: (id: string) => `/api/orders/${id}/documents`, // orders:read / orders:create
     document: (id: string, documentID: string) =>

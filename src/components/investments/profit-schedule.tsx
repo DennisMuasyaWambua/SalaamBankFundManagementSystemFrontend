@@ -3,15 +3,17 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Money } from "@/components/currency/currency-switcher";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
-import { FormError, FormSuccess } from "@/components/ui/form";
+import { FormError, FormSuccess, Input } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
 import { Pill } from "@/components/ui/pill";
 import { PERMISSIONS } from "@/lib/api/endpoints";
 import { ApiError } from "@/lib/api/http";
 import {
+  addFixedDepositRateChange,
   fetchClientFixedDepositSchedule,
   fetchProfitSchedule,
   pushFixedDepositProfit,
+  removeFixedDepositRateChange,
 } from "@/lib/api/operations";
 import { useAuth } from "@/lib/auth/auth-context";
 import { formatDate, formatMoney, formatPercent } from "@/lib/format";
@@ -119,9 +121,11 @@ function columnsFor(
       figure(`WHT final${at(terms?.final_withholding_tax_pct)}`, (f) => f.final_withholding_tax, {
         title: "The final withholding tax due to KRA on the same gross profit",
       }),
-      figure("Custody fee", (f) => f.custody_fee, {
+      figure(`Custody fee${at(terms?.custody_fee_pct, 2)}`, (f) => f.custody_fee, {
         title:
-          "Charged on the principal, a twelfth of the annual fee each month — except the final month of the term, which is fee-exempt",
+          terms?.custody_fee_basis === "profit"
+            ? "Charged on the profit each month actually earns, not the principal — except the final month of the term, which is fee-exempt"
+            : "Charged on the principal, a twelfth of the annual fee each month — except the final month of the term, which is fee-exempt",
       }),
       figure(`Excise${at(terms?.excise_duty_pct)}`, (f) => f.excise_duty, {
         title: "On the custody fee, not on the profit",
@@ -329,18 +333,35 @@ export function ProfitScheduleTable({
 
 /** The rates the schedule was worked out under, stated rather than assumed. */
 function TermsNote({ terms, currency }: { terms: ProfitScheduleTerms; currency?: string }) {
+  const noWithholding = terms.withholding_tax_pct === 0 && terms.final_withholding_tax_pct === 0;
   return (
     <p className="muted mt-0">
       Gross profit = principal × rate × days held ÷ {terms.day_count_basis}
-      {currency ? ` (${currency})` : ""} · withholding {formatPercent(terms.withholding_tax_pct, 0)} at
-      source and {formatPercent(terms.final_withholding_tax_pct, 0)} final · custody fee{" "}
-      {formatPercent(terms.custody_fee_pct, 2)} p.a. (waived in the final month of the term) with
-      excise {formatPercent(terms.excise_duty_pct, 0)} on it and VAT {formatPercent(terms.vat_pct, 0)}{" "}
-      on the two together · client takes{" "}
+      {currency ? ` (${currency})` : ""} ·{" "}
+      {noWithholding
+        ? "no withholding at source or final — what is paid over is already final"
+        : `withholding ${formatPercent(terms.withholding_tax_pct, 0)} at source and ${formatPercent(terms.final_withholding_tax_pct, 0)} final`}{" "}
+      · custody fee {formatPercent(terms.custody_fee_pct, 2)}{" "}
+      {terms.custody_fee_basis === "profit"
+        ? "of the profit each month earns"
+        : "p.a. on the principal, a twelfth a month"}{" "}
+      (waived in the final month of the term) with excise {formatPercent(terms.excise_duty_pct, 0)} on
+      it and VAT {formatPercent(terms.vat_pct, 0)} on the two together · client takes{" "}
       {formatPercent(terms.client_share_pct, 0)} of the net.{" "}
       {terms.day_count === "inclusive"
         ? "Days are counted inclusive of the first."
         : "Days held in a month are end − start."}{" "}
+      {terms.rate_changes && terms.rate_changes.length > 0 ? (
+        <>
+          <b>Rate renegotiated</b>
+          {terms.rate_changes.map((change) => (
+            <span key={change.effective_from}>
+              {" · "}from {change.effective_from} {formatPercent(change.rate_pct, 2)}
+            </span>
+          ))}
+          . Months before each change keep the rate they were struck at.{" "}
+        </>
+      ) : null}
       {terms.overridden ? (
         <Pill tone="amber">On this placement&rsquo;s own terms</Pill>
       ) : (
@@ -356,15 +377,21 @@ export function DepositProfitSchedule({
   schedule,
   onPush,
   pushingPeriod,
+  onChanged,
 }: {
   schedule: FixedDepositProfitSchedule;
   /** Omit on a read-only view — the client's combined schedule, say. */
   onPush?: (period: string) => void;
   pushingPeriod?: string | null;
+  /** Called once a rate change lands, so the caller can reload the
+   *  schedule. Omit on a read-only view, which hides the editor entirely. */
+  onChanged?: () => void;
 }) {
+  const { can } = useAuth();
   const currency = schedule.currency || "USD";
   const money = inCurrency(currency);
   const text = (value: number) => formatMoney(value, currency);
+  const canRenegotiate = onChanged && can(PERMISSIONS.ordersCreate) && schedule.status === "APPROVED";
   return (
     <>
       <Grid cols={4}>
@@ -395,6 +422,13 @@ export function DepositProfitSchedule({
 
       <Card className="mt-3.5" title="How the profit is worked out">
         <TermsNote terms={schedule.terms} currency={schedule.currency} />
+        {canRenegotiate ? (
+          <RateChangeEditor
+            orderID={schedule.order_id}
+            changes={schedule.terms.rate_changes ?? []}
+            onChanged={onChanged}
+          />
+        ) : null}
         <ProfitScheduleTable
           months={schedule.months}
           total={schedule.total}
@@ -406,6 +440,94 @@ export function DepositProfitSchedule({
         />
       </Card>
     </>
+  );
+}
+
+/** The current month, as YYYY-MM — what a rate change defaults to taking
+ *  effect from, the ordinary case: a rollover agreed now. */
+function thisMonth(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+}
+
+/**
+ * Renegotiates a placement's own profit rate, dated from the month it takes
+ * effect — a monthly-rollover Wakala deposit repriced between legs without
+ * being closed out and raised afresh each time. Sits inline above the
+ * schedule rather than behind a button, the same way a lease's own rent-rate
+ * editor does.
+ */
+function RateChangeEditor({
+  orderID,
+  changes,
+  onChanged,
+}: {
+  orderID: string;
+  changes: Array<{ effective_from: string; rate_pct: number }>;
+  onChanged: () => void;
+}) {
+  const [month, setMonth] = useState(thisMonth);
+  const [rate, setRate] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function run(action: () => Promise<unknown>) {
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+      onChanged();
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "The rate could not be changed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function add() {
+    const value = Number(rate);
+    if (!month || rate.trim() === "" || !Number.isFinite(value) || value < 0) {
+      setError("Enter a month and a rate that isn't negative.");
+      return;
+    }
+    void run(() => addFixedDepositRateChange(orderID, value, month)).then(() => setRate(""));
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 mb-3 text-[11px]">
+      <b>Renegotiate the rate</b>
+      <span className="muted">from month</span>
+      <Input type="month" className="!w-auto" value={month} onChange={(event) => setMonth(event.target.value)} />
+      <Input
+        type="number"
+        step="0.01"
+        min={0}
+        className="!w-28"
+        placeholder="New rate %"
+        value={rate}
+        onChange={(event) => setRate(event.target.value)}
+      />
+      <button type="button" className="btn-secondary !py-1 !px-2" disabled={busy} onClick={add}>
+        Add
+      </button>
+      {changes.map((change) => (
+        <span key={change.effective_from} className="inline-flex items-center gap-1">
+          <Pill tone="grey">
+            From {change.effective_from} → {formatPercent(change.rate_pct, 2)}
+          </Pill>
+          <button
+            type="button"
+            className="text-negative border-0 bg-transparent cursor-pointer"
+            title="Remove"
+            disabled={busy}
+            onClick={() => void run(() => removeFixedDepositRateChange(orderID, change.effective_from))}
+          >
+            ×
+          </button>
+        </span>
+      ))}
+      {error ? <span className="text-negative">{error}</span> : null}
+    </div>
   );
 }
 
@@ -606,6 +728,13 @@ export function ClientProfitSchedule({
                 {open ? (
                   <div className="mt-3">
                     <TermsNote terms={deposit.terms} currency={deposit.currency} />
+                    {canPush && onPushed ? (
+                      <RateChangeEditor
+                        orderID={deposit.order_id}
+                        changes={deposit.terms.rate_changes ?? []}
+                        onChanged={onPushed}
+                      />
+                    ) : null}
                     <ProfitScheduleTable
                       months={deposit.months}
                       total={deposit.total}
@@ -742,6 +871,7 @@ export function DepositProfitScheduleButton({
             schedule={data}
             onPush={canPush ? onPush : undefined}
             pushingPeriod={pushingPeriod}
+            onChanged={() => setReloadKey((key) => key + 1)}
           />
         ) : error ? null : (
           <p className="muted">Working out the schedule…</p>

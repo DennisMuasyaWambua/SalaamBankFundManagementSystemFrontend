@@ -27,23 +27,53 @@ const CURRENCIES = ["USD", "KES", "GBP", "EUR"];
  *  services/order_capture.go. */
 const CUSTODY_FEE_CLASSES = new Set(["fixed deposit", "private credit"]);
 
+/** The exact option text services/order_capture.go offers for a fixed
+ *  deposit's custody fee basis — must match verbatim, since the field
+ *  renders as a plain &lt;select&gt; with no value distinct from its label. */
+const CUSTODY_BASIS_PRINCIPAL = "Principal (% p.a.)";
+const CUSTODY_BASIS_PROFIT = "Profit (% of profit earned)";
+
 /**
- * The custody fee a bank actually charges, where the firm has negotiated one
- * — Absa and BOA quote a flat rate rather than the firm's own standard
- * (0.1% p.a. on a deposit's principal, 1% of profit on a facility), so
- * picking either one as the custodian carries its own rate onto the order.
+ * The terms a bank actually charges, where the firm has negotiated them —
+ * Absa and BOA quote their own rather than the firm's standard terms, so
+ * picking either one as the custodian carries its own terms onto the order.
  * Matched the same way the ledger itself resolves a custody cash account —
  * see cashAccountFor in services/accounting.go — so a name that posts to
- * Absa's or BOA's account also prices at their fee.
+ * Absa's or BOA's account also prices at their terms.
+ *
+ * Only a fixed deposit carries a basis and a withholding treatment of its
+ * own — a facility's custody fee is always a share of the profit it earns,
+ * never a rate on its principal, and it carries no withholding concept at
+ * all — so those are left unset for a class that has no field to carry them.
  */
-const CUSTODY_FEE_BY_BANK: Array<{ matches: (name: string) => boolean; pct: number }> = [
-  { matches: (name) => name.includes("absa"), pct: 0.1 },
-  { matches: (name) => name.includes("boa") || name.includes("bank of africa"), pct: 1 },
+interface CustodyTerms {
+  pct: number;
+  basis?: typeof CUSTODY_BASIS_PRINCIPAL | typeof CUSTODY_BASIS_PROFIT;
+  withholdingTaxPct?: number;
+  finalWithholdingTaxPct?: number;
+}
+
+const CUSTODY_TERMS_BY_BANK: Array<{ matches: (name: string) => boolean; terms: CustodyTerms }> = [
+  { matches: (name) => name.includes("absa"), terms: { pct: 0.1, basis: CUSTODY_BASIS_PRINCIPAL } },
+  {
+    matches: (name) => name.includes("boa") || name.includes("bank of africa"),
+    // BOA prices its own custody fee on the profit a month actually earns,
+    // not a twelfth of an annual rate on the principal, and carries no
+    // withholding of either kind: what it pays over is already final.
+    terms: { pct: 1, basis: CUSTODY_BASIS_PROFIT, withholdingTaxPct: 0, finalWithholdingTaxPct: 0 },
+  },
 ];
 
-function custodyFeeFor(custodianName: string): number | null {
+function custodyTermsFor(custodianName: string): CustodyTerms | null {
   const name = custodianName.toLowerCase();
-  return CUSTODY_FEE_BY_BANK.find((bank) => bank.matches(name))?.pct ?? null;
+  return CUSTODY_TERMS_BY_BANK.find((bank) => bank.matches(name))?.terms ?? null;
+}
+
+/** 360 for a USD placement, 365 for everything else — the day-count basis
+ *  a fixed deposit's gross profit is struck on; see
+ *  services/fixed_deposit_profit.go. */
+function dayCountBasisFor(currency: string): number {
+  return currency.trim().toUpperCase() === "USD" ? 360 : 365;
 }
 
 /** Stands in until the service answers, and for a class it does not describe. */
@@ -167,6 +197,20 @@ export function OrderCaptureModal({
   // not be one this class deals in at all.
   const side = spec.sides.includes(selectedSide) ? selectedSide : spec.sides[0];
 
+  /** The fields a custodian's own terms touch on the class actually
+   *  selected — a facility has no basis or withholding fields to set, a
+   *  deposit has both. */
+  function custodyFieldsFor(assetClass: string, terms: CustodyTerms): Record<string, string> {
+    const fields: Record<string, string> = { custody_fee_pct: String(terms.pct) };
+    if (assetClass.trim().toLowerCase() !== "fixed deposit") return fields;
+    if (terms.basis) fields.custody_fee_basis = terms.basis;
+    if (terms.withholdingTaxPct !== undefined) fields.withholding_tax_pct = String(terms.withholdingTaxPct);
+    if (terms.finalWithholdingTaxPct !== undefined) {
+      fields.final_withholding_tax_pct = String(terms.finalWithholdingTaxPct);
+    }
+    return fields;
+  }
+
   function onAssetChange(next: string) {
     setSelectedAsset(next);
     // The detail belongs to the class it was captured under; carrying it
@@ -175,23 +219,24 @@ export function OrderCaptureModal({
     // A custodian already chosen still prices the same way under the new
     // class, where that class even has a custody fee of its own to price.
     if (counterparty && CUSTODY_FEE_CLASSES.has(next.trim().toLowerCase())) {
-      const fee = custodyFeeFor(counterparty);
-      if (fee !== null) {
-        setDetails((current) => ({ ...current, custody_fee_pct: String(fee) }));
+      const terms = custodyTermsFor(counterparty);
+      if (terms) {
+        setDetails((current) => ({ ...current, ...custodyFieldsFor(next, terms) }));
       }
     }
   }
 
-  /** Setting the custodian also prices the custody fee at whatever that bank
-   *  actually charges, on a class that carries one — see custodyFeeFor.
-   *  Picking a custodian with no rate on file leaves the field as it stood,
-   *  so a fee typed by hand for an unlisted bank is never overwritten. */
+  /** Setting the custodian also prices the custody fee — and, on a fixed
+   *  deposit, its basis and withholding treatment — at whatever that bank
+   *  actually charges; see custodyTermsFor. Picking a custodian with no
+   *  terms on file leaves the fields as they stood, so anything typed by
+   *  hand for an unlisted bank is never overwritten. */
   function chooseCustodian(name: string) {
     setCounterparty(name);
     if (!CUSTODY_FEE_CLASSES.has(selectedAsset.trim().toLowerCase())) return;
-    const fee = custodyFeeFor(name);
-    if (fee !== null) {
-      setDetails((current) => ({ ...current, custody_fee_pct: String(fee) }));
+    const terms = custodyTermsFor(name);
+    if (terms) {
+      setDetails((current) => ({ ...current, ...custodyFieldsFor(selectedAsset, terms) }));
     }
   }
 
@@ -401,6 +446,17 @@ export function OrderCaptureModal({
             <div className="sm:col-span-2 label border-t border-line pt-3">
               {spec.asset_class} terms
             </div>
+          ) : null}
+
+          {selectedAsset.trim().toLowerCase() === "fixed deposit" ? (
+            <p className="sm:col-span-2 text-[11px] text-gray-600 bg-[#f7faf9] border border-[#dce9e6] rounded-md px-3 py-2 -mt-2 mb-0">
+              Gross profit = principal × rate × days held ÷ day-count basis — struck on{" "}
+              <b>{dayCountBasisFor(currency)} days</b> for a placement in {currency}
+              {dayCountBasisFor(currency) === 360 ? " (360 for USD)" : " (365 for every other currency)"}.
+              The custody fee above follows the custodian: Absa prices on the principal, a twelfth of
+              the annual rate each month; BOA prices on the profit each month actually earns and
+              carries no withholding, at source or final.
+            </p>
           ) : null}
 
           {spec.fields.flatMap((field) => {
