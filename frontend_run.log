@@ -24,3 +24,6 @@ At line:1 char:1
  GET /asset-classes/wakala-fd 200 in 1727ms (next.js: 1356ms, proxy.ts: 50ms, application-code: 320ms)
  GET /api/proxy/notifications?include_read=true&limit=25 200 in 647ms (next.js: 620ms, application-code: 28ms)
  GET /api/proxy/notifications?include_read=true&limit=25 200 in 23ms (next.js: 11ms, application-code: 12ms)
+ GET /api/proxy/orders/9a34e844-7a75-4430-a99e-a354102ce6d7/profit-schedule 200 in 29ms (next.js: 9ms, application-code: 20ms)
+ GET /api/proxy/notifications?include_read=true&limit=25 200 in 27ms (next.js: 10ms, application-code: 17ms)
+ GET /api/proxy/notifications?include_read=true&limit=25 200 in 26ms (next.js: 11ms, application-code: 15ms)
