@@ -50,3 +50,4 @@ At line:1 char:1
  GET /api/proxy/notifications?include_read=true&limit=25 200 in 45ms (next.js: 10ms, application-code: 34ms)
  GET /api/proxy/notifications?include_read=true&limit=25 200 in 29ms (next.js: 1.8ms, application-code: 27ms)
  GET /api/proxy/notifications?include_read=true&limit=25 200 in 26ms (next.js: 11ms, application-code: 16ms)
+ GET /api/proxy/notifications?include_read=true&limit=25 200 in 24ms (next.js: 10ms, application-code: 13ms)
