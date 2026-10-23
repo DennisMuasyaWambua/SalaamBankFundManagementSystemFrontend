@@ -14,6 +14,7 @@ import { Card, Grid, KpiCard } from "@/components/ui/card";
 import { Pill, StatusPill } from "@/components/ui/pill";
 import { Field, FormGrid, Select } from "@/components/ui/form";
 import { DataTable, type Column } from "@/components/ui/table";
+import { SearchInput, Toolbar } from "@/components/ui/toolbar";
 import { downloadCsv } from "@/lib/csv";
 import { formatDate, formatMoney, formatPercent, shortId } from "@/lib/format";
 import type {
@@ -76,6 +77,14 @@ function CashByCustodian({
   balances: CustodianCashBalance[];
 }) {
   const { currency } = useCurrency();
+  const [query, setQuery] = useState("");
+
+  const filtered = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return balances;
+    return balances.filter((row) => row.custodian.toLowerCase().includes(needle));
+  }, [balances, query]);
+
   return (
     <>
       <Grid cols={2}>
@@ -88,11 +97,17 @@ function CashByCustodian({
           less what approved orders have put to work. The statements below are the ledger these
           figures are checked against, not what they are built from.
         </p>
+        <Toolbar>
+          <SearchInput placeholder="Search custodian…" value={query} onChange={setQuery} />
+          <span className="muted ml-auto">
+            {filtered.length} of {balances.length} custodian{balances.length === 1 ? "" : "s"}
+          </span>
+        </Toolbar>
         <DataTable
           columns={custodianBalanceColumns(currency)}
-          rows={balances}
+          rows={filtered}
           rowKey={(row) => row.custodian_id || row.custodian}
-          empty="No custodian holds any cash."
+          empty={balances.length === 0 ? "No custodian holds any cash." : "No custodian matches this search."}
         />
       </Card>
       {summary.cash_statements && summary.cash_statements.length > 0 ? (
@@ -125,6 +140,7 @@ function PlacementsDetail({ summary }: { summary: AssetClassSummary }) {
   const { currency } = useCurrency();
   const [clientID, setClientID] = useState(ALL);
   const [custodianID, setCustodianID] = useState(ALL);
+  const [query, setQuery] = useState("");
   const normalisedClass = summary.asset_class.trim().toLowerCase();
   const schedulable = normalisedClass === FIXED_DEPOSIT;
   const sukuk = normalisedClass === SUKUK;
@@ -165,18 +181,23 @@ function PlacementsDetail({ summary }: { summary: AssetClassSummary }) {
     return [...seen.entries()].sort((a, b) => a[1].localeCompare(b[1]));
   }, [summary.placements]);
 
-  const filtered = useMemo(
-    () =>
-      summary.placements.filter(
-        (row) =>
-          (clientID === ALL || row.client_id === clientID) &&
-          (custodianID === ALL || row.custodian_id === custodianID),
-      ),
-    [summary.placements, clientID, custodianID],
-  );
+  const filtered = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return summary.placements.filter(
+      (row) =>
+        (clientID === ALL || row.client_id === clientID) &&
+        (custodianID === ALL || row.custodian_id === custodianID) &&
+        (!needle ||
+          [row.portfolio_name, row.client_name, row.custodian, row.counterparty, row.instrument_id]
+            .filter(Boolean)
+            .join(" ")
+            .toLowerCase()
+            .includes(needle)),
+    );
+  }, [summary.placements, clientID, custodianID, query]);
 
   const filteredTotalKES = filtered.reduce((total, row) => total + row.amount_kes, 0);
-  const filtering = clientID !== ALL || custodianID !== ALL;
+  const filtering = clientID !== ALL || custodianID !== ALL || query.trim() !== "";
 
   return (
     <>
@@ -237,6 +258,17 @@ function PlacementsDetail({ summary }: { summary: AssetClassSummary }) {
         title="Placements"
         action={sukuk ? <span className="muted">Open a sukuk to see its pricing sheet</span> : null}
       >
+        <Toolbar>
+          <SearchInput
+            placeholder="Search portfolio, client, custodian, counterparty…"
+            value={query}
+            onChange={setQuery}
+          />
+          <span className="muted ml-auto">
+            {filtered.length} of {summary.placements.length} placement
+            {summary.placements.length === 1 ? "" : "s"}
+          </span>
+        </Toolbar>
         <DataTable
           columns={placementColumns(currency, schedulable, sukuk, facility)}
           rows={filtered}
@@ -363,6 +395,7 @@ function PrivateCreditDetail({
   const { currency } = useCurrency();
   const [clientID, setClientID] = useState(ALL);
   const [custodianID, setCustodianID] = useState(ALL);
+  const [query, setQuery] = useState("");
 
   const clients = useMemo(() => {
     const seen = new Map<string, string>();
@@ -380,17 +413,22 @@ function PrivateCreditDetail({
     return [...seen.entries()].sort((a, b) => a[1].localeCompare(b[1]));
   }, [book.facilities]);
 
-  const facilities = useMemo(
-    () =>
-      book.facilities.filter(
-        (row) =>
-          (clientID === ALL || row.client_id === clientID) &&
-          (custodianID === ALL || row.custodian_id === custodianID),
-      ),
-    [book.facilities, clientID, custodianID],
-  );
+  const facilities = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return book.facilities.filter(
+      (row) =>
+        (clientID === ALL || row.client_id === clientID) &&
+        (custodianID === ALL || row.custodian_id === custodianID) &&
+        (!needle ||
+          [row.counterparty, row.instrument_id, row.client_name, row.custodian, row.order_number, row.structure]
+            .filter(Boolean)
+            .join(" ")
+            .toLowerCase()
+            .includes(needle)),
+    );
+  }, [book.facilities, clientID, custodianID, query]);
 
-  const filtering = clientID !== ALL || custodianID !== ALL;
+  const filtering = clientID !== ALL || custodianID !== ALL || query.trim() !== "";
   const sum = (pick: (row: PrivateCreditFacility) => number) =>
     Math.round(facilities.reduce((total, row) => total + pick(row), 0) * 100) / 100;
 
@@ -503,6 +541,17 @@ function PrivateCreditDetail({
           </div>
         }
       >
+        <Toolbar>
+          <SearchInput
+            placeholder="Search facility, client, custodian, order…"
+            value={query}
+            onChange={setQuery}
+          />
+          <span className="muted ml-auto">
+            {facilities.length} of {book.facilities.length} facilit
+            {book.facilities.length === 1 ? "y" : "ies"}
+          </span>
+        </Toolbar>
         <DataTable
           columns={facilityColumns}
           rows={facilities}
