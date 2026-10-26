@@ -368,6 +368,15 @@ export const BACKEND_ROUTES = {
       return `/api/reports/portfolios/profit${suffix ? `?${suffix}` : ""}`; // reports:generate
     },
   },
+  /** The CMA Risk-Based Capital Adequacy return. */
+  cma: {
+    list: "/api/reports/cma", // cma_reports:read
+    create: "/api/reports/cma", // cma_reports:write
+    detail: (id: string) => `/api/reports/cma/${id}`, // cma_reports:read
+    update: (id: string) => `/api/reports/cma/${id}`, // cma_reports:write
+    approve: (id: string) => `/api/reports/cma/${id}/approve`, // cma_reports:approve
+    export: (id: string) => `/api/reports/cma/${id}/export`, // cma_reports:read
+  },
   admin: {
     users: "/api/admin/users", // admin:users
     assignRole: (userID: number) => `/api/admin/users/${userID}/role`, // admin:users
@@ -451,6 +460,10 @@ export const PERMISSIONS = {
   portfoliosAssign: "portfolios:assign",
   portfoliosPartialApprove: "portfolios:partial_approve",
   portfoliosLegacyImport: "portfolios:legacy_import",
+
+  cmaReportsRead: "cma_reports:read",
+  cmaReportsWrite: "cma_reports:write",
+  cmaReportsApprove: "cma_reports:approve",
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];

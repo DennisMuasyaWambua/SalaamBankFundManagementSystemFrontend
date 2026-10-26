@@ -3506,3 +3506,77 @@ export interface NotificationList {
   unread: number;
   notifications: Notification[];
 }
+
+/**
+ * The CMA Risk-Based Capital Adequacy return: SIBK's own corporate financial
+ * statements and the three capital-adequacy checks the regulator reads off
+ * them — a different ledger from the client/fund investment chart of
+ * accounts this app otherwise tracks, which is why a report is a free list
+ * of labelled lines rather than a roll-up of the general ledger.
+ */
+export type CMAReportSection =
+  | "INCOME"
+  | "EXPENSE"
+  | "BELOW_OPERATING"
+  | "NON_CURRENT_ASSET"
+  | "CURRENT_ASSET"
+  | "NON_CURRENT_LIABILITY"
+  | "CURRENT_LIABILITY";
+
+export interface CMAReportLine {
+  id: string;
+  report_id: string;
+  section: CMAReportSection | string;
+  label: string;
+  amount: number;
+  sort_order: number;
+}
+
+export interface CMAReport {
+  id: string;
+  period_end: string;
+  prior_period_id?: string | null;
+  share_capital: number;
+  opening_retained_earnings: number;
+  prepared_by_user_id: number;
+  prepared_by_name: string;
+  prepared_by_title: string;
+  approved_by_user_id?: number | null;
+  approved_by_name?: string;
+  approved_by_title?: string;
+  approved_at?: string | null;
+  status: "DRAFT" | "APPROVED" | string;
+  lines: CMAReportLine[];
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface CMAReportFigures {
+  total_income: number;
+  total_expenses: number;
+  net_operating_income: number;
+  net_income: number;
+  total_non_current_assets: number;
+  total_current_assets: number;
+  total_assets: number;
+  retained_earnings: number;
+  total_shareholders_funds: number;
+  total_non_current_liabilities: number;
+  total_current_liabilities: number;
+  total_equity_and_liabilities: number;
+  balanced: boolean;
+  paid_up_capital: number;
+  minimum_capital_required: number;
+  capital_excess: number;
+  minimum_shareholders_funds_required: number;
+  shareholders_funds_excess: number;
+  liquid_capital: number;
+  minimum_liquid_capital_required: number;
+  liquid_capital_excess: number;
+}
+
+export interface CMAReportView extends CMAReport {
+  figures: CMAReportFigures;
+  prior?: CMAReport | null;
+  prior_figures?: CMAReportFigures | null;
+}
