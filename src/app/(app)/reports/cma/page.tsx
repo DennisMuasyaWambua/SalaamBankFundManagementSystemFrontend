@@ -1,14 +1,12 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { Card } from "@/components/ui/card";
 import { ApiErrorPanel, DataSourceNote } from "@/components/ui/feedback";
 import { PageHeader } from "@/components/ui/page-header";
-import { DataTable, type Column } from "@/components/ui/table";
 import { CreateCMAReportModal } from "@/components/reports/create-cma-report-modal";
 import { BACKEND_ROUTES } from "@/lib/api/endpoints";
 import { getFromBackend } from "@/lib/api/server";
-import { formatDate } from "@/lib/format";
 import type { CMAReport } from "@/lib/types";
+import { CMAReportsTable } from "./cma-reports-table";
 
 export const metadata: Metadata = { title: "CMA Capital Adequacy | Salaam Fund Management" };
 
@@ -42,26 +40,8 @@ export default async function CMAReportsPage() {
       <ApiErrorPanel error={reports.error} />
 
       <Card title="Periods on file" action={<CreateCMAReportModal />}>
-        <DataTable
-          columns={columns}
-          rows={reports.data ?? []}
-          rowKey={(row) => row.id}
-          empty="No CMA report has been opened yet."
-        />
+        <CMAReportsTable reports={reports.data ?? []} />
       </Card>
     </>
   );
 }
-
-const columns: Column<CMAReport>[] = [
-  {
-    header: "Period end",
-    cell: (row) => <Link href={`/reports/cma/${row.id}`}>{formatDate(row.period_end)}</Link>,
-  },
-  { header: "Status", cell: (row) => row.status },
-  { header: "Prepared by", cell: (row) => `${row.prepared_by_name} (${row.prepared_by_title})` },
-  {
-    header: "Approved by",
-    cell: (row) => (row.approved_by_name ? `${row.approved_by_name} (${row.approved_by_title})` : "—"),
-  },
-];
