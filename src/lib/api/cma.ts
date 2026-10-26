@@ -56,6 +56,12 @@ export function approveCMAReport(
   return api.post<CMAReport>(APP_ROUTES.proxy(BACKEND_ROUTES.cma.approve(id)), payload);
 }
 
+/** POST /api/reports/cma/{id}/reopen — returns an approved period to draft
+ *  so a mistake can be corrected before it is resubmitted. */
+export function reopenCMAReport(id: string) {
+  return api.post<CMAReport>(APP_ROUTES.proxy(BACKEND_ROUTES.cma.reopen(id)), {});
+}
+
 export function cmaReportExportURL(id: string) {
   return APP_ROUTES.proxy(BACKEND_ROUTES.cma.export(id));
 }

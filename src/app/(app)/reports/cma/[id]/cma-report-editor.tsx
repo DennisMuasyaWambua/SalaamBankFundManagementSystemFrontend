@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
 import { FormError, Input } from "@/components/ui/form";
-import { approveCMAReport, cmaReportExportURL, updateCMAReport } from "@/lib/api/cma";
+import { approveCMAReport, cmaReportExportURL, reopenCMAReport, updateCMAReport } from "@/lib/api/cma";
 import { PERMISSIONS } from "@/lib/api/endpoints";
 import { ApiError } from "@/lib/api/http";
 import { useAuth } from "@/lib/auth/auth-context";
@@ -56,6 +56,7 @@ export function CMAReportEditor({ report }: { report: CMAReportView }) {
   const [error, setError] = useState<string | null>(null);
   const [savePending, setSavePending] = useState(false);
   const [approvePending, setApprovePending] = useState(false);
+  const [reopenPending, setReopenPending] = useState(false);
 
   function updateLine(key: string, patch: Partial<WorkingLine>) {
     setLines((current) => current.map((line) => (line._key === key ? { ...line, ...patch } : line)));
@@ -105,7 +106,21 @@ export function CMAReportEditor({ report }: { report: CMAReportView }) {
     }
   }
 
+  async function onReopen() {
+    setError(null);
+    setReopenPending(true);
+    try {
+      await reopenCMAReport(report.id);
+      router.refresh();
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "Could not reopen the report");
+    } finally {
+      setReopenPending(false);
+    }
+  }
+
   const figures = report.figures;
+  const canReopen = can(PERMISSIONS.cmaReportsApprove) && !isDraft;
 
   return (
     <>
@@ -133,6 +148,17 @@ export function CMAReportEditor({ report }: { report: CMAReportView }) {
             {canWrite && (
               <button type="button" className="btn-primary text-xs" onClick={onSave} disabled={savePending}>
                 {savePending ? "Saving…" : "Save draft"}
+              </button>
+            )}
+            {canReopen && (
+              <button
+                type="button"
+                className="btn-secondary text-xs"
+                onClick={onReopen}
+                disabled={reopenPending}
+                title="Clears the existing sign-off so the period can be corrected and resubmitted."
+              >
+                {reopenPending ? "Reopening…" : "Reopen for editing"}
               </button>
             )}
           </div>

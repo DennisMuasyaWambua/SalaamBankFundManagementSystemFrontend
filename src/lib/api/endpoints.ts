@@ -375,6 +375,7 @@ export const BACKEND_ROUTES = {
     detail: (id: string) => `/api/reports/cma/${id}`, // cma_reports:read
     update: (id: string) => `/api/reports/cma/${id}`, // cma_reports:write
     approve: (id: string) => `/api/reports/cma/${id}/approve`, // cma_reports:approve
+    reopen: (id: string) => `/api/reports/cma/${id}/reopen`, // cma_reports:approve
     export: (id: string) => `/api/reports/cma/${id}/export`, // cma_reports:read
   },
   admin: {
