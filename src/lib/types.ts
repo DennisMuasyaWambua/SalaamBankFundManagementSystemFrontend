@@ -2271,11 +2271,27 @@ export interface AssetProfitLine {
   client_share: number;
 }
 
-/** A statement period's control columns. */
+/** What one asset class earned over a period — the altitude a client reads at. */
+export interface AssetClassProfit {
+  asset_class: string;
+  placements: number;
+  gross_profit: number;
+  expenses: number;
+  firm_share: number;
+  client_share: number;
+}
+
+/**
+ * A statement period's control columns. Profit is counted as it is earned
+ * (the accrual), not as it is allocated into a trust-funds account — that
+ * allocation moves an entitlement already earned, so it is reported beside
+ * the balance rather than added to it.
+ */
 export interface PeriodMovements {
   receipts: number;
   investments: number;
-  profit: number;
+  profit_earned: number;
+  profit_allocated: number;
   fees: number;
   withdrawals: number;
   transfers: number;
@@ -2285,6 +2301,7 @@ export interface PeriodMovements {
 export interface ClientPeriodRow extends PeriodColumn, PeriodMovements {
   opening: number;
   closing: number;
+  asset_classes: AssetClassProfit[];
   assets: AssetProfitLine[];
 }
 
@@ -2300,6 +2317,7 @@ export interface ClientPeriodStatement extends PeriodMovements {
   opening: number;
   closing: number;
   rows: ClientPeriodRow[];
+  asset_classes: AssetClassProfit[];
   assets: AssetProfitLine[];
 }
 
@@ -2317,6 +2335,8 @@ export interface FirmPeriodRow extends PeriodColumn {
   settled: number;
   closing: number;
   clients: FirmClientProfit[];
+  asset_classes: AssetClassProfit[];
+  assets: AssetProfitLine[];
 }
 
 /** GET /api/accounting/firm-statement */
@@ -2333,6 +2353,7 @@ export interface FirmStatement {
   closing: number;
   rows: FirmPeriodRow[];
   clients: FirmClientProfit[];
+  asset_classes: AssetClassProfit[];
   assets: AssetProfitLine[];
 }
 

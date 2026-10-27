@@ -14,6 +14,7 @@ import {
   PayablesPanel,
   ReceivablesPanel,
 } from "./billing-panels";
+import { DrilldownModal, Figure, useDrilldown } from "./drilldown";
 import { FundsLedgerPanel, TransactionLedgerPanel, type PortfolioOption } from "./funds-panels";
 import {
   ClientStatementsPanel,
@@ -222,30 +223,58 @@ function PanelForTab({
   }
 }
 
+/**
+ * The hub's running totals. Each is the whole book from inception, so each
+ * opens every posting of its own kind — except client funds, which is the
+ * net of all of them and so names no single movement to drill into.
+ */
 function KpiStrip({ summary }: { summary: AccountingSummary }) {
-  const chips: Array<[string, string]> = [
-    ["Client funds", formatKsh(summary.client_funds)],
-    ["Receipts", formatKsh(summary.receipts)],
-    ["Investments", formatKsh(summary.investments)],
-    ["Profit allocated", formatKsh(summary.profit_allocated)],
-    ["Fees", formatKsh(summary.fees)],
-    ["Withdrawals", formatKsh(summary.withdrawals)],
+  const drilldown = useDrilldown();
+
+  const chips: Array<{ label: string; value: number; type?: string }> = [
+    { label: "Client funds", value: summary.client_funds },
+    { label: "Receipts", value: summary.receipts, type: "RECEIPT" },
+    { label: "Investments", value: summary.investments, type: "INVESTMENT" },
+    { label: "Profit allocated", value: summary.profit_allocated, type: "PROFIT" },
+    { label: "Fees", value: summary.fees, type: "FEE" },
+    { label: "Withdrawals", value: summary.withdrawals, type: "WITHDRAWAL" },
   ];
 
   return (
-    <div className="flex gap-2 flex-wrap mb-3.5">
-      {chips.map(([label, value]) => (
-        <div key={label} className="border border-line bg-[#fafcfc] rounded-lg px-3 py-2">
-          <span className="muted">{label}</span>
-          <b className="block text-[15px]">{value}</b>
+    <>
+      <div className="flex gap-2 flex-wrap mb-3.5">
+        {chips.map((chip) => (
+          <div key={chip.label} className="border border-line bg-[#fafcfc] rounded-lg px-3 py-2">
+            <span className="muted">{chip.label}</span>
+            <b className="block text-[15px]">
+              <Figure
+                value={chip.value}
+                format={formatKsh}
+                onOpen={
+                  chip.type
+                    ? () =>
+                        drilldown.open({
+                          title: chip.label,
+                          caption: `Every ${chip.label.toLowerCase()} posting on the book, coming to ${formatKsh(
+                            chip.value,
+                          )}.`,
+                          params: { type: chip.type },
+                        })
+                    : undefined
+                }
+              />
+            </b>
+          </div>
+        ))}
+        <div className="border border-line bg-[#fafcfc] rounded-lg px-3 py-2">
+          <span className="muted">Awaiting posting</span>
+          <b className={`block text-[15px] ${summary.pending_transactions > 0 ? "text-warn" : ""}`}>
+            {summary.pending_transactions}
+          </b>
         </div>
-      ))}
-      <div className="border border-line bg-[#fafcfc] rounded-lg px-3 py-2">
-        <span className="muted">Awaiting posting</span>
-        <b className={`block text-[15px] ${summary.pending_transactions > 0 ? "text-warn" : ""}`}>
-          {summary.pending_transactions}
-        </b>
       </div>
-    </div>
+
+      <DrilldownModal request={drilldown.request} onClose={drilldown.close} />
+    </>
   );
 }

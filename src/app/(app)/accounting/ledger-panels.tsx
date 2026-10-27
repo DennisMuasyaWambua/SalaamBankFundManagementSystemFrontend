@@ -57,6 +57,17 @@ export function GeneralLedgerPanel({
   const code = account.startsWith("All ") ? undefined : account.split(" · ")[0];
   const load = useCallback(() => getGeneralLedger({ account: code, from, to }), [code, from, to]);
   const state = usePanelData<GeneralLedgerRow[]>(load);
+  const drilldown = useDrilldown();
+
+  // An entry is already the lowest level the ledger goes to, so its amount
+  // opens the day it was posted on the account it hit — what else landed
+  // alongside it, which is the question a single entry raises.
+  const openEntry = (row: GeneralLedgerRow) =>
+    drilldown.open({
+      title: `${row.entry_no} · ${formatDate(row.entry_date)}`,
+      caption: `Everything posted on ${row.debit_account} and ${row.credit_account} that day.`,
+      params: { from: row.entry_date, to: row.entry_date },
+    });
 
   const columns: Column<GeneralLedgerRow>[] = [
     { header: "Date", cell: (row) => formatDate(row.entry_date) },
@@ -70,7 +81,11 @@ export function GeneralLedgerPanel({
       header: "Credit Account",
       cell: (row) => `${row.credit_account} · ${row.credit_name}`,
     },
-    { header: "Amount", cell: (row) => formatNumber(row.amount), align: "right" },
+    {
+      header: "Amount",
+      cell: (row) => <Figure value={row.amount} onOpen={() => openEntry(row)} />,
+      align: "right",
+    },
     { header: "CCY", cell: (row) => row.currency },
     { header: "Status", cell: (row) => <StatusPill status={row.status} /> },
   ];
@@ -139,6 +154,8 @@ export function GeneralLedgerPanel({
         posts it. Reversing a posted entry writes a linked contra journal — posted history is never
         overwritten.
       </p>
+
+      <DrilldownModal request={drilldown.request} onClose={drilldown.close} />
     </>
   );
 }
@@ -390,19 +407,21 @@ export function TrialBalancePanel() {
             rows={trialBalance.rows}
             rowKey={(row) => row.code}
             empty="Nothing posted yet."
+            footer={
+              <tr className="font-semibold border-t-2 border-[#24504a]">
+                <td>Total</td>
+                <td />
+                <td className="text-right whitespace-nowrap">
+                  {formatNumber(trialBalance.total_debit)}
+                </td>
+                <td className="text-right whitespace-nowrap">
+                  {formatNumber(trialBalance.total_credit)}
+                </td>
+              </tr>
+            }
           />
 
-          <div className="flex flex-wrap items-center justify-between gap-3 mt-3.5 pt-3 border-t border-line">
-            <div className="flex gap-6">
-              <span>
-                <span className="label">Total debit</span>
-                <b className="block">{formatNumber(trialBalance.total_debit)}</b>
-              </span>
-              <span>
-                <span className="label">Total credit</span>
-                <b className="block">{formatNumber(trialBalance.total_credit)}</b>
-              </span>
-            </div>
+          <div className="flex flex-wrap items-center justify-end gap-3 mt-3.5">
             {trialBalance.balanced ? (
               <Pill tone="green">Balanced</Pill>
             ) : (
@@ -429,6 +448,23 @@ export function BalanceSheetPanel() {
   const [asAt, setAsAt] = useState(today());
   const load = useCallback(() => getBalanceSheet(asAt), [asAt]);
   const state = usePanelData<BalanceSheet>(load);
+  const drilldown = useDrilldown();
+
+  /*
+    The period's own result is carried into equity as a line with no account
+    code of its own — it is the income statement's net, not a balance anything
+    posted to — so there is nothing for it to drill into.
+  */
+  const openAccount = (row: StatementRow) =>
+    row.code
+      ? drilldown.open({
+          title: `${row.code} · ${row.name}`,
+          caption: `Every posting on this account up to ${formatDate(asAt)}, netting to ${formatNumber(
+            row.amount,
+          )}.`,
+          params: { account: row.code, to: asAt },
+        })
+      : undefined;
 
   return (
     <Panel
@@ -469,17 +505,17 @@ export function BalanceSheetPanel() {
         <>
           <SplitGrid>
             <Card title="Assets">
-              <Section rows={sheet.assets} empty="No assets posted." />
+              <Section rows={sheet.assets} empty="No assets posted." onOpen={openAccount} />
               <MetricLine label={<b>Total assets</b>} value={<b>{formatNumber(sheet.total_assets)}</b>} />
             </Card>
 
             <Card title="Liabilities & equity">
-              <Section rows={sheet.liabilities} empty="No liabilities posted." />
+              <Section rows={sheet.liabilities} empty="No liabilities posted." onOpen={openAccount} />
               <MetricLine
                 label={<b>Total liabilities</b>}
                 value={formatNumber(sheet.total_liabilities)}
               />
-              <Section rows={sheet.equity} empty="No equity posted." />
+              <Section rows={sheet.equity} empty="No equity posted." onOpen={openAccount} />
               <MetricLine label={<b>Total equity</b>} value={formatNumber(sheet.total_equity)} />
               <MetricLine
                 label={<b>Total liabilities &amp; equity</b>}
@@ -497,13 +533,23 @@ export function BalanceSheetPanel() {
               </Pill>
             )}
           </div>
+
+          <DrilldownModal request={drilldown.request} onClose={drilldown.close} />
         </>
       )}
     </Panel>
   );
 }
 
-function Section({ rows, empty }: { rows: StatementRow[]; empty: string }) {
+function Section({
+  rows,
+  empty,
+  onOpen,
+}: {
+  rows: StatementRow[];
+  empty: string;
+  onOpen: (row: StatementRow) => void;
+}) {
   if (rows.length === 0) return <p className="muted m-0">{empty}</p>;
   return (
     <>
@@ -511,7 +557,9 @@ function Section({ rows, empty }: { rows: StatementRow[]; empty: string }) {
         <MetricLine
           key={`${row.code}-${index}`}
           label={row.code ? `${row.code} · ${row.name}` : row.name}
-          value={formatNumber(row.amount)}
+          value={
+            <Figure value={row.amount} onOpen={row.code ? () => onOpen(row) : undefined} />
+          }
         />
       ))}
     </>

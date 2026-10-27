@@ -12,6 +12,7 @@ import {
 import { downloadCsv } from "@/lib/csv";
 import { formatDate, formatKsh, formatNumber } from "@/lib/format";
 import type {
+  AssetClassProfit,
   AssetProfitLine,
   ClientPeriodRow,
   ClientPeriodStatement,
@@ -94,6 +95,69 @@ function PeriodToolbar({
         onChange={(event) => range.setTo(event.target.value)}
       />
     </Toolbar>
+  );
+}
+
+/**
+ * Profit by asset class — fixed deposits against private credit against
+ * property. This is the altitude a client reads their own statement at; the
+ * placements behind it are the table below.
+ */
+function AssetClassTable({
+  classes,
+  onOpen,
+  empty,
+}: {
+  classes: AssetClassProfit[];
+  onOpen?: (entry: AssetClassProfit) => void;
+  empty: string;
+}) {
+  const columns: Column<AssetClassProfit>[] = [
+    { header: "Asset class", cell: (row) => <b>{row.asset_class}</b> },
+    { header: "Placements", cell: (row) => row.placements, align: "right" },
+    { header: "Gross profit", cell: (row) => formatNumber(row.gross_profit), align: "right" },
+    { header: "Tax & custody", cell: (row) => formatNumber(row.expenses), align: "right" },
+    { header: "SIBK share", cell: (row) => formatNumber(row.firm_share), align: "right" },
+    {
+      header: "Client share",
+      cell: (row) => (
+        <b>
+          <Figure value={row.client_share} onOpen={onOpen ? () => onOpen(row) : undefined} />
+        </b>
+      ),
+      align: "right",
+    },
+  ];
+
+  const totals = classes.reduce(
+    (sum, row) => ({
+      gross: sum.gross + row.gross_profit,
+      expenses: sum.expenses + row.expenses,
+      firm: sum.firm + row.firm_share,
+      client: sum.client + row.client_share,
+    }),
+    { gross: 0, expenses: 0, firm: 0, client: 0 },
+  );
+
+  return (
+    <DataTable
+      columns={columns}
+      rows={classes}
+      rowKey={(row) => row.asset_class}
+      empty={empty}
+      footer={
+        classes.length === 0 ? null : (
+          <tr className="font-semibold border-t-2 border-[#24504a]">
+            <td>Total</td>
+            <td />
+            <td className="text-right whitespace-nowrap">{formatNumber(totals.gross)}</td>
+            <td className="text-right whitespace-nowrap">{formatNumber(totals.expenses)}</td>
+            <td className="text-right whitespace-nowrap">{formatNumber(totals.firm)}</td>
+            <td className="text-right whitespace-nowrap">{formatNumber(totals.client)}</td>
+          </tr>
+        )
+      }
+    />
   );
 }
 
@@ -234,12 +298,24 @@ export function ClientPeriodStatementPanel({ portfolios }: { portfolios: Portfol
       align: "right",
     },
     {
-      header: "Profit",
+      header: "Profit earned",
       cell: (row) => (
-        <Figure
-          value={row.profit}
-          onOpen={() => openMovement(row, "PROFIT", "Profit allocated", row.profit)}
-        />
+        <b>
+          <Figure
+            value={row.profit_earned}
+            onOpen={() =>
+              drilldown.open({
+                title: `Profit earned — ${row.label}`,
+                caption: `Every leg posted against this client's placements between ${formatDate(
+                  row.start,
+                )} and ${formatDate(row.end)}. Income credited less every expense debited is the ${formatNumber(
+                  row.profit_earned,
+                )} left for the client.`,
+                params: scoped({ from: row.start, to: row.end }),
+              })
+            }
+          />
+        </b>
       ),
       align: "right",
     },
@@ -295,7 +371,7 @@ export function ClientPeriodStatementPanel({ portfolios }: { portfolios: Portfol
                   "Opening",
                   "Receipts",
                   "Investments",
-                  "Profit",
+                  "Profit earned",
                   "Fees",
                   "Withdrawals",
                   "Transfers",
@@ -306,7 +382,7 @@ export function ClientPeriodStatementPanel({ portfolios }: { portfolios: Portfol
                   row.opening,
                   row.receipts,
                   row.investments,
-                  row.profit,
+                  row.profit_earned,
                   row.fees,
                   row.withdrawals,
                   row.transfers,
@@ -342,18 +418,19 @@ export function ClientPeriodStatementPanel({ portfolios }: { portfolios: Portfol
           return (
             <>
               <Grid cols={4}>
-                <KpiCard label="Opening funds" value={formatKsh(statement.opening)} />
+                <KpiCard label="Opening balance" value={formatKsh(statement.opening)} />
                 <KpiCard
-                  label="Profit allocated"
-                  value={formatKsh(statement.profit)}
+                  label="Profit earned"
+                  value={formatKsh(statement.profit_earned)}
                   tone="positive"
+                  hint={`Across ${statement.asset_classes.length} asset class(es)`}
                 />
                 <KpiCard
                   label="Withdrawals"
                   value={formatKsh(-statement.withdrawals)}
                   tone="negative"
                 />
-                <KpiCard label="Closing funds" value={formatKsh(statement.closing)} />
+                <KpiCard label="Closing balance" value={formatKsh(statement.closing)} />
               </Grid>
 
               <div className="mt-3.5">
@@ -373,14 +450,33 @@ export function ClientPeriodStatementPanel({ portfolios }: { portfolios: Portfol
                 className="mt-3.5"
                 title={
                   selected
+                    ? `Profit by asset class — ${selected.label}`
+                    : "Profit by asset class — whole range"
+                }
+              >
+                <p className="muted mt-0">
+                  {selected
+                    ? "What each asset class in this client's portfolio earned in the selected period, and the client's share of it. Select the period again to go back to the whole range."
+                    : "What each asset class in this client's portfolio earned over the whole range. Select a period above to narrow it."}
+                </p>
+                <AssetClassTable
+                  classes={selected ? selected.asset_classes : statement.asset_classes}
+                  empty="No asset class earned anything in this period."
+                />
+              </Card>
+
+              <Card
+                className="mt-3.5"
+                title={
+                  selected
                     ? `Profit by placement — ${selected.label}`
                     : "Profit by placement — whole range"
                 }
               >
                 <p className="muted mt-0">
                   {selected
-                    ? "What each placement earned in the selected period, and how it was divided. Select the period again to go back to the whole range."
-                    : "What each placement earned over the whole range. Select a period above to narrow it."}
+                    ? "The placements the asset classes above are made up of."
+                    : "The placements the asset classes above are made up of, over the whole range."}
                 </p>
                 <AssetProfitTable
                   assets={selected ? selected.assets : statement.assets}
@@ -614,6 +710,24 @@ export function FirmStatementPanel() {
                 />
               </Card>
 
+              <Card
+                className="mt-3.5"
+                title={
+                  selected
+                    ? `Profit by asset class — ${selected.label}`
+                    : "Profit by asset class — whole range"
+                }
+              >
+                <p className="muted mt-0">
+                  Which asset classes earned the firm its profit-share, and what the same
+                  placements left for their clients.
+                </p>
+                <AssetClassTable
+                  classes={selected ? selected.asset_classes : statement.asset_classes}
+                  empty="No asset class earned the firm anything in this period."
+                />
+              </Card>
+
               <Card className="mt-3.5" title="Profit by placement — whole range">
                 <p className="muted mt-0">
                   Every placement behind the firm&apos;s profit-share, largest first. The client
@@ -791,6 +905,44 @@ function ComparisonTable({
     </tr>
   );
 
+  /**
+   * How each period moved against the one before it. The first period has
+   * nothing to be compared with, so it is left blank rather than being
+   * reported as a rise from nothing.
+   */
+  const movementRow = (values: number[]) => (
+    <tr className="muted">
+      <td className="whitespace-nowrap pl-6">vs previous period</td>
+      {values.map((value, position) => {
+        const previous = position === 0 ? null : values[position - 1];
+        if (previous === null) {
+          return (
+            <td key={comparison.periods[position].period} className="text-right">
+              —
+            </td>
+          );
+        }
+        const change = round2(value - previous);
+        const percent = previous === 0 ? null : (change / Math.abs(previous)) * 100;
+        return (
+          <td
+            key={comparison.periods[position].period}
+            className={`text-right whitespace-nowrap ${
+              change > 0 ? "text-positive" : change < 0 ? "text-negative" : ""
+            }`}
+          >
+            {change === 0
+              ? "—"
+              : `${change > 0 ? "▲" : "▼"} ${formatNumber(Math.abs(change))}${
+                  percent === null ? "" : ` (${Math.abs(percent).toFixed(1)}%)`
+                }`}
+          </td>
+        );
+      })}
+      <td />
+    </tr>
+  );
+
   return (
     <div className="overflow-x-auto">
       <table className="table">
@@ -831,8 +983,14 @@ function ComparisonTable({
             comparison.net_profit,
             "font-semibold border-t-2 border-[#24504a] text-[15px]",
           )}
+          {movementRow(comparison.net_profit)}
         </tbody>
       </table>
     </div>
   );
+}
+
+/** Two decimals, so a difference of two rounded figures is not 0.009999. */
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
 }

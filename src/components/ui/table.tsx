@@ -13,6 +13,7 @@ export function DataTable<T>({
   empty = "No records yet.",
   selectedKey,
   onRowClick,
+  footer,
 }: {
   columns: Column<T>[];
   rows: T[];
@@ -22,6 +23,11 @@ export function DataTable<T>({
   selectedKey?: string | null;
   /** Makes rows clickable. Clicks on controls inside a row are left alone. */
   onRowClick?: (row: T) => void;
+  /**
+   * Total rows, written as `<tr>`s of the same columns. In the table rather
+   * than under it so a total sits beneath the column it totals.
+   */
+  footer?: ReactNode;
 }) {
   return (
     <div className="overflow-x-auto">
@@ -76,6 +82,7 @@ export function DataTable<T>({
             })
           )}
         </tbody>
+        {footer ? <tfoot>{footer}</tfoot> : null}
       </table>
     </div>
   );
