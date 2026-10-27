@@ -455,7 +455,7 @@ export function StatementsPanel({ portfolios }: { portfolios: PortfolioOption[] 
 }
 
 /** The statement picker lists clients, which are reachable through portfolios. */
-function dedupeClients(portfolios: PortfolioOption[]): PortfolioOption[] {
+export function dedupeClients(portfolios: PortfolioOption[]): PortfolioOption[] {
   const seen = new Map<string, PortfolioOption>();
   for (const portfolio of portfolios) {
     if (portfolio.clientId && !seen.has(portfolio.clientId)) seen.set(portfolio.clientId, portfolio);

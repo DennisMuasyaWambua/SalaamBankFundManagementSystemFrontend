@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useState } from "react";
-import { Card, Grid, KpiCard, SplitGrid } from "@/components/ui/card";
+import { useCallback, useState, type ReactNode } from "react";
+import { Card, SplitGrid } from "@/components/ui/card";
 import { Field, FormError, FormGrid, Input, Select } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
 import { Pill, StatusPill } from "@/components/ui/pill";
@@ -21,7 +21,7 @@ import { PERMISSIONS } from "@/lib/api/endpoints";
 import { ApiError } from "@/lib/api/http";
 import { useAuth } from "@/lib/auth/auth-context";
 import { downloadCsv } from "@/lib/csv";
-import { formatDate, formatKsh, formatNumber } from "@/lib/format";
+import { formatDate, formatNumber } from "@/lib/format";
 import type {
   BalanceSheet,
   GeneralLedgerRow,
@@ -31,14 +31,11 @@ import type {
   TrialBalance,
   TrialBalanceRow,
 } from "@/lib/types";
+import { DrilldownModal, Figure, useDrilldown } from "./drilldown";
 import { ExportBar, MetricLine, Panel } from "./panel-shell";
 import { usePanelData } from "./use-panel-data";
 
 const ACCOUNT_TYPES = ["ASSET", "LIABILITY", "EQUITY", "INCOME", "EXPENSE"];
-
-function amount(value: number): string {
-  return value === 0 ? "—" : formatNumber(value);
-}
 
 const today = () => new Date().toISOString().slice(0, 10);
 const startOfYear = () => `${new Date().getFullYear()}-01-01`;
@@ -148,17 +145,71 @@ export function GeneralLedgerPanel({
 
 /* ---- Profit and loss ---- */
 
+/**
+ * One line of the vertical income statement: an account, or a total.
+ *
+ * Totals are left as plain text. Every other line opens the postings behind
+ * it, netted over the same period the statement was read for — a total spans
+ * accounts, and there is no single account to drill into.
+ */
+function StatementLineRow({
+  label,
+  value,
+  onOpen,
+  level = "line",
+}: {
+  label: ReactNode;
+  value: number;
+  onOpen?: () => void;
+  level?: "line" | "total" | "net";
+}) {
+  const negative = level === "net" && value < 0;
+  const emphasis =
+    level === "line"
+      ? ""
+      : level === "total"
+        ? "font-semibold border-t border-line"
+        : "font-semibold border-t-2 border-[#24504a] text-[15px]";
+
+  return (
+    <tr className={emphasis}>
+      <td className={level === "line" ? "pl-6" : ""}>{label}</td>
+      <td className={`text-right whitespace-nowrap ${negative ? "text-negative" : ""}`}>
+        <Figure value={value} onOpen={onOpen} />
+      </td>
+    </tr>
+  );
+}
+
+function StatementSectionRow({ title }: { title: string }) {
+  return (
+    <tr>
+      <td colSpan={2} className="label pt-4">
+        {title}
+      </td>
+    </tr>
+  );
+}
+
 export function ProfitAndLossPanel() {
   const [from, setFrom] = useState(startOfYear());
   const [to, setTo] = useState(today());
+  const drilldown = useDrilldown();
 
   const load = useCallback(() => getProfitAndLoss({ from, to }), [from, to]);
   const state = usePanelData<ProfitAndLoss>(load);
 
+  const openAccount = (row: StatementRow, section: string) =>
+    drilldown.open({
+      title: `${row.code} · ${row.name}`,
+      caption: `${section} recognised between ${formatDate(from)} and ${formatDate(to)}, netting to ${formatNumber(row.amount)}.`,
+      params: { account: row.code, from, to },
+    });
+
   return (
     <Panel
       title="Profit & Loss"
-      description="Income and expenses recognised in the period, from posted journal entries."
+      description="Income and expenses recognised in the period, from posted journal entries. Income first, then what came off it, then what is left."
       state={state}
       actions={
         <ExportBar
@@ -197,47 +248,79 @@ export function ProfitAndLossPanel() {
     >
       {(report) => (
         <>
-          <Grid cols={3}>
-            <KpiCard label="Total income" value={formatKsh(report.total_income)} tone="positive" />
-            <KpiCard label="Total expenses" value={formatKsh(report.total_expense)} />
-            <KpiCard
-              label="Net profit"
-              value={formatKsh(report.net_profit)}
-              tone={report.net_profit >= 0 ? "positive" : "negative"}
-            />
-          </Grid>
+          {/*
+            The statement runs down a single column in the order the money
+            moves — what was earned, what came off it, what is left — rather
+            than setting income and expenses side by side, where the reader
+            has to do the subtraction across the page themselves.
+          */}
+          <div className="max-w-2xl">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>
+                    {formatDate(report.from)} → {formatDate(report.to)}
+                  </th>
+                  <th className="text-right">{report.currency}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <StatementSectionRow title="Income" />
+                {report.income.length === 0 ? (
+                  <tr>
+                    <td colSpan={2} className="muted pl-6">
+                      No income posted in this period.
+                    </td>
+                  </tr>
+                ) : (
+                  report.income.map((row) => (
+                    <StatementLineRow
+                      key={row.code}
+                      label={`${row.code} · ${row.name}`}
+                      value={row.amount}
+                      onOpen={() => openAccount(row, "Income")}
+                    />
+                  ))
+                )}
+                <StatementLineRow
+                  label="Total income"
+                  value={report.total_income}
+                  level="total"
+                />
 
-          <SplitGrid className="mt-3.5">
-            <Card title="Income">
-              {report.income.length === 0 ? (
-                <p className="muted m-0">No income posted in this period.</p>
-              ) : (
-                report.income.map((row) => (
-                  <MetricLine
-                    key={row.code}
-                    label={`${row.code} · ${row.name}`}
-                    value={formatNumber(row.amount)}
-                  />
-                ))
-              )}
-              <MetricLine label={<b>Total income</b>} value={formatNumber(report.total_income)} />
-            </Card>
+                <StatementSectionRow title="Expenses" />
+                {report.expenses.length === 0 ? (
+                  <tr>
+                    <td colSpan={2} className="muted pl-6">
+                      No expenses posted in this period.
+                    </td>
+                  </tr>
+                ) : (
+                  report.expenses.map((row) => (
+                    <StatementLineRow
+                      key={row.code}
+                      label={`${row.code} · ${row.name}`}
+                      value={row.amount}
+                      onOpen={() => openAccount(row, "Expenses")}
+                    />
+                  ))
+                )}
+                <StatementLineRow
+                  label="Total expenses"
+                  value={report.total_expense}
+                  level="total"
+                />
 
-            <Card title="Expenses">
-              {report.expenses.length === 0 ? (
-                <p className="muted m-0">No expenses posted in this period.</p>
-              ) : (
-                report.expenses.map((row) => (
-                  <MetricLine
-                    key={row.code}
-                    label={`${row.code} · ${row.name}`}
-                    value={<span className="text-negative">({formatNumber(row.amount)})</span>}
-                  />
-                ))
-              )}
-              <MetricLine label={<b>Total expenses</b>} value={formatNumber(report.total_expense)} />
-            </Card>
-          </SplitGrid>
+                <StatementLineRow
+                  label="Net profit"
+                  value={report.net_profit}
+                  level="net"
+                />
+              </tbody>
+            </table>
+          </div>
+
+          <DrilldownModal request={drilldown.request} onClose={drilldown.close} />
         </>
       )}
     </Panel>
@@ -250,12 +333,36 @@ export function TrialBalancePanel() {
   const [to, setTo] = useState(today());
   const load = useCallback(() => getTrialBalance({ to }), [to]);
   const state = usePanelData<TrialBalance>(load);
+  const drilldown = useDrilldown();
+
+  /*
+    A row's figure is the account's net, not the sum of one side's postings,
+    so the drill-down asks for the account whole rather than filtering to
+    debits or credits: the entries it lists net to exactly the figure that
+    was clicked, which a one-sided list would not.
+  */
+  const openAccount = (row: TrialBalanceRow) =>
+    drilldown.open({
+      title: `${row.code} · ${row.name}`,
+      caption: `Every posting on this account up to ${formatDate(to)}. They net to ${formatNumber(
+        row.debit || row.credit,
+      )} on the ${row.debit ? "debit" : "credit"} side.`,
+      params: { account: row.code, to },
+    });
 
   const columns: Column<TrialBalanceRow>[] = [
     { header: "Account", cell: (row) => `${row.code} · ${row.name}` },
     { header: "Type", cell: (row) => row.type },
-    { header: "Debit", cell: (row) => amount(row.debit), align: "right" },
-    { header: "Credit", cell: (row) => amount(row.credit), align: "right" },
+    {
+      header: "Debit",
+      cell: (row) => <Figure value={row.debit} onOpen={() => openAccount(row)} />,
+      align: "right",
+    },
+    {
+      header: "Credit",
+      cell: (row) => <Figure value={row.credit} onOpen={() => openAccount(row)} />,
+      align: "right",
+    },
   ];
 
   return (
@@ -304,6 +411,12 @@ export function TrialBalancePanel() {
               </Pill>
             )}
           </div>
+
+          <p className="muted mt-3 mb-0 no-print">
+            Click any debit or credit to see the postings it is the sum of.
+          </p>
+
+          <DrilldownModal request={drilldown.request} onClose={drilldown.close} />
         </>
       )}
     </Panel>

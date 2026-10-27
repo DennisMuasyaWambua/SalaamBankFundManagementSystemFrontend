@@ -2236,6 +2236,168 @@ export interface ProfitAndLoss {
   net_profit: number;
 }
 
+/* ---- Period statements, comparison and drill-down ---- */
+
+/** One bucket of a periodic accounting report, and the span it covers. */
+export interface PeriodColumn {
+  period: string; // 2026-01, 2026-Q1, 2026-H1, 2026
+  label: string; // Jan 2026, Q1 2026, H1 2026, 2026
+  start: string;
+  end: string;
+}
+
+/** The granularities a period statement or comparison can be read over. */
+export type StatementPeriod = "monthly" | "quarterly" | "semi-annual" | "annual";
+
+/**
+ * What one placement earned over a period and how it was divided. Read off
+ * the accrual legs themselves, so gross − expenses − firm share is the
+ * client's share by construction.
+ */
+export interface AssetProfitLine {
+  order_id: string;
+  order_number: string;
+  instrument_id: string;
+  counterparty: string;
+  asset_class: string;
+  portfolio_id: string;
+  portfolio_name: string;
+  client_id: string;
+  client_name: string;
+  gross_profit: number;
+  /** Tax and custody charges; the firm's share is carried separately. */
+  expenses: number;
+  firm_share: number;
+  client_share: number;
+}
+
+/** A statement period's control columns. */
+export interface PeriodMovements {
+  receipts: number;
+  investments: number;
+  profit: number;
+  fees: number;
+  withdrawals: number;
+  transfers: number;
+  movement: number;
+}
+
+export interface ClientPeriodRow extends PeriodColumn, PeriodMovements {
+  opening: number;
+  closing: number;
+  assets: AssetProfitLine[];
+}
+
+/** GET /api/accounting/statement/periods */
+export interface ClientPeriodStatement extends PeriodMovements {
+  client_id: string;
+  client_name: string;
+  portfolio_id: string;
+  from: string;
+  to: string;
+  period: StatementPeriod;
+  currency: string;
+  opening: number;
+  closing: number;
+  rows: ClientPeriodRow[];
+  assets: AssetProfitLine[];
+}
+
+/** What one client's holdings earned the firm over a period. */
+export interface FirmClientProfit {
+  client_id: string;
+  client_name: string;
+  earned: number;
+  settled: number;
+}
+
+export interface FirmPeriodRow extends PeriodColumn {
+  opening: number;
+  earned: number;
+  settled: number;
+  closing: number;
+  clients: FirmClientProfit[];
+}
+
+/** GET /api/accounting/firm-statement */
+export interface FirmStatement {
+  from: string;
+  to: string;
+  period: StatementPeriod;
+  currency: string;
+  account: string;
+  account_name: string;
+  opening: number;
+  total_earned: number;
+  total_settled: number;
+  closing: number;
+  rows: FirmPeriodRow[];
+  clients: FirmClientProfit[];
+  assets: AssetProfitLine[];
+}
+
+/** One income or expense account read across every period in the range. */
+export interface ComparisonLine {
+  code: string;
+  name: string;
+  type: string;
+  /** Aligned with `periods`, position for position. */
+  amounts: number[];
+  total: number;
+}
+
+/** GET /api/accounting/comparison */
+export interface PeriodComparison {
+  from: string;
+  to: string;
+  period: StatementPeriod;
+  currency: string;
+  periods: PeriodColumn[];
+  income: ComparisonLine[];
+  expenses: ComparisonLine[];
+  total_income: number[];
+  total_expense: number[];
+  net_profit: number[];
+}
+
+/** One posting behind a figure. */
+export interface DrilldownEntry {
+  entry_no: string;
+  transaction_id: string;
+  date: string;
+  reference: string;
+  txn_type: string;
+  narrative: string;
+  account_code: string;
+  account_name: string;
+  side: string;
+  client_id: string;
+  client_name: string;
+  portfolio_id: string;
+  portfolio_name: string;
+  order_id: string;
+  order_number: string;
+  counterparty: string;
+  amount: number;
+  /** Debits positive, credits negative — what the statements net on. */
+  signed: number;
+}
+
+/** GET /api/accounting/drilldown */
+export interface Drilldown {
+  account: string;
+  account_name: string;
+  side: string;
+  from: string;
+  to: string;
+  currency: string;
+  entries: DrilldownEntry[];
+  total_debit: number;
+  total_credit: number;
+  net: number;
+  count: number;
+}
+
 /** GET /api/accounting/balance-sheet */
 export interface BalanceSheet {
   as_at: string;

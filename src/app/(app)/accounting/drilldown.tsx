@@ -1,0 +1,212 @@
+"use client";
+
+import { useCallback, useState, type ReactNode } from "react";
+import { ApiErrorPanel } from "@/components/ui/feedback";
+import { Modal } from "@/components/ui/modal";
+import { Pill } from "@/components/ui/pill";
+import { DataTable, type Column } from "@/components/ui/table";
+import { getDrilldown } from "@/lib/api/accounting";
+import { formatDate, formatNumber } from "@/lib/format";
+import type { Drilldown, DrilldownEntry } from "@/lib/types";
+import { usePanelData } from "./use-panel-data";
+
+/**
+ * Drilling into a figure.
+ *
+ * Every total on a statement is the sum of postings that are already in the
+ * ledger, so no figure here needs explaining in prose: clicking it asks the
+ * server for the entries behind it and shows them. The filters compound —
+ * an account and a period answer "what made up this trial balance row", a
+ * client and a period answer "what moved this client's funds", the firm's fee
+ * account and a client answer "what did this client earn SIBK".
+ *
+ * The entries come from the journal, which is what the trial balance and the
+ * income statement are netted from, so what is listed always adds up to the
+ * figure that was clicked.
+ */
+
+export interface DrilldownParams {
+  account?: string;
+  side?: string;
+  client_id?: string;
+  portfolio_id?: string;
+  order_id?: string;
+  type?: string;
+  from?: string;
+  to?: string;
+}
+
+export interface DrilldownRequest {
+  title: string;
+  /** The figure drilled into, restated above the entries that make it up. */
+  caption?: ReactNode;
+  params: DrilldownParams;
+}
+
+/** Holds whichever figure is currently open. */
+export function useDrilldown() {
+  const [request, setRequest] = useState<DrilldownRequest | null>(null);
+  const close = useCallback(() => setRequest(null), []);
+  return { request, open: setRequest, close };
+}
+
+/**
+ * An amount that opens the postings behind it.
+ *
+ * A figure of nothing is left as plain text: there is no posting to show, and
+ * a control that opens an empty list reads as though something went missing.
+ */
+export function Figure({
+  value,
+  onOpen,
+  format = formatNumber,
+  className = "",
+}: {
+  value: number;
+  onOpen?: () => void;
+  format?: (value: number) => string;
+  className?: string;
+}) {
+  const text = value === 0 ? "—" : format(value);
+  if (!onOpen || value === 0) {
+    return <span className={className}>{text}</span>;
+  }
+  return (
+    <button
+      type="button"
+      className={`underline decoration-dotted underline-offset-4 hover:text-[#24504a] ${className}`}
+      title="Show the postings behind this figure"
+      onClick={(event) => {
+        event.stopPropagation();
+        onOpen();
+      }}
+    >
+      {text}
+    </button>
+  );
+}
+
+export function DrilldownModal({
+  request,
+  onClose,
+}: {
+  request: DrilldownRequest | null;
+  onClose: () => void;
+}) {
+  return (
+    <Modal
+      open={request !== null}
+      onClose={onClose}
+      size="full"
+      title={request?.title ?? "Behind this figure"}
+      description="Every posting the figure is the sum of, newest first."
+      footer={
+        <button type="button" className="btn-secondary" onClick={onClose}>
+          Close
+        </button>
+      }
+    >
+      {request ? <DrilldownBody request={request} /> : null}
+    </Modal>
+  );
+}
+
+/**
+ * Loads once per request. Mounted only while the modal is open and keyed by
+ * the request itself, so reopening a different figure refetches rather than
+ * showing the last one's entries.
+ */
+function DrilldownBody({ request }: { request: DrilldownRequest }) {
+  const key = JSON.stringify(request.params);
+  const load = useCallback(() => getDrilldown(request.params), [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const state = usePanelData<Drilldown>(load);
+
+  const columns: Column<DrilldownEntry>[] = [
+    { header: "Date", cell: (row) => formatDate(row.date) },
+    { header: "JE No.", cell: (row) => row.entry_no },
+    { header: "Reference", cell: (row) => row.reference || "—" },
+    {
+      // An entry whose transaction has since been removed keeps its place in
+      // the ledger — and so in this list — but has no movement left to name.
+      header: "Type",
+      cell: (row) =>
+        row.txn_type ? <Pill tone="grey">{row.txn_type}</Pill> : <span className="muted">—</span>,
+    },
+    {
+      header: "Account",
+      cell: (row) => (
+        <span title={row.account_name}>
+          {row.account_code}
+          {row.account_name ? ` · ${row.account_name}` : ""}
+        </span>
+      ),
+    },
+    { header: "Narrative", cell: (row) => row.narrative || "—" },
+    { header: "Client", cell: (row) => row.client_name || "—" },
+    {
+      header: "Placement",
+      cell: (row) => row.order_number || row.counterparty || "—",
+    },
+    {
+      header: "Debit",
+      cell: (row) => (row.side === "DEBIT" ? formatNumber(row.amount) : "—"),
+      align: "right",
+    },
+    {
+      header: "Credit",
+      cell: (row) => (row.side === "CREDIT" ? formatNumber(row.amount) : "—"),
+      align: "right",
+    },
+  ];
+
+  if (state.forbidden) return <ApiErrorPanel error={state.error} forbidden />;
+
+  return (
+    <>
+      <ApiErrorPanel error={state.error} />
+
+      {request.caption ? <p className="muted mt-0">{request.caption}</p> : null}
+
+      {state.pending && !state.data ? (
+        <p className="muted text-center py-10 m-0">Loading…</p>
+      ) : state.data ? (
+        <>
+          <DataTable
+            columns={columns}
+            rows={state.data.entries}
+            rowKey={(row, index) => `${row.entry_no}-${row.account_code}-${index}`}
+            empty="Nothing was posted against this figure in the period."
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-3 mt-3.5 pt-3 border-t border-line">
+            <div className="flex gap-6">
+              <span>
+                <span className="label">Postings</span>
+                <b className="block">{state.data.count}</b>
+              </span>
+              <span>
+                <span className="label">Total debit</span>
+                <b className="block">{formatNumber(state.data.total_debit)}</b>
+              </span>
+              <span>
+                <span className="label">Total credit</span>
+                <b className="block">{formatNumber(state.data.total_credit)}</b>
+              </span>
+              <span>
+                <span className="label">Net</span>
+                <b className="block">{formatNumber(state.data.net)}</b>
+              </span>
+            </div>
+            <span className="muted">{state.data.currency}</span>
+          </div>
+
+          {state.data.count >= 1000 ? (
+            <p className="muted mt-3 mb-0">
+              Only the first 1,000 postings are listed. Narrow the dates to see the rest.
+            </p>
+          ) : null}
+        </>
+      ) : null}
+    </>
+  );
+}

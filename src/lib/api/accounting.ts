@@ -7,13 +7,18 @@ import type {
   BankMovement,
   Bill,
   BillingOverview,
+  ClientPeriodStatement,
   ClientStatement,
+  Drilldown,
+  FirmStatement,
   FundsLedger,
   GeneralLedgerRow,
   InvestmentAccountingRow,
   Invoice,
   LedgerAccount,
+  PeriodComparison,
   ProfitAndLoss,
+  StatementPeriod,
   Transaction,
   TransactionSummary,
   TrialBalance,
@@ -171,6 +176,52 @@ export function getAccountingReconciliation() {
   return api.get<AccountingReconciliation>(
     APP_ROUTES.proxy(BACKEND_ROUTES.accounting.reconciliation),
   );
+}
+
+/**
+ * The client statement as a run of periods with a running balance. An empty
+ * client id reads the whole book, every profit line naming its own client.
+ */
+export function getClientPeriodStatement(params: {
+  client_id?: string;
+  portfolio_id?: string;
+  from?: string;
+  to?: string;
+  period?: StatementPeriod;
+}) {
+  return api.get<ClientPeriodStatement>(
+    withQuery(BACKEND_ROUTES.accounting.statementPeriods, params),
+  );
+}
+
+export function getFirmStatement(params: {
+  from?: string;
+  to?: string;
+  period?: StatementPeriod;
+} = {}) {
+  return api.get<FirmStatement>(withQuery(BACKEND_ROUTES.accounting.firmStatement, params));
+}
+
+export function getPeriodComparison(params: {
+  from?: string;
+  to?: string;
+  period?: StatementPeriod;
+} = {}) {
+  return api.get<PeriodComparison>(withQuery(BACKEND_ROUTES.accounting.comparison, params));
+}
+
+/** The postings behind one figure. Every filter is optional and they compound. */
+export function getDrilldown(params: {
+  account?: string;
+  side?: string;
+  client_id?: string;
+  portfolio_id?: string;
+  order_id?: string;
+  type?: string;
+  from?: string;
+  to?: string;
+}) {
+  return api.get<Drilldown>(withQuery(BACKEND_ROUTES.accounting.drilldown, params));
 }
 
 /* ---- Receivables, payables and banking ---- */

@@ -14,12 +14,12 @@ import {
   PayablesPanel,
   ReceivablesPanel,
 } from "./billing-panels";
+import { FundsLedgerPanel, TransactionLedgerPanel, type PortfolioOption } from "./funds-panels";
 import {
-  FundsLedgerPanel,
-  StatementsPanel,
-  TransactionLedgerPanel,
-  type PortfolioOption,
-} from "./funds-panels";
+  ClientStatementsPanel,
+  ComparisonPanel,
+  FirmStatementPanel,
+} from "./period-panels";
 import { AccountingReconciliationPanel, InvestmentAccountingPanel } from "./investment-panels";
 import {
   BalanceSheetPanel,
@@ -39,10 +39,12 @@ const TABS = [
   { key: "payables", label: "Payables" },
   { key: "journals", label: "Journal Entries" },
   { key: "statements", label: "Client Statements" },
+  { key: "sibk", label: "SIBK Statement" },
   { key: "investments", label: "Investment Accounting" },
   { key: "recon", label: "Reconciliation" },
   { key: "gl", label: "General Ledger" },
   { key: "pl", label: "P&L" },
+  { key: "comparison", label: "Comparison" },
   { key: "tb", label: "Trial Balance" },
   { key: "bs", label: "Balance Sheet" },
   { key: "coa", label: "Chart of Accounts" },
@@ -196,7 +198,11 @@ function PanelForTab({
     case "journals":
       return <JournalEntriesPanel accounts={accounts} onAddJournal={() => onCapture("JOURNAL")} />;
     case "statements":
-      return <StatementsPanel portfolios={portfolios} />;
+      return <ClientStatementsPanel portfolios={portfolios} />;
+    case "sibk":
+      return <FirmStatementPanel />;
+    case "comparison":
+      return <ComparisonPanel />;
     case "investments":
       return <InvestmentAccountingPanel />;
     case "recon":

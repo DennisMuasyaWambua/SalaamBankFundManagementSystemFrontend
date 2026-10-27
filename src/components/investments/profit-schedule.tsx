@@ -618,7 +618,7 @@ export function ClientProfitSchedule({
     }
     setPushMessage(
       pushedKes > 0
-        ? `${formatMoney(pushedKes, "KES")} pushed across ${due.length} placement(s) for ${label}.`
+        ? `${formatMoney(pushedKes, "USD")} pushed across ${due.length} placement(s) for ${label}.`
         : failed === 0
           ? "Nothing newly earned to push since the last time."
           : null,
@@ -703,7 +703,12 @@ export function ClientProfitSchedule({
       <Card className="mt-3.5" title="By placement">
         <div className="flex flex-col gap-2">
           {schedule.deposits.map((deposit) => {
-            const money = inCurrency(deposit.currency || "USD");
+            // Converted to the book's base currency with the same rate the
+            // backend combined this deposit at, so "by placement" lines up
+            // with "Combined schedule" instead of switching currency row to
+            // row for a client who holds placements in more than one.
+            const rate = deposit.kes_rate || 1;
+            const money: MoneyRenderer = (value) => <Money kes={value * rate} />;
             const open = openDeposit === deposit.order_id;
             const canPush = can(PERMISSIONS.ordersCreate) && deposit.status === "APPROVED";
             return (

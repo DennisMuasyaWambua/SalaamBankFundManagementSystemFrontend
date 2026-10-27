@@ -342,6 +342,14 @@ export const BACKEND_ROUTES = {
     profitAndLoss: "/api/accounting/profit-and-loss", // accounting:read
     balanceSheet: "/api/accounting/balance-sheet", // accounting:read
     reconciliation: "/api/accounting/reconciliation", // accounting:read
+    /** The client statement read as a run of periods, not one flat list. */
+    statementPeriods: "/api/accounting/statement/periods", // accounting:read
+    /** SIBK's own profit-share account, period by period. */
+    firmStatement: "/api/accounting/firm-statement", // accounting:read
+    /** The income statement read period by period, for comparison. */
+    comparison: "/api/accounting/comparison", // accounting:read
+    /** The postings behind one figure on any statement. */
+    drilldown: "/api/accounting/drilldown", // accounting:read
   },
   audit: {
     list: "/api/audit", // audit:read
