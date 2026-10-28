@@ -83,6 +83,18 @@ export function createTransaction(payload: CreateTransactionPayload) {
 }
 
 /** Posting is the checker's action; the backend refuses the maker's own. */
+/**
+ * Corrects a capture that has not been posted. The service refuses once a
+ * checker has posted it — a posted entry is reversed, never edited — and
+ * refuses anyone but the maker who captured it.
+ */
+export function updateTransaction(transactionID: string, payload: CreateTransactionPayload) {
+  return api.patch<Transaction>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.accounting.updateTransaction(transactionID)),
+    payload,
+  );
+}
+
 export function postTransaction(transactionID: string) {
   return api.post<Transaction>(
     APP_ROUTES.proxy(BACKEND_ROUTES.accounting.postTransaction(transactionID)),

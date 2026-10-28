@@ -190,7 +190,8 @@ function StatementLineRow({
 
   return (
     <tr className={emphasis}>
-      <td className={level === "line" ? "pl-6" : ""}>{label}</td>
+      {/* A total sits against its figures on the right, not out at the margin. */}
+      <td className={level === "line" ? "pl-6" : "text-right"}>{label}</td>
       <td className={`text-right whitespace-nowrap ${negative ? "text-negative" : ""}`}>
         <Figure value={value} onOpen={onOpen} />
       </td>
@@ -408,9 +409,9 @@ export function TrialBalancePanel() {
             rowKey={(row) => row.code}
             empty="Nothing posted yet."
             footer={
-              <tr className="font-semibold border-t-2 border-[#24504a]">
-                <td>Total</td>
+              <tr className="font-semibold">
                 <td />
+                <td className="text-right">Total</td>
                 <td className="text-right whitespace-nowrap">
                   {formatNumber(trialBalance.total_debit)}
                 </td>
@@ -506,20 +507,22 @@ export function BalanceSheetPanel() {
           <SplitGrid>
             <Card title="Assets">
               <Section rows={sheet.assets} empty="No assets posted." onOpen={openAccount} />
-              <MetricLine label={<b>Total assets</b>} value={<b>{formatNumber(sheet.total_assets)}</b>} />
+              <MetricLine total label="Total assets" value={formatNumber(sheet.total_assets)} />
             </Card>
 
             <Card title="Liabilities & equity">
               <Section rows={sheet.liabilities} empty="No liabilities posted." onOpen={openAccount} />
               <MetricLine
-                label={<b>Total liabilities</b>}
+                total
+                label="Total liabilities"
                 value={formatNumber(sheet.total_liabilities)}
               />
               <Section rows={sheet.equity} empty="No equity posted." onOpen={openAccount} />
-              <MetricLine label={<b>Total equity</b>} value={formatNumber(sheet.total_equity)} />
+              <MetricLine total label="Total equity" value={formatNumber(sheet.total_equity)} />
               <MetricLine
-                label={<b>Total liabilities &amp; equity</b>}
-                value={<b>{formatNumber(sheet.total_liabilities_equity)}</b>}
+                total
+                label="Total liabilities &amp; equity"
+                value={formatNumber(sheet.total_liabilities_equity)}
               />
             </Card>
           </SplitGrid>

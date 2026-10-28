@@ -32,6 +32,7 @@ import type {
   LedgerAccount,
   TransactionSummary,
 } from "@/lib/types";
+import { DrilldownModal, Figure, useDrilldown } from "./drilldown";
 import { ExportBar, MetricLine, Panel } from "./panel-shell";
 import { usePanelData } from "./use-panel-data";
 
@@ -173,6 +174,16 @@ export function AccountingOverviewPanel({
 export function BankingPanel({ onDeposit }: { onDeposit: () => void }) {
   const load = useCallback(() => getBankMovements(), []);
   const state = usePanelData<BankMovement[]>(load);
+  const drilldown = useDrilldown();
+
+  const openMovement = (row: BankMovement, label: string, value: number) =>
+    drilldown.open({
+      title: `${label} — ${row.account}`,
+      caption: `Posted on ${formatDate(row.date)} as entry ${row.entry_no}, coming to ${formatKsh(
+        value,
+      )}.`,
+      params: { account: row.account, from: row.date, to: row.date },
+    });
 
   const columns: Column<BankMovement>[] = [
     { header: "Date", cell: (row) => formatDate(row.date) },
@@ -180,16 +191,37 @@ export function BankingPanel({ onDeposit }: { onDeposit: () => void }) {
     { header: "Account", cell: (row) => row.account },
     { header: "Description", cell: (row) => row.narrative || "—" },
     { header: "CCY", cell: (row) => row.currency },
-    { header: "Money In", align: "right", cell: (row) => (row.money_in ? formatKsh(row.money_in) : "—") },
-    { header: "Money Out", align: "right", cell: (row) => (row.money_out ? formatKsh(row.money_out) : "—") },
+    {
+      header: "Money In",
+      align: "right",
+      cell: (row) => (
+        <Figure
+          value={row.money_in}
+          format={formatKsh}
+          onOpen={() => openMovement(row, "Money in", row.money_in)}
+        />
+      ),
+    },
+    {
+      header: "Money Out",
+      align: "right",
+      cell: (row) => (
+        <Figure
+          value={row.money_out}
+          format={formatKsh}
+          onOpen={() => openMovement(row, "Money out", row.money_out)}
+        />
+      ),
+    },
   ];
 
   return (
-    <Panel
-      title="Banking & custodian movements"
-      description="Every posting against a cash account, presented the way a bank statement reads."
-      state={state}
-      actions={
+    <>
+      <Panel
+        title="Banking & custodian movements"
+        description="Every posting against a cash account, presented the way a bank statement reads."
+        state={state}
+        actions={
         <>
           <button type="button" className="btn-secondary" onClick={onDeposit}>
             ＋ Record Deposit
@@ -214,15 +246,18 @@ export function BankingPanel({ onDeposit }: { onDeposit: () => void }) {
         </>
       }
     >
-      {(rows) => (
-        <DataTable
-          columns={columns}
-          rows={rows}
-          rowKey={(row, index) => `${row.entry_no}-${index}`}
-          empty="No cash movements yet."
-        />
-      )}
-    </Panel>
+        {(rows) => (
+          <DataTable
+            columns={columns}
+            rows={rows}
+            rowKey={(row, index) => `${row.entry_no}-${index}`}
+            empty="No cash movements yet."
+          />
+        )}
+      </Panel>
+
+      <DrilldownModal request={drilldown.request} onClose={drilldown.close} />
+    </>
   );
 }
 

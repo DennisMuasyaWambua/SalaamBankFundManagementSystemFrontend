@@ -53,6 +53,13 @@ const PERIOD_OPTIONS = Object.keys(PERIOD_LABELS);
 const today = () => new Date().toISOString().slice(0, 10);
 const startOfYear = () => `${new Date().getFullYear()}-01-01`;
 
+/** The day before a period starts, which is the day the one before it ended. */
+function dayBefore(date: string): string {
+  const at = new Date(`${date}T00:00:00Z`);
+  at.setUTCDate(at.getUTCDate() - 1);
+  return at.toISOString().slice(0, 10);
+}
+
 /**
  * The period granularity and the span it is read over — the comparison filter
  * the whole module shares, so a quarter means the same thing on each screen.
@@ -113,18 +120,14 @@ function AssetClassTable({
   empty: string;
 }) {
   const columns: Column<AssetClassProfit>[] = [
-    { header: "Asset class", cell: (row) => <b>{row.asset_class}</b> },
+    { header: "Asset class", cell: (row) => row.asset_class },
     { header: "Placements", cell: (row) => row.placements, align: "right" },
     { header: "Gross profit", cell: (row) => formatNumber(row.gross_profit), align: "right" },
     { header: "Tax & custody", cell: (row) => formatNumber(row.expenses), align: "right" },
     { header: "SIBK share", cell: (row) => formatNumber(row.firm_share), align: "right" },
     {
       header: "Client share",
-      cell: (row) => (
-        <b>
-          <Figure value={row.client_share} onOpen={onOpen ? () => onOpen(row) : undefined} />
-        </b>
-      ),
+      cell: (row) => <Figure value={row.client_share} onOpen={onOpen ? () => onOpen(row) : undefined} />,
       align: "right",
     },
   ];
@@ -147,9 +150,9 @@ function AssetClassTable({
       empty={empty}
       footer={
         classes.length === 0 ? null : (
-          <tr className="font-semibold border-t-2 border-[#24504a]">
-            <td>Total</td>
+          <tr className="font-semibold">
             <td />
+            <td className="text-right">Total</td>
             <td className="text-right whitespace-nowrap">{formatNumber(totals.gross)}</td>
             <td className="text-right whitespace-nowrap">{formatNumber(totals.expenses)}</td>
             <td className="text-right whitespace-nowrap">{formatNumber(totals.firm)}</td>
@@ -158,6 +161,30 @@ function AssetClassTable({
         )
       }
     />
+  );
+}
+
+/**
+ * What one expanded period is made up of. Kept with the row it belongs to
+ * rather than in a panel elsewhere on the page, so the figure and its
+ * explanation are read together.
+ */
+function PeriodDetail({
+  title,
+  empty,
+  hasContent,
+  children,
+}: {
+  title: string;
+  empty: string;
+  hasContent: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <>
+      <p className="label mt-0 mb-2">{title}</p>
+      {hasContent ? children : <p className="muted m-0">{empty}</p>}
+    </>
   );
 }
 
@@ -178,7 +205,7 @@ function AssetProfitTable({
       header: "Placement",
       cell: (row) => (
         <span title={row.instrument_id}>
-          <b>{row.order_number || "—"}</b>
+          {row.order_number || "—"}
           {row.counterparty ? ` · ${row.counterparty}` : ""}
         </span>
       ),
@@ -204,11 +231,7 @@ function AssetProfitTable({
     },
     {
       header: "Client share",
-      cell: (row) => (
-        <b>
-          <Figure value={row.client_share} onOpen={() => onOpen(row, "client")} />
-        </b>
-      ),
+      cell: (row) => <Figure value={row.client_share} onOpen={() => onOpen(row, "client")} />,
       align: "right",
     },
   ];
@@ -259,24 +282,54 @@ export function ClientPeriodStatementPanel({ portfolios }: { portfolios: Portfol
       params: scoped({ type, from: row.start, to: row.end }),
     });
 
-  const openAsset = (
-    asset: AssetProfitLine,
-    figure: "gross" | "expenses" | "firm" | "client",
-    from: string,
-    to: string,
-    periodLabel: string,
-  ) =>
+  /**
+   * A balance is everything posted up to a date, not a movement of its own.
+   * An opening balance is the position the day before the period starts, so
+   * it is read up to the day before — which is exactly what the period before
+   * it closed on.
+   */
+  const openBalance = (boundary: string, label: string, value: number, isOpening: boolean) => {
+    const upTo = isOpening ? dayBefore(boundary) : boundary;
+    drilldown.open({
+      title: `Balance ${label}`,
+      caption: `Everything posted on this client's funds up to ${formatDate(
+        upTo,
+      )}, which is the ${formatNumber(value)} balance${
+        isOpening ? " the period opens on — the balance the period before it closed on." : "."
+      }`,
+      params: scoped({ to: upTo }),
+    });
+  };
+
+  const openAsset = (asset: AssetProfitLine, from: string, to: string, periodLabel: string) =>
     drilldown.open({
       title: `${asset.order_number || asset.counterparty} — ${periodLabel}`,
       caption: `Every leg posted against this placement between ${formatDate(from)} and ${formatDate(
         to,
-      )}. Income credited less every expense debited is the client's share; what SIBK kept is the leg credited to the firm's fee payable. Drilled into: ${figure}.`,
+      )}. Income credited less every expense debited is what was left for the client; what SIBK kept is the leg credited to the firm's fee payable.`,
       params: { order_id: asset.order_id, from, to },
     });
 
   const columns: Column<ClientPeriodRow>[] = [
-    { header: "Period", cell: (row) => <b>{row.label}</b> },
-    { header: "Opening", cell: (row) => formatNumber(row.opening), align: "right" },
+    {
+      header: "",
+      cell: (row) => (
+        <span className="muted" aria-hidden>
+          {openPeriod === row.period ? "▾" : "▸"}
+        </span>
+      ),
+    },
+    { header: "Period", cell: (row) => row.label },
+    {
+      header: "Opening",
+      cell: (row) => (
+        <Figure
+          value={row.opening}
+          onOpen={() => openBalance(row.start, `opening ${row.label}`, row.opening, true)}
+        />
+      ),
+      align: "right",
+    },
     {
       header: "Receipts",
       cell: (row) => (
@@ -300,7 +353,6 @@ export function ClientPeriodStatementPanel({ portfolios }: { portfolios: Portfol
     {
       header: "Profit earned",
       cell: (row) => (
-        <b>
           <Figure
             value={row.profit_earned}
             onOpen={() =>
@@ -315,15 +367,12 @@ export function ClientPeriodStatementPanel({ portfolios }: { portfolios: Portfol
               })
             }
           />
-        </b>
       ),
       align: "right",
     },
     {
       header: "Fees",
-      cell: (row) => (
-        <Figure value={row.fees} onOpen={() => openMovement(row, "FEE", "Fees", row.fees)} />
-      ),
+      cell: (row) => <Figure value={row.fees} onOpen={() => openMovement(row, "FEE", "Fees", row.fees)} />,
       align: "right",
     },
     {
@@ -349,7 +398,12 @@ export function ClientPeriodStatementPanel({ portfolios }: { portfolios: Portfol
     },
     {
       header: "Closing",
-      cell: (row) => <b>{formatNumber(row.closing)}</b>,
+      cell: (row) => (
+          <Figure
+            value={row.closing}
+            onOpen={() => openBalance(row.end, `closing ${row.label}`, row.closing, false)}
+          />
+      ),
       align: "right",
     },
   ];
@@ -414,7 +468,6 @@ export function ClientPeriodStatementPanel({ portfolios }: { portfolios: Portfol
         }
       >
         {(statement) => {
-          const selected = statement.rows.find((row) => row.period === openPeriod) ?? null;
           return (
             <>
               <Grid cols={4}>
@@ -439,58 +492,41 @@ export function ClientPeriodStatementPanel({ portfolios }: { portfolios: Portfol
                   rows={statement.rows}
                   rowKey={(row) => row.period}
                   selectedKey={openPeriod}
+                  expandedKey={openPeriod}
                   onRowClick={(row) =>
                     setOpenPeriod(row.period === openPeriod ? null : row.period)
                   }
                   empty="Nothing posted in this range."
+                  renderExpanded={(row) => (
+                    <PeriodDetail
+                      title={`What earned the ${formatNumber(row.profit_earned)} in ${row.label}`}
+                      empty="Nothing was earned in this period."
+                      hasContent={row.asset_classes.length > 0}
+                    >
+                      <AssetClassTable
+                        classes={row.asset_classes}
+                        empty="No asset class earned anything in this period."
+                      />
+                      <p className="label mt-4 mb-2">The placements behind it</p>
+                      <AssetProfitTable
+                        assets={row.assets}
+                        showClient={wholeBook}
+                    onOpen={(asset) => openAsset(asset, row.start, row.end, row.label)}
+                        empty="No placement earned anything in this period."
+                      />
+                    </PeriodDetail>
+                  )}
                 />
               </div>
 
-              <Card
-                className="mt-3.5"
-                title={
-                  selected
-                    ? `Profit by asset class — ${selected.label}`
-                    : "Profit by asset class — whole range"
-                }
-              >
+              <Card className="mt-3.5" title="Profit by asset class — whole range">
                 <p className="muted mt-0">
-                  {selected
-                    ? "What each asset class in this client's portfolio earned in the selected period, and the client's share of it. Select the period again to go back to the whole range."
-                    : "What each asset class in this client's portfolio earned over the whole range. Select a period above to narrow it."}
+                  What each asset class in this client&apos;s portfolio earned over the whole
+                  range. Expand a period above to see it month by month.
                 </p>
                 <AssetClassTable
-                  classes={selected ? selected.asset_classes : statement.asset_classes}
-                  empty="No asset class earned anything in this period."
-                />
-              </Card>
-
-              <Card
-                className="mt-3.5"
-                title={
-                  selected
-                    ? `Profit by placement — ${selected.label}`
-                    : "Profit by placement — whole range"
-                }
-              >
-                <p className="muted mt-0">
-                  {selected
-                    ? "The placements the asset classes above are made up of."
-                    : "The placements the asset classes above are made up of, over the whole range."}
-                </p>
-                <AssetProfitTable
-                  assets={selected ? selected.assets : statement.assets}
-                  showClient={wholeBook}
-                  onOpen={(asset, figure) =>
-                    openAsset(
-                      asset,
-                      figure,
-                      selected ? selected.start : statement.from,
-                      selected ? selected.end : statement.to,
-                      selected ? selected.label : "whole range",
-                    )
-                  }
-                  empty="No placement earned anything in this period."
+                  classes={statement.asset_classes}
+                  empty="No asset class earned anything in this range."
                 />
               </Card>
             </>
@@ -576,6 +612,24 @@ export function FirmStatementPanel() {
       params: { account, side: "DEBIT", from: row.start, to: row.end },
     });
 
+  /**
+   * The firm's balance on its fee-payable account as at a date. An opening
+   * balance reads up to the day before the period starts — the same figure
+   * the period before it closed on.
+   */
+  const openBalance = (boundary: string, label: string, value: number, isOpening: boolean) => {
+    const upTo = isOpening ? dayBefore(boundary) : boundary;
+    drilldown.open({
+      title: `Balance ${label}`,
+      caption: `Everything posted on ${account} up to ${formatDate(
+        upTo,
+      )}, which is the ${formatNumber(value)} still owed to the firm${
+        isOpening ? " as the period opens — what the period before it closed on." : "."
+      }`,
+      params: { account, to: upTo },
+    });
+  };
+
   const openClient = (client: FirmClientProfit, from: string, to: string, label: string) =>
     drilldown.open({
       title: `${client.client_name} — ${label}`,
@@ -586,8 +640,25 @@ export function FirmStatementPanel() {
     });
 
   const periodColumns: Column<FirmPeriodRow>[] = [
-    { header: "Period", cell: (row) => <b>{row.label}</b> },
-    { header: "Opening", cell: (row) => formatNumber(row.opening), align: "right" },
+    {
+      header: "",
+      cell: (row) => (
+        <span className="muted" aria-hidden>
+          {openPeriod === row.period ? "▾" : "▸"}
+        </span>
+      ),
+    },
+    { header: "Period", cell: (row) => row.label },
+    {
+      header: "Opening",
+      cell: (row) => (
+        <Figure
+          value={row.opening}
+          onOpen={() => openBalance(row.start, `opening ${row.label}`, row.opening, true)}
+        />
+      ),
+      align: "right",
+    },
     {
       header: "Profit earned",
       cell: (row) => <Figure value={row.earned} onOpen={() => openEarned(row)} />,
@@ -600,21 +671,24 @@ export function FirmStatementPanel() {
     },
     {
       header: "Closing",
-      cell: (row) => <b>{formatNumber(row.closing)}</b>,
+      cell: (row) => (
+          <Figure
+            value={row.closing}
+            onOpen={() => openBalance(row.end, `closing ${row.label}`, row.closing, false)}
+          />
+      ),
       align: "right",
     },
     { header: "Clients", cell: (row) => row.clients.length || "—", align: "right" },
   ];
 
-  const clientColumn = (from: () => string, to: () => string, label: () => string) =>
+  const clientColumns = (from: string, to: string, label: string) =>
     [
       { header: "Client", cell: (row: FirmClientProfit) => row.client_name || "—" },
       {
         header: "Profit to SIBK",
         cell: (row: FirmClientProfit) => (
-          <b>
-            <Figure value={row.earned} onOpen={() => openClient(row, from(), to(), label())} />
-          </b>
+                      <Figure value={row.earned} onOpen={() => openClient(row, from, to, label)} />
         ),
         align: "right" as const,
       },
@@ -652,7 +726,6 @@ export function FirmStatementPanel() {
         toolbar={<PeriodToolbar range={range} />}
       >
         {(statement) => {
-          const selected = statement.rows.find((row) => row.period === openPeriod) ?? null;
           return (
             <>
               <Grid cols={4}>
@@ -680,51 +753,69 @@ export function FirmStatementPanel() {
                   rows={statement.rows}
                   rowKey={(row) => row.period}
                   selectedKey={openPeriod}
+                  expandedKey={openPeriod}
                   onRowClick={(row) =>
                     setOpenPeriod(row.period === openPeriod ? null : row.period)
                   }
                   empty="The firm earned nothing in this range."
+                  renderExpanded={(row) => (
+                    <PeriodDetail
+                      title={`What earned SIBK the ${formatNumber(row.earned)} in ${row.label}`}
+                      empty="The firm earned nothing in this period."
+                      hasContent={row.clients.length > 0 || row.asset_classes.length > 0}
+                    >
+                      <DataTable
+                        columns={clientColumns(row.start, row.end, row.label)}
+                        rows={row.clients}
+                        rowKey={(client, index) => `${client.client_id}-${index}`}
+                        empty="No client earned the firm anything in this period."
+                      />
+                      <p className="label mt-4 mb-2">By asset class</p>
+                      <AssetClassTable
+                        classes={row.asset_classes}
+                        empty="No asset class earned the firm anything in this period."
+                      />
+                      <p className="label mt-4 mb-2">The placements behind it</p>
+                      <AssetProfitTable
+                        assets={row.assets}
+                        showClient
+                    onOpen={(asset) =>
+                          drilldown.open({
+                            title: `${asset.order_number || asset.counterparty} — ${row.label}`,
+                            caption: `Every leg posted against this placement between ${formatDate(
+                              row.start,
+                            )} and ${formatDate(row.end)}.`,
+                            params: { order_id: asset.order_id, from: row.start, to: row.end },
+                          })
+                        }
+                        empty="No placement earned the firm anything in this period."
+                      />
+                    </PeriodDetail>
+                  )}
                 />
               </div>
 
-              <Card
-                className="mt-3.5"
-                title={
-                  selected ? `Profit by client — ${selected.label}` : "Profit by client — whole range"
-                }
-              >
+              <Card className="mt-3.5" title="Profit by client — whole range">
                 <p className="muted mt-0">
-                  {selected
-                    ? "What each client's holdings earned the firm in the selected period. Select the period again to go back to the whole range."
-                    : "What each client's holdings earned the firm over the whole range. Select a period above to narrow it."}
+                  What each client&apos;s holdings earned the firm over the whole range. Expand a
+                  period above to see it month by month.
                 </p>
                 <DataTable
-                  columns={clientColumn(
-                    () => (selected ? selected.start : statement.from),
-                    () => (selected ? selected.end : statement.to),
-                    () => (selected ? selected.label : "whole range"),
-                  )}
-                  rows={selected ? selected.clients : statement.clients}
+                  columns={clientColumns(statement.from, statement.to, "whole range")}
+                  rows={statement.clients}
                   rowKey={(row, index) => `${row.client_id}-${index}`}
-                  empty="No client earned the firm anything in this period."
+                  empty="No client earned the firm anything in this range."
                 />
               </Card>
 
-              <Card
-                className="mt-3.5"
-                title={
-                  selected
-                    ? `Profit by asset class — ${selected.label}`
-                    : "Profit by asset class — whole range"
-                }
-              >
+              <Card className="mt-3.5" title="Profit by asset class — whole range">
                 <p className="muted mt-0">
                   Which asset classes earned the firm its profit-share, and what the same
                   placements left for their clients.
                 </p>
                 <AssetClassTable
-                  classes={selected ? selected.asset_classes : statement.asset_classes}
-                  empty="No asset class earned the firm anything in this period."
+                  classes={statement.asset_classes}
+                  empty="No asset class earned the firm anything in this range."
                 />
               </Card>
 
@@ -892,7 +983,8 @@ function ComparisonTable({
 
   const totalRow = (label: string, values: number[], emphasis: string) => (
     <tr className={emphasis}>
-      <td className="whitespace-nowrap">{label}</td>
+      {/* A total sits against its figures on the right, not out at the margin. */}
+      <td className="whitespace-nowrap text-right">{label}</td>
       {values.map((value, position) => (
         <td
           key={comparison.periods[position].period}

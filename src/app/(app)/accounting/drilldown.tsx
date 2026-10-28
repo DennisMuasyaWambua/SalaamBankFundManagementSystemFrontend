@@ -111,6 +111,27 @@ export function DrilldownModal({
   );
 }
 
+/** One posting with the balance as it stood once that posting was made. */
+interface DrilldownRow extends DrilldownEntry {
+  balance: number;
+}
+
+/**
+ * The running balance, accumulated oldest-first and then read back in the
+ * order the entries are listed — a statement's own column, rather than a
+ * total that only makes sense at the bottom. The newest row's balance is
+ * therefore the net the footer states, which is the figure drilled into.
+ */
+function withBalances(entries: DrilldownEntry[]): DrilldownRow[] {
+  const rows = new Array<DrilldownRow>(entries.length);
+  let running = 0;
+  for (let index = entries.length - 1; index >= 0; index -= 1) {
+    running = Math.round((running + entries[index].signed) * 100) / 100;
+    rows[index] = { ...entries[index], balance: running };
+  }
+  return rows;
+}
+
 /**
  * Loads once per request. Mounted only while the modal is open and keyed by
  * the request itself, so reopening a different figure refetches rather than
@@ -121,7 +142,7 @@ function DrilldownBody({ request }: { request: DrilldownRequest }) {
   const load = useCallback(() => getDrilldown(request.params), [key]); // eslint-disable-line react-hooks/exhaustive-deps
   const state = usePanelData<Drilldown>(load);
 
-  const columns: Column<DrilldownEntry>[] = [
+  const columns: Column<DrilldownRow>[] = [
     { header: "Date", cell: (row) => formatDate(row.date) },
     { header: "JE No.", cell: (row) => row.entry_no },
     { header: "Reference", cell: (row) => row.reference || "—" },
@@ -157,6 +178,11 @@ function DrilldownBody({ request }: { request: DrilldownRequest }) {
       cell: (row) => (row.side === "CREDIT" ? formatNumber(row.amount) : "—"),
       align: "right",
     },
+    {
+      header: "Balance",
+      cell: (row) => formatNumber(row.balance),
+      align: "right",
+    },
   ];
 
   if (state.forbidden) return <ApiErrorPanel error={state.error} forbidden />;
@@ -173,7 +199,7 @@ function DrilldownBody({ request }: { request: DrilldownRequest }) {
         <>
           <DataTable
             columns={columns}
-            rows={state.data.entries}
+            rows={withBalances(state.data.entries)}
             rowKey={(row, index) => `${row.entry_no}-${row.account_code}-${index}`}
             empty="Nothing was posted against this figure in the period."
           />

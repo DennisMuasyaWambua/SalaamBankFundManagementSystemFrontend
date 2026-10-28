@@ -13,6 +13,7 @@ import type {
   AccountingReconciliation,
   InvestmentAccountingRow,
 } from "@/lib/types";
+import { DrilldownModal, Figure, useDrilldown } from "./drilldown";
 import { ExportBar, MetricLine, Panel } from "./panel-shell";
 import { usePanelData } from "./use-panel-data";
 
@@ -33,6 +34,16 @@ export function InvestmentAccountingPanel() {
 
   const load = useCallback(() => getInvestmentAccounting(filter), [filter]);
   const state = usePanelData<InvestmentAccountingRow[]>(load);
+  const drilldown = useDrilldown();
+
+  // Every figure on a row belongs to one trade, so each opens that trade's
+  // own postings — the legs the cost, the accrual and the receipt came from.
+  const openTrade = (row: InvestmentAccountingRow, label: string, value: number) =>
+    drilldown.open({
+      title: `${label} — ${row.instrument}`,
+      caption: `Every posting against this trade, coming to ${formatNumber(value)} ${label.toLowerCase()}.`,
+      params: { order_id: row.order_id },
+    });
 
   const columns: Column<InvestmentAccountingRow>[] = [
     { header: "Instrument", cell: (row) => row.instrument },
@@ -42,22 +53,44 @@ export function InvestmentAccountingPanel() {
     { header: "Trade Date", cell: (row) => formatDate(row.trade_date) },
     { header: "Maturity", cell: (row) => (row.maturity_date ? formatDate(row.maturity_date) : "Undated") },
     { header: "GL Account", cell: (row) => row.ledger_account },
-    { header: "Cost", cell: (row) => formatNumber(row.cost), align: "right" },
+    {
+      header: "Cost",
+      cell: (row) => <Figure value={row.cost} onOpen={() => openTrade(row, "Cost", row.cost)} />,
+      align: "right",
+    },
     { header: "Rate / Price", cell: (row) => (row.rate ? formatNumber(row.rate) : "—"), align: "right" },
     {
       header: "Accrued Profit",
       align: "right",
-      cell: (row) =>
-        row.accrued_profit ? (
-          <span title={row.accrual_basis}>{formatNumber(row.accrued_profit)}</span>
-        ) : (
-          <span className="muted" title={row.accrual_basis}>
-            —
-          </span>
-        ),
+      cell: (row) => (
+        <span title={row.accrual_basis}>
+          <Figure
+            value={row.accrued_profit}
+            onOpen={() => openTrade(row, "Accrued profit", row.accrued_profit)}
+          />
+        </span>
+      ),
     },
-    { header: "Profit Received", cell: (row) => formatNumber(row.profit_received), align: "right" },
-    { header: "Outstanding", cell: (row) => formatNumber(row.outstanding), align: "right" },
+    {
+      header: "Profit Received",
+      cell: (row) => (
+        <Figure
+          value={row.profit_received}
+          onOpen={() => openTrade(row, "Profit received", row.profit_received)}
+        />
+      ),
+      align: "right",
+    },
+    {
+      header: "Outstanding",
+      cell: (row) => (
+        <Figure
+          value={row.outstanding}
+          onOpen={() => openTrade(row, "Outstanding", row.outstanding)}
+        />
+      ),
+      align: "right",
+    },
     { header: "Order", cell: (row) => <StatusPill status={row.order_status} /> },
     { header: "Accounting", cell: (row) => <StatusPill status={row.accounting_status} /> },
   ];
@@ -137,6 +170,8 @@ export function InvestmentAccountingPanel() {
           </>
         )}
       </Panel>
+
+      <DrilldownModal request={drilldown.request} onClose={drilldown.close} />
 
       <Card title="How these figures are derived" className="mt-3.5">
         <MetricLine

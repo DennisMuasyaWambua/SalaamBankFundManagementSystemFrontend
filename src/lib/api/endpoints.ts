@@ -313,6 +313,8 @@ export const BACKEND_ROUTES = {
     accounts: "/api/accounting/accounts", // accounting:read / accounting:write
     account: (code: string) => `/api/accounting/accounts/${code}`, // accounting:write (update / delete)
     transactions: "/api/accounting/transactions", // accounting:read / accounting:write
+    /** Corrects a pending capture; refused once it has been posted. */
+    updateTransaction: (id: string) => `/api/accounting/transactions/${id}`, // accounting:write
     postTransaction: (id: string) => `/api/accounting/transactions/${id}/post`, // accounting:post
     reverseTransaction: (id: string) => `/api/accounting/transactions/${id}/reverse`, // accounting:post
     overview: "/api/accounting/overview", // accounting:read

@@ -4,12 +4,12 @@ import { useState } from "react";
 import { AmountInput } from "@/components/ui/amount-input";
 import { Field, FormError, FormGrid, Input, Select, Textarea } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
-import { createTransaction } from "@/lib/api/accounting";
+import { createTransaction, updateTransaction } from "@/lib/api/accounting";
 import { PERMISSIONS } from "@/lib/api/endpoints";
 import { ApiError } from "@/lib/api/http";
 import { useAuth } from "@/lib/auth/auth-context";
-import type { LedgerAccount, TransactionType } from "@/lib/types";
-import type { PortfolioOption } from "./funds-panels";
+import type { LedgerAccount, TransactionSummary, TransactionType } from "@/lib/types";
+import type { PortfolioOption } from "./portfolio-option";
 
 const TYPES: TransactionType[] = [
   "RECEIPT",
@@ -53,6 +53,7 @@ export function TransactionModal({
   initialType,
   portfolios,
   accounts,
+  editing,
   onClose,
   onSaved,
 }: {
@@ -60,24 +61,38 @@ export function TransactionModal({
   initialType?: TransactionType;
   portfolios: PortfolioOption[];
   accounts: LedgerAccount[];
+  /**
+   * A capture being corrected rather than a new one. Only a pending capture
+   * is ever passed here — the service refuses to edit anything that has
+   * reached the ledger, which is reversed instead.
+   */
+  editing?: TransactionSummary | null;
   onClose: () => void;
   onSaved: () => void;
 }) {
-  // Seeded from initialType. Opening the form from a tab that names its type
-  // ("Add Journal Entry") remounts this component — the workspace keys it on
-  // the type — so the seed is re-applied without syncing state in an effect.
-  const [type, setType] = useState<TransactionType>(initialType ?? "RECEIPT");
-  const [txnDate, setTxnDate] = useState(new Date().toISOString().slice(0, 10));
-  const [portfolioId, setPortfolioId] = useState(portfolios[0]?.id ?? "");
-  const [counterPortfolioId, setCounterPortfolioId] = useState("");
-  const [currency, setCurrency] = useState("USD");
-  const [amount, setAmount] = useState("");
-  const [fxRate, setFxRate] = useState("1");
-  const [reference, setReference] = useState("");
+  // Seeded once. Opening the form from a tab that names its type ("Add
+  // Journal Entry"), or on a different row to edit, remounts this component —
+  // the caller keys it — so the seed is re-applied without an effect.
+  const [type, setType] = useState<TransactionType>(
+    (editing?.txn_type as TransactionType) ?? initialType ?? "RECEIPT",
+  );
+  const [txnDate, setTxnDate] = useState(
+    editing?.txn_date?.slice(0, 10) ?? new Date().toISOString().slice(0, 10),
+  );
+  const [portfolioId, setPortfolioId] = useState(
+    editing?.portfolio_id ?? portfolios[0]?.id ?? "",
+  );
+  const [counterPortfolioId, setCounterPortfolioId] = useState(
+    editing?.counter_portfolio_id ?? "",
+  );
+  const [currency, setCurrency] = useState(editing?.currency ?? "USD");
+  const [amount, setAmount] = useState(editing ? String(editing.amount) : "");
+  const [fxRate, setFxRate] = useState(editing ? String(editing.fx_rate) : "1");
+  const [reference, setReference] = useState(editing?.reference ?? "");
   const [assetClass, setAssetClass] = useState(ASSET_CLASSES[0]);
-  const [debitAccount, setDebitAccount] = useState("");
-  const [creditAccount, setCreditAccount] = useState("");
-  const [narration, setNarration] = useState("");
+  const [debitAccount, setDebitAccount] = useState(editing?.debit_account ?? "");
+  const [creditAccount, setCreditAccount] = useState(editing?.credit_account ?? "");
+  const [narration, setNarration] = useState(editing?.narration ?? "");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -91,28 +106,39 @@ export function TransactionModal({
   async function onSubmit() {
     setError(null);
     setPending(true);
+    const payload = {
+      txn_type: type,
+      txn_date: txnDate,
+      reference: reference.trim() || undefined,
+      portfolio_id: isJournal ? portfolioId || undefined : portfolioId,
+      counter_portfolio_id: isTransfer ? counterPortfolioId : undefined,
+      asset_class: isInvestment ? assetClass : undefined,
+      currency,
+      amount: Number(amount),
+      fx_rate: Number(fxRate) || 1,
+      debit_account: isJournal ? debitAccount : undefined,
+      credit_account: isJournal ? creditAccount : undefined,
+      narration: narration.trim() || undefined,
+    };
     try {
-      await createTransaction({
-        txn_type: type,
-        txn_date: txnDate,
-        reference: reference.trim() || undefined,
-        portfolio_id: isJournal ? portfolioId || undefined : portfolioId,
-        counter_portfolio_id: isTransfer ? counterPortfolioId : undefined,
-        asset_class: isInvestment ? assetClass : undefined,
-        currency,
-        amount: Number(amount),
-        fx_rate: Number(fxRate) || 1,
-        debit_account: isJournal ? debitAccount : undefined,
-        credit_account: isJournal ? creditAccount : undefined,
-        narration: narration.trim() || undefined,
-      });
-      setAmount("");
-      setReference("");
-      setNarration("");
+      if (editing) {
+        await updateTransaction(editing.id, payload);
+      } else {
+        await createTransaction(payload);
+        setAmount("");
+        setReference("");
+        setNarration("");
+      }
       onSaved();
       onClose();
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : "Could not capture the transaction");
+      setError(
+        cause instanceof ApiError
+          ? cause.message
+          : editing
+            ? "Could not save the correction"
+            : "Could not capture the transaction",
+      );
     } finally {
       setPending(false);
     }
@@ -129,8 +155,12 @@ export function TransactionModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="New Transaction"
-      description="One capture creates the client-funds movement, the sub-ledger link and the audit entry. A checker posts it, which is when the journal entries are written."
+      title={editing ? `Edit Capture — ${editing.reference}` : "New Transaction"}
+      description={
+        editing
+          ? "Correcting a capture that has not been posted. Nothing has reached the ledger yet, so the entry is amended in place; once a checker posts it, it can only be reversed."
+          : "One capture creates the client-funds movement, the sub-ledger link and the audit entry. A checker posts it, which is when the journal entries are written."
+      }
       footer={
         <>
           <button type="button" className="btn-secondary" onClick={onClose}>
@@ -142,7 +172,7 @@ export function TransactionModal({
             onClick={onSubmit}
             disabled={pending || incomplete}
           >
-            {pending ? "Saving…" : "Save & Route for Posting"}
+            {pending ? "Saving…" : editing ? "Save Changes" : "Save & Route for Posting"}
           </button>
         </>
       }
@@ -233,8 +263,8 @@ export function TransactionModal({
         </Field>
 
         <Field
-          label="FX rate to KES"
-          hint={isForeign ? "The ledger is kept in KES; this restates the amount." : "KES needs no conversion."}
+          label="FX rate to USD"
+          hint={isForeign ? "The books are kept in USD; this restates the amount." : "USD needs no conversion."}
         >
           <Input
             type="number"
@@ -300,7 +330,7 @@ export function TransactionModal({
         <p className="m-0 mt-1 font-semibold text-[#24504a]">{POSTING_NARRATIVE[type]}</p>
         {isForeign && Number(fxRate) > 0 && Number(amount) > 0 ? (
           <p className="muted m-0 mt-1.5">
-            {currency} {Number(amount).toLocaleString("en-KE")} × {fxRate} = KES{" "}
+            {currency} {Number(amount).toLocaleString("en-KE")} × {fxRate} = USD{" "}
             {(Number(amount) * Number(fxRate)).toLocaleString("en-KE", {
               maximumFractionDigits: 2,
             })}{" "}

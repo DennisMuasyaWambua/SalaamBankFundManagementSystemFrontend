@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 
 export interface Column<T> {
   header: string;
@@ -14,6 +14,8 @@ export function DataTable<T>({
   selectedKey,
   onRowClick,
   footer,
+  expandedKey,
+  renderExpanded,
 }: {
   columns: Column<T>[];
   rows: T[];
@@ -28,6 +30,14 @@ export function DataTable<T>({
    * than under it so a total sits beneath the column it totals.
    */
   footer?: ReactNode;
+  /** The row currently expanded, by key; pair with renderExpanded. */
+  expandedKey?: string | null;
+  /**
+   * The detail shown beneath an expanded row, spanning the whole table — what
+   * the row is made up of, kept with the row it belongs to rather than in a
+   * panel somewhere else on the page.
+   */
+  renderExpanded?: (row: T) => ReactNode;
 }) {
   return (
     <div className="overflow-x-auto">
@@ -51,33 +61,44 @@ export function DataTable<T>({
           ) : (
             rows.map((row, index) => {
               const key = rowKey(row, index);
+              const expanded = renderExpanded !== undefined && expandedKey === key;
               return (
-                // The id lets a link such as /clients#row-<id> scroll to and
-                // highlight this row; the global search relies on it.
-                <tr
-                  key={key}
-                  id={rowAnchor(key)}
-                  data-selected={selectedKey === key ? "true" : undefined}
-                  className={onRowClick ? "cursor-pointer" : ""}
-                  onClick={
-                    onRowClick
-                      ? (event) => {
-                          const target = event.target as HTMLElement;
-                          if (target.closest("button, a, input, select, textarea")) return;
-                          onRowClick(row);
-                        }
-                      : undefined
-                  }
-                >
-                  {columns.map((column) => (
-                    <td
-                      key={column.header}
-                      className={column.align === "right" ? "text-right" : ""}
-                    >
-                      {column.cell(row)}
-                    </td>
-                  ))}
-                </tr>
+                <Fragment key={key}>
+                  {/*
+                    The id lets a link such as /clients#row-<id> scroll to and
+                    highlight this row; the global search relies on it.
+                  */}
+                  <tr
+                    id={rowAnchor(key)}
+                    data-selected={selectedKey === key ? "true" : undefined}
+                    className={onRowClick ? "cursor-pointer" : ""}
+                    onClick={
+                      onRowClick
+                        ? (event) => {
+                            const target = event.target as HTMLElement;
+                            if (target.closest("button, a, input, select, textarea")) return;
+                            onRowClick(row);
+                          }
+                        : undefined
+                    }
+                  >
+                    {columns.map((column) => (
+                      <td
+                        key={column.header}
+                        className={column.align === "right" ? "text-right" : ""}
+                      >
+                        {column.cell(row)}
+                      </td>
+                    ))}
+                  </tr>
+                  {expanded ? (
+                    <tr>
+                      <td colSpan={columns.length} className="bg-[#fafcfc] !p-4">
+                        {renderExpanded(row)}
+                      </td>
+                    </tr>
+                  ) : null}
+                </Fragment>
               );
             })
           )}

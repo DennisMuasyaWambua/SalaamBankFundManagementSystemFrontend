@@ -189,7 +189,13 @@ function PanelForTab({
     case "funds":
       return <FundsLedgerPanel portfolios={portfolios} />;
     case "transactions":
-      return <TransactionLedgerPanel portfolios={portfolios} onChanged={onChanged} />;
+      return (
+        <TransactionLedgerPanel
+          portfolios={portfolios}
+          accounts={accounts}
+          onChanged={onChanged}
+        />
+      );
     case "banking":
       return <BankingPanel onDeposit={() => onCapture("JOURNAL")} />;
     case "receivables":
