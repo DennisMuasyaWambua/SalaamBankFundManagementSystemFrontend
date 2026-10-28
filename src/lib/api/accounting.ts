@@ -95,6 +95,17 @@ export function updateTransaction(transactionID: string, payload: CreateTransact
   );
 }
 
+/**
+ * Discards a capture raised in error. Refused once it has been posted — a
+ * posted entry is reversed, never deleted — and refused to anyone but the
+ * maker who raised it.
+ */
+export function deleteTransaction(transactionID: string) {
+  return api.delete<void>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.accounting.updateTransaction(transactionID)),
+  );
+}
+
 export function postTransaction(transactionID: string) {
   return api.post<Transaction>(
     APP_ROUTES.proxy(BACKEND_ROUTES.accounting.postTransaction(transactionID)),

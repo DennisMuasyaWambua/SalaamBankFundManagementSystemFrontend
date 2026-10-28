@@ -2,10 +2,12 @@
 
 import { useCallback, useState } from "react";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
+import { Modal } from "@/components/ui/modal";
 import { StatusPill } from "@/components/ui/pill";
 import { DataTable, type Column } from "@/components/ui/table";
 import { FilterSelect, SearchInput, Toolbar } from "@/components/ui/toolbar";
 import {
+  deleteTransaction,
   getClientStatement,
   getFundsLedger,
   listTransactions,
@@ -221,6 +223,7 @@ export function TransactionLedgerPanel({
   const [actionError, setActionError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [editing, setEditing] = useState<TransactionSummary | null>(null);
+  const [deleting, setDeleting] = useState<TransactionSummary | null>(null);
   const drilldown = useDrilldown();
 
   const portfolioId = portfolios.find((option) => option.name === portfolio)?.id;
@@ -317,15 +320,26 @@ export function TransactionLedgerPanel({
       return (
         <div className="flex gap-1 justify-end">
           {ownCapture ? (
-            <button
-              type="button"
-              className="btn-secondary text-[10px] px-2 py-1"
-              disabled={busy}
-              title="Correct this capture before a checker posts it"
-              onClick={() => setEditing(row)}
-            >
-              Edit
-            </button>
+            <>
+              <button
+                type="button"
+                className="btn-secondary text-[10px] px-2 py-1"
+                disabled={busy}
+                title="Correct this capture before a checker posts it"
+                onClick={() => setEditing(row)}
+              >
+                Edit
+              </button>
+              <button
+                type="button"
+                className="btn-secondary text-[10px] px-2 py-1"
+                disabled={busy}
+                title="Discard this capture — it has not reached the ledger"
+                onClick={() => setDeleting(row)}
+              >
+                Delete
+              </button>
+            </>
           ) : null}
           <button
             type="button"
@@ -445,6 +459,41 @@ export function TransactionLedgerPanel({
           onChanged();
         }}
       />
+
+      <Modal
+        open={deleting !== null}
+        onClose={() => setDeleting(null)}
+        title={deleting ? `Delete ${deleting.reference}?` : "Delete capture"}
+        description="Nothing has been posted against this capture, so discarding it leaves no trace in the ledger. The audit trail keeps a record that it was raised and discarded."
+        footer={
+          <>
+            <button type="button" className="btn-secondary" onClick={() => setDeleting(null)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn-danger"
+              disabled={busyId !== null}
+              onClick={() => {
+                const target = deleting;
+                if (!target) return;
+                setDeleting(null);
+                void run(() => deleteTransaction(target.id), target.id);
+              }}
+            >
+              Delete capture
+            </button>
+          </>
+        }
+      >
+        {deleting ? (
+          <p className="m-0">
+            {deleting.txn_type} · {deleting.currency} {formatNumber(deleting.amount)} · Dr{" "}
+            {deleting.debit_account} / Cr {deleting.credit_account}
+            {deleting.narration ? ` — ${deleting.narration}` : ""}
+          </p>
+        ) : null}
+      </Modal>
     </>
   );
 }

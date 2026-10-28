@@ -10,6 +10,7 @@ import { DataTable, type Column } from "@/components/ui/table";
 import {
   createBill,
   createInvoice,
+  deleteTransaction,
   getBankMovements,
   getBillingOverview,
   listBills,
@@ -34,6 +35,8 @@ import type {
 } from "@/lib/types";
 import { DrilldownModal, Figure, useDrilldown } from "./drilldown";
 import { ExportBar, MetricLine, Panel } from "./panel-shell";
+import type { PortfolioOption } from "./portfolio-option";
+import { TransactionModal } from "./transaction-modal";
 import { usePanelData } from "./use-panel-data";
 
 const CURRENCIES = ["USD", "KES", "GBP", "EUR"];
@@ -487,28 +490,38 @@ export function PayablesPanel({ accounts }: { accounts: LedgerAccount[] }) {
 
 export function JournalEntriesPanel({
   accounts,
+  portfolios,
   onAddJournal,
+  onChanged,
 }: {
   accounts: LedgerAccount[];
+  /** The capture form needs them; a house journal names none. */
+  portfolios: PortfolioOption[];
   onAddJournal: () => void;
+  onChanged: () => void;
 }) {
-  const { can } = useAuth();
+  const { can, user } = useAuth();
   const canPost = can(PERMISSIONS.accountingPost);
+  const canWrite = can(PERMISSIONS.accountingWrite);
   const load = useCallback(() => listTransactions({ type: "JOURNAL" }), []);
   const state = usePanelData<TransactionSummary[]>(load);
-  const [posting, setPosting] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<TransactionSummary | null>(null);
+  const [deleting, setDeleting] = useState<TransactionSummary | null>(null);
+  const drilldown = useDrilldown();
 
-  async function post(id: string) {
+  async function run(action: () => Promise<unknown>, id: string, failure: string) {
     setError(null);
-    setPosting(id);
+    setBusy(id);
     try {
-      await postTransaction(id);
+      await action();
       state.reload();
+      onChanged();
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : "Could not post the journal");
+      setError(cause instanceof ApiError ? cause.message : failure);
     } finally {
-      setPosting(null);
+      setBusy(null);
     }
   }
 
@@ -518,34 +531,100 @@ export function JournalEntriesPanel({
     { header: "Narration", cell: (row) => row.narration || "—" },
     { header: "Debit", cell: (row) => accountLabel(accounts, row.debit_account) },
     { header: "Credit", cell: (row) => accountLabel(accounts, row.credit_account) },
-    { header: "Amount", align: "right", cell: (row) => amountLabel(row.amount, row.currency) },
+    {
+      header: "Amount",
+      align: "right",
+      cell: (row) => (
+        <Figure
+          value={row.amount}
+          format={(value) => amountLabel(value, row.currency)}
+          onOpen={
+            // A pending capture has not been written to the journal yet, so
+            // there is nothing behind it to show until a checker posts it.
+            row.status === "PENDING"
+              ? undefined
+              : () =>
+                  drilldown.open({
+                    title: `${row.reference} — journal`,
+                    caption: `Both legs of this entry, posted on ${formatDate(row.txn_date)}.`,
+                    params: { from: row.txn_date, to: row.txn_date, type: "JOURNAL" },
+                  })
+          }
+        />
+      ),
+    },
     { header: "Prepared", cell: (row) => row.maker_name || "—" },
     { header: "Status", cell: (row) => <StatusPill status={row.status} /> },
     {
       header: "Action",
-      cell: (row) =>
-        row.status === "PENDING" ? (
-          <button
-            type="button"
-            className="btn-secondary !py-1 !px-2"
-            disabled={!canPost || posting === row.id}
-            title={canPost ? undefined : `Requires the ${PERMISSIONS.accountingPost} permission`}
-            onClick={() => post(row.id)}
-          >
-            {posting === row.id ? "Posting…" : "Post"}
-          </button>
-        ) : (
-          "—"
-        ),
+      cell: (row) => <JournalActions row={row} />,
     },
   ];
 
+  /**
+   * What can be done to an entry depends entirely on whether it has reached
+   * the ledger. Before posting it is the maker's own draft — theirs to
+   * correct or discard. After posting it is history, and the only correction
+   * is a reversal, which leaves both entries on record.
+   */
+  function JournalActions({ row }: { row: TransactionSummary }) {
+    const working = busy === row.id;
+
+    if (row.status !== "PENDING") {
+      return <span className="muted">—</span>;
+    }
+
+    const ownCapture = row.maker_id === user.id;
+    return (
+      <div className="flex gap-1 justify-end">
+        {ownCapture && canWrite ? (
+          <>
+            <button
+              type="button"
+              className="btn-secondary !py-1 !px-2"
+              disabled={working}
+              title="Correct this entry before a checker posts it"
+              onClick={() => setEditing(row)}
+            >
+              Edit
+            </button>
+            <button
+              type="button"
+              className="btn-secondary !py-1 !px-2"
+              disabled={working}
+              title="Discard this entry — it has not reached the ledger"
+              onClick={() => setDeleting(row)}
+            >
+              Delete
+            </button>
+          </>
+        ) : null}
+        <button
+          type="button"
+          className="btn-secondary !py-1 !px-2"
+          disabled={!canPost || ownCapture || working}
+          title={
+            !canPost
+              ? `Requires the ${PERMISSIONS.accountingPost} permission`
+              : ownCapture
+                ? "You captured this entry, so you cannot post it"
+                : undefined
+          }
+          onClick={() => run(() => postTransaction(row.id), row.id, "Could not post the journal")}
+        >
+          {working ? "Posting…" : "Post"}
+        </button>
+      </div>
+    );
+  }
+
   return (
-    <Panel
-      title="Journal entries"
-      description="Manual adjustments and accruals. A maker captures the entry; a different person posts it to the ledger."
-      state={state}
-      actions={
+    <>
+      <Panel
+        title="Journal entries"
+        description="Manual adjustments and accruals. A maker captures the entry and may correct or discard it until a different person posts it to the ledger; after that it can only be reversed."
+        state={state}
+        actions={
         <>
           <button type="button" className="btn-primary" onClick={onAddJournal}>
             ＋ New Journal
@@ -571,13 +650,77 @@ export function JournalEntriesPanel({
         </>
       }
     >
-      {(rows) => (
-        <>
-          <FormError message={error} />
-          <DataTable columns={columns} rows={rows} rowKey={(row) => row.id} empty="No journal entries yet." />
-        </>
-      )}
-    </Panel>
+        {(rows) => (
+          <>
+            <FormError message={error} />
+            <DataTable
+              columns={columns}
+              rows={rows}
+              rowKey={(row) => row.id}
+              empty="No journal entries yet."
+            />
+          </>
+        )}
+      </Panel>
+
+      <DrilldownModal request={drilldown.request} onClose={drilldown.close} />
+
+      {/* Keyed on the row so opening a different entry reseeds the form. */}
+      <TransactionModal
+        key={editing?.id ?? "none"}
+        open={editing !== null}
+        editing={editing}
+        initialType="JOURNAL"
+        portfolios={portfolios}
+        accounts={accounts}
+        onClose={() => setEditing(null)}
+        onSaved={() => {
+          setEditing(null);
+          state.reload();
+          onChanged();
+        }}
+      />
+
+      <Modal
+        open={deleting !== null}
+        onClose={() => setDeleting(null)}
+        title={deleting ? `Delete ${deleting.reference}?` : "Delete journal entry"}
+        description="Nothing has been posted against this entry, so discarding it leaves no trace in the ledger. The audit trail keeps a record that it was raised and discarded."
+        footer={
+          <>
+            <button type="button" className="btn-secondary" onClick={() => setDeleting(null)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn-danger"
+              disabled={busy !== null}
+              onClick={() => {
+                const target = deleting;
+                if (!target) return;
+                setDeleting(null);
+                void run(
+                  () => deleteTransaction(target.id),
+                  target.id,
+                  "Could not delete the journal entry",
+                );
+              }}
+            >
+              Delete entry
+            </button>
+          </>
+        }
+      >
+        {deleting ? (
+          <p className="m-0">
+            {amountLabel(deleting.amount, deleting.currency)} · Dr{" "}
+            {accountLabel(accounts, deleting.debit_account)} / Cr{" "}
+            {accountLabel(accounts, deleting.credit_account)}
+            {deleting.narration ? ` — ${deleting.narration}` : ""}
+          </p>
+        ) : null}
+      </Modal>
+    </>
   );
 }
 

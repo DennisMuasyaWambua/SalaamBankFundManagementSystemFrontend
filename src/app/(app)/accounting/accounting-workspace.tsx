@@ -203,7 +203,14 @@ function PanelForTab({
     case "payables":
       return <PayablesPanel accounts={accounts} />;
     case "journals":
-      return <JournalEntriesPanel accounts={accounts} onAddJournal={() => onCapture("JOURNAL")} />;
+      return (
+        <JournalEntriesPanel
+          accounts={accounts}
+          portfolios={portfolios}
+          onAddJournal={() => onCapture("JOURNAL")}
+          onChanged={onChanged}
+        />
+      );
     case "statements":
       return <ClientStatementsPanel portfolios={portfolios} />;
     case "sibk":
