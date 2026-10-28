@@ -3719,12 +3719,23 @@ export type CMAReportSection =
   | "NON_CURRENT_LIABILITY"
   | "CURRENT_LIABILITY";
 
+/**
+ * How a line's amount was arrived at. A SYSTEM line is read fresh from the
+ * ledger on every open and every save — the server discards whatever amount
+ * is submitted for it and restores the line if it is missing entirely — so
+ * it renders read-only. A MANUAL line is the preparer's own to state, same
+ * as every line was before the ledger could source any of them. Blank reads
+ * as MANUAL — a report saved before this distinction existed.
+ */
+export type CMALineSource = "SYSTEM" | "MANUAL" | "";
+
 export interface CMAReportLine {
   id: string;
   report_id: string;
   section: CMAReportSection | string;
   label: string;
   amount: number;
+  source?: CMALineSource;
   sort_order: number;
 }
 

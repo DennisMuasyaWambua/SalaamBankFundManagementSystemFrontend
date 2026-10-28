@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
 import { FormError, Input } from "@/components/ui/form";
+import { Pill } from "@/components/ui/pill";
 import { approveCMAReport, cmaReportExportURL, reopenCMAReport, updateCMAReport } from "@/lib/api/cma";
 import { PERMISSIONS } from "@/lib/api/endpoints";
 import { ApiError } from "@/lib/api/http";
@@ -171,6 +172,13 @@ export function CMAReportEditor({ report }: { report: CMAReportView }) {
             : ", not yet approved"}
           {report.prior ? ` — compared against ${formatDate(report.prior.period_end)}` : ""}
         </p>
+        {lines.some((line) => line.source === "SYSTEM") && (
+          <p className="muted mt-0 mb-3">
+            Lines marked <Pill tone="blue">From ledger</Pill> are read from the accounting module
+            each time this report is opened or saved — they cannot be typed over, and reappear if
+            removed.
+          </p>
+        )}
 
         {canWrite && (
           <div className="flex gap-4 mb-3">
@@ -192,38 +200,54 @@ export function CMAReportEditor({ report }: { report: CMAReportView }) {
               <tbody>
                 {lines
                   .filter((line) => line.section === section.key)
-                  .map((line) => (
-                    <tr key={line._key}>
-                      <td>
-                        {canWrite ? (
-                          <Input
-                            value={line.label}
-                            onChange={(e) => updateLine(line._key, { label: e.target.value })}
-                          />
-                        ) : (
-                          line.label
-                        )}
-                      </td>
-                      <td className="text-right w-40">
-                        {canWrite ? (
-                          <Input
-                            inputMode="decimal"
-                            value={String(line.amount)}
-                            onChange={(e) => updateLine(line._key, { amount: Number(e.target.value) || 0 })}
-                          />
-                        ) : (
-                          formatKsh(line.amount)
-                        )}
-                      </td>
-                      {canWrite && (
-                        <td className="w-10">
-                          <button type="button" className="btn-secondary text-xs" onClick={() => removeLine(line._key)}>
-                            Remove
-                          </button>
+                  .map((line) => {
+                    const isSystem = line.source === "SYSTEM";
+                    return (
+                      <tr key={line._key}>
+                        <td>
+                          {canWrite && !isSystem ? (
+                            <Input
+                              value={line.label}
+                              onChange={(e) => updateLine(line._key, { label: e.target.value })}
+                            />
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5">
+                              {line.label}
+                              {isSystem && (
+                                <span title="Read from the ledger on every open and save — this figure cannot be typed over.">
+                                  <Pill tone="blue">From ledger</Pill>
+                                </span>
+                              )}
+                            </span>
+                          )}
                         </td>
-                      )}
-                    </tr>
-                  ))}
+                        <td className="text-right w-40">
+                          {canWrite && !isSystem ? (
+                            <Input
+                              inputMode="decimal"
+                              value={String(line.amount)}
+                              onChange={(e) => updateLine(line._key, { amount: Number(e.target.value) || 0 })}
+                            />
+                          ) : (
+                            formatKsh(line.amount)
+                          )}
+                        </td>
+                        {canWrite && (
+                          <td className="w-10">
+                            {!isSystem && (
+                              <button
+                                type="button"
+                                className="btn-secondary text-xs"
+                                onClick={() => removeLine(line._key)}
+                              >
+                                Remove
+                              </button>
+                            )}
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
               </tbody>
             </table>
             {canWrite && (
