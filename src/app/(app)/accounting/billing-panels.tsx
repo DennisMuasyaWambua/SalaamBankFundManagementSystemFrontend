@@ -19,6 +19,7 @@ import {
   payBill,
   postTransaction,
   receiveInvoicePayment,
+  reverseTransaction,
 } from "@/lib/api/accounting";
 import { PERMISSIONS } from "@/lib/api/endpoints";
 import { ApiError } from "@/lib/api/http";
@@ -508,8 +509,30 @@ export function JournalEntriesPanel({
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<TransactionSummary | null>(null);
-  const [deleting, setDeleting] = useState<TransactionSummary | null>(null);
+  const [deleting, setDeleting] = useState<TransactionSummary[]>([]);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const drilldown = useDrilldown();
+
+  const rows = state.data ?? [];
+
+  /**
+   * Only a pending entry the caller raised can be edited or deleted: once a
+   * checker posts it, it is in the ledger, and the ledger is corrected by
+   * reversal rather than rewritten.
+   */
+  const amendable = (row: TransactionSummary) =>
+    row.status === "PENDING" && row.maker_id === user.id && canWrite;
+
+  const chosen = rows.filter((row) => selected.has(row.id));
+  const chosenAmendable = chosen.filter(amendable);
+
+  function toggle(id: string) {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  }
 
   async function run(action: () => Promise<unknown>, id: string, failure: string) {
     setError(null);
@@ -525,7 +548,49 @@ export function JournalEntriesPanel({
     }
   }
 
+  /** Deletes one at a time, so one refusal does not hide the rest. */
+  async function deleteChosen(targets: TransactionSummary[]) {
+    setError(null);
+    setBusy("bulk");
+    const refused: string[] = [];
+    for (const target of targets) {
+      try {
+        await deleteTransaction(target.id);
+      } catch (cause) {
+        refused.push(
+          `${target.reference}: ${cause instanceof ApiError ? cause.message : "could not be deleted"}`,
+        );
+      }
+    }
+    setSelected(new Set());
+    setBusy(null);
+    if (refused.length > 0) setError(refused.join(" · "));
+    state.reload();
+    onChanged();
+  }
+
+  const allAmendable = rows.filter(amendable);
+  const allChosen = allAmendable.length > 0 && allAmendable.every((row) => selected.has(row.id));
+
   const columns: Column<TransactionSummary>[] = [
+    {
+      // Only what can actually be acted on is selectable; a checkbox that
+      // selects a posted entry would promise an action that does not exist.
+      header: "",
+      cell: (row) =>
+        amendable(row) ? (
+          <input
+            type="checkbox"
+            aria-label={`Select ${row.reference}`}
+            checked={selected.has(row.id)}
+            onChange={() => toggle(row.id)}
+          />
+        ) : (
+          <span className="muted" title="Posted entries cannot be edited or deleted">
+            —
+          </span>
+        ),
+    },
     { header: "Journal", cell: (row) => row.reference },
     { header: "Date", cell: (row) => formatDate(row.txn_date) },
     { header: "Narration", cell: (row) => row.narration || "—" },
@@ -569,51 +634,74 @@ export function JournalEntriesPanel({
    */
   function JournalActions({ row }: { row: TransactionSummary }) {
     const working = busy === row.id;
-
-    if (row.status !== "PENDING") {
-      return <span className="muted">—</span>;
-    }
-
+    const posted = row.status === "POSTED";
     const ownCapture = row.maker_id === user.id;
+
+    // Why an entry cannot be amended, stated on the button rather than left
+    // for the reader to infer from a row of dashes.
+    const blocked = posted
+      ? "This entry is posted to the ledger. Reverse it instead — a posted entry is never edited or deleted."
+      : row.status === "REVERSED"
+        ? "This entry has been reversed"
+        : !canWrite
+          ? `Requires the ${PERMISSIONS.accountingWrite} permission`
+          : !ownCapture
+            ? "Only whoever captured this entry can amend it"
+            : undefined;
+
     return (
       <div className="flex gap-1 justify-end">
-        {ownCapture && canWrite ? (
-          <>
-            <button
-              type="button"
-              className="btn-secondary !py-1 !px-2"
-              disabled={working}
-              title="Correct this entry before a checker posts it"
-              onClick={() => setEditing(row)}
-            >
-              Edit
-            </button>
-            <button
-              type="button"
-              className="btn-secondary !py-1 !px-2"
-              disabled={working}
-              title="Discard this entry — it has not reached the ledger"
-              onClick={() => setDeleting(row)}
-            >
-              Delete
-            </button>
-          </>
-        ) : null}
         <button
           type="button"
           className="btn-secondary !py-1 !px-2"
-          disabled={!canPost || ownCapture || working}
-          title={
-            !canPost
-              ? `Requires the ${PERMISSIONS.accountingPost} permission`
-              : ownCapture
-                ? "You captured this entry, so you cannot post it"
-                : undefined
-          }
-          onClick={() => run(() => postTransaction(row.id), row.id, "Could not post the journal")}
+          disabled={blocked !== undefined || working}
+          title={blocked ?? "Correct this entry before a checker posts it"}
+          onClick={() => setEditing(row)}
         >
-          {working ? "Posting…" : "Post"}
+          Edit
         </button>
+        <button
+          type="button"
+          className="btn-secondary !py-1 !px-2"
+          disabled={blocked !== undefined || working}
+          title={blocked ?? "Discard this entry — it has not reached the ledger"}
+          onClick={() => setDeleting([row])}
+        >
+          Delete
+        </button>
+        {posted ? (
+          <button
+            type="button"
+            className="btn-secondary !py-1 !px-2"
+            disabled={!canPost || working || row.reversal_of_id !== null}
+            title={
+              canPost
+                ? "Back this entry out with a linked contra entry — the correction a posted journal takes"
+                : `Requires the ${PERMISSIONS.accountingPost} permission`
+            }
+            onClick={() =>
+              run(() => reverseTransaction(row.id), row.id, "Could not reverse the journal")
+            }
+          >
+            {working ? "Reversing…" : "Reverse"}
+          </button>
+        ) : row.status === "PENDING" ? (
+          <button
+            type="button"
+            className="btn-secondary !py-1 !px-2"
+            disabled={!canPost || ownCapture || working}
+            title={
+              !canPost
+                ? `Requires the ${PERMISSIONS.accountingPost} permission`
+                : ownCapture
+                  ? "You captured this entry, so you cannot post it"
+                  : undefined
+            }
+            onClick={() => run(() => postTransaction(row.id), row.id, "Could not post the journal")}
+          >
+            {working ? "Posting…" : "Post"}
+          </button>
+        ) : null}
       </div>
     );
   }
@@ -650,12 +738,78 @@ export function JournalEntriesPanel({
         </>
       }
     >
-        {(rows) => (
+        {(entries) => (
           <>
             <FormError message={error} />
+
+            {/*
+              The bar appears only once something is selected, so the table
+              reads normally until there is a bulk action to take. Editing is
+              per-entry by nature — each has its own accounts and amount — so
+              it opens the one selected rather than pretending to amend many.
+            */}
+            {chosen.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-2 mb-3 rounded-lg border border-line bg-[#fafcfc] px-3 py-2">
+                <span className="font-semibold">
+                  {chosen.length} selected
+                  {chosen.length !== chosenAmendable.length
+                    ? ` · ${chosenAmendable.length} can be amended`
+                    : ""}
+                </span>
+                <span className="flex-1" />
+                <button
+                  type="button"
+                  className="btn-secondary !py-1 !px-2"
+                  disabled={chosenAmendable.length !== 1 || busy !== null}
+                  title={
+                    chosenAmendable.length === 1
+                      ? "Edit the selected entry"
+                      : "Select exactly one entry to edit — an entry's accounts and amount are its own"
+                  }
+                  onClick={() => setEditing(chosenAmendable[0])}
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  className="btn-danger !py-1 !px-2"
+                  disabled={chosenAmendable.length === 0 || busy !== null}
+                  title={
+                    chosenAmendable.length > 0
+                      ? "Discard the selected entries"
+                      : "None of the selected entries can be deleted"
+                  }
+                  onClick={() => setDeleting(chosenAmendable)}
+                >
+                  {busy === "bulk" ? "Deleting…" : `Delete ${chosenAmendable.length}`}
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary !py-1 !px-2"
+                  onClick={() => setSelected(new Set())}
+                >
+                  Clear
+                </button>
+              </div>
+            ) : null}
+
+            {allAmendable.length > 0 ? (
+              <label className="muted flex items-center gap-2 mb-2 no-print">
+                <input
+                  type="checkbox"
+                  checked={allChosen}
+                  onChange={() =>
+                    setSelected(allChosen ? new Set() : new Set(allAmendable.map((row) => row.id)))
+                  }
+                />
+                Select all {allAmendable.length} entr{allAmendable.length === 1 ? "y" : "ies"} you
+                can amend
+              </label>
+            ) : null}
+
             <DataTable
               columns={columns}
-              rows={rows}
+              rows={entries}
               rowKey={(row) => row.id}
               empty="No journal entries yet."
             />
@@ -682,13 +836,17 @@ export function JournalEntriesPanel({
       />
 
       <Modal
-        open={deleting !== null}
-        onClose={() => setDeleting(null)}
-        title={deleting ? `Delete ${deleting.reference}?` : "Delete journal entry"}
-        description="Nothing has been posted against this entry, so discarding it leaves no trace in the ledger. The audit trail keeps a record that it was raised and discarded."
+        open={deleting.length > 0}
+        onClose={() => setDeleting([])}
+        title={
+          deleting.length === 1
+            ? `Delete ${deleting[0].reference}?`
+            : `Delete ${deleting.length} journal entries?`
+        }
+        description="None of these have been posted, so discarding them leaves no trace in the ledger. The audit trail keeps a record that each was raised and discarded."
         footer={
           <>
-            <button type="button" className="btn-secondary" onClick={() => setDeleting(null)}>
+            <button type="button" className="btn-secondary" onClick={() => setDeleting([])}>
               Cancel
             </button>
             <button
@@ -696,29 +854,26 @@ export function JournalEntriesPanel({
               className="btn-danger"
               disabled={busy !== null}
               onClick={() => {
-                const target = deleting;
-                if (!target) return;
-                setDeleting(null);
-                void run(
-                  () => deleteTransaction(target.id),
-                  target.id,
-                  "Could not delete the journal entry",
-                );
+                const targets = deleting;
+                setDeleting([]);
+                void deleteChosen(targets);
               }}
             >
-              Delete entry
+              {deleting.length === 1 ? "Delete entry" : `Delete ${deleting.length} entries`}
             </button>
           </>
         }
       >
-        {deleting ? (
-          <p className="m-0">
-            {amountLabel(deleting.amount, deleting.currency)} · Dr{" "}
-            {accountLabel(accounts, deleting.debit_account)} / Cr{" "}
-            {accountLabel(accounts, deleting.credit_account)}
-            {deleting.narration ? ` — ${deleting.narration}` : ""}
-          </p>
-        ) : null}
+        <ul className="m-0 pl-4">
+          {deleting.map((entry) => (
+            <li key={entry.id}>
+              <b>{entry.reference}</b> · {amountLabel(entry.amount, entry.currency)} · Dr{" "}
+              {accountLabel(accounts, entry.debit_account)} / Cr{" "}
+              {accountLabel(accounts, entry.credit_account)}
+              {entry.narration ? ` — ${entry.narration}` : ""}
+            </li>
+          ))}
+        </ul>
       </Modal>
     </>
   );

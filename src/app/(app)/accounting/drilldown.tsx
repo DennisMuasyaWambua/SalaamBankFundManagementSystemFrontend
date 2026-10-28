@@ -204,26 +204,30 @@ function DrilldownBody({ request }: { request: DrilldownRequest }) {
             empty="Nothing was posted against this figure in the period."
           />
 
-          <div className="flex flex-wrap items-center justify-between gap-3 mt-3.5 pt-3 border-t border-line">
-            <div className="flex gap-6">
+          {/*
+            The totals sit against the columns they total, on the right, and
+            the count stays on the left where it reads as a caption rather
+            than as another figure.
+          */}
+          <div className="flex flex-wrap items-end justify-between gap-3 mt-3.5 pt-3 border-t border-line">
+            <span className="muted">
+              {state.data.count} posting{state.data.count === 1 ? "" : "s"} ·{" "}
+              {state.data.currency}
+            </span>
+            <div className="flex gap-6 text-right">
               <span>
-                <span className="label">Postings</span>
-                <b className="block">{state.data.count}</b>
-              </span>
-              <span>
-                <span className="label">Total debit</span>
+                <span className="label block">Total debit</span>
                 <b className="block">{formatNumber(state.data.total_debit)}</b>
               </span>
               <span>
-                <span className="label">Total credit</span>
+                <span className="label block">Total credit</span>
                 <b className="block">{formatNumber(state.data.total_credit)}</b>
               </span>
               <span>
-                <span className="label">Net</span>
+                <span className="label block">Net</span>
                 <b className="block">{formatNumber(state.data.net)}</b>
               </span>
             </div>
-            <span className="muted">{state.data.currency}</span>
           </div>
 
           {state.data.count >= 1000 ? (
