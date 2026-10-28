@@ -49,22 +49,12 @@ const COLUMNS: MoneyColumn[] = [
   {
     header: "Custody fee",
     title:
-      "Charged on the principal, a twelfth of the annual fee each month — the month a term runs to maturity in is exempt",
+      "Charged on the principal, a twelfth of the annual fee each month (the month a term runs to maturity in is exempt) — or, for a custodian that prices on profit instead, a share of what the month itself earned, every month",
     pick: (figures) => figures.custody_fee,
   },
   {
-    header: "Excise",
-    title: "Charged on the custody fee, not on the profit",
-    pick: (figures) => figures.excise_duty,
-  },
-  {
-    header: "VAT",
-    title: "Charged on the custody fee and the excise duty on it together, not on the profit",
-    pick: (figures) => figures.vat,
-  },
-  {
     header: "Tax / expense",
-    title: "Withholding tax, custody fee, excise duty and VAT together",
+    title: "Withholding tax and custody fee together",
     pick: (figures) => figures.total_expenses,
     emphasis: true,
   },
@@ -126,7 +116,7 @@ export function ProfitReportPanel({ report }: { report: PortfolioProfitReport })
         <KpiCard
           label="Tax & expense"
           value={<Money kes={report.total.total_expenses} />}
-          hint="Withholding tax, custody fee, excise duty and VAT"
+          hint="Withholding tax and custody fee"
         />
         <KpiCard
           label="Net amount"

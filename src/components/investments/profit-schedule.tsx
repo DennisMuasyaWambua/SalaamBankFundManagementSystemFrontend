@@ -124,14 +124,8 @@ function columnsFor(
       figure(`Custody fee${at(terms?.custody_fee_pct, 2)}`, (f) => f.custody_fee, {
         title:
           terms?.custody_fee_basis === "profit"
-            ? "Charged on the profit each month actually earns, not the principal — except the final month of the term, which is fee-exempt"
+            ? "Charged on the profit each month actually earns, not the principal — every month, the one running to maturity included"
             : "Charged on the principal, a twelfth of the annual fee each month — except the final month of the term, which is fee-exempt",
-      }),
-      figure(`Excise${at(terms?.excise_duty_pct)}`, (f) => f.excise_duty, {
-        title: "On the custody fee, not on the profit",
-      }),
-      figure(`VAT${at(terms?.vat_pct)}`, (f) => f.vat, {
-        title: "On the custody fee and the excise duty on it together, not on the profit",
       }),
       figure("Total expenses", (f) => f.total_expenses),
       figure("Net distributable", (f) => f.net_distributable, {
@@ -343,11 +337,9 @@ function TermsNote({ terms, currency }: { terms: ProfitScheduleTerms; currency?:
         : `withholding ${formatPercent(terms.withholding_tax_pct, 0)} at source and ${formatPercent(terms.final_withholding_tax_pct, 0)} final`}{" "}
       · custody fee {formatPercent(terms.custody_fee_pct, 2)}{" "}
       {terms.custody_fee_basis === "profit"
-        ? "of the profit each month earns"
-        : "p.a. on the principal, a twelfth a month"}{" "}
-      (waived in the final month of the term) with excise {formatPercent(terms.excise_duty_pct, 0)} on
-      it and VAT {formatPercent(terms.vat_pct, 0)} on the two together · client takes{" "}
-      {formatPercent(terms.client_share_pct, 0)} of the net.{" "}
+        ? "of the profit each month earns, every month"
+        : "p.a. on the principal, a twelfth a month (waived in the final month of the term)"}{" "}
+      · client takes {formatPercent(terms.client_share_pct, 0)} of the net.{" "}
       {terms.day_count === "inclusive"
         ? "Days are counted inclusive of the first."
         : "Days held in a month are end − start."}{" "}

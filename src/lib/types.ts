@@ -876,9 +876,15 @@ export interface OrderSummary extends Order {
   amount_kes: number;
 }
 
-/** One row of GET /api/orders/asset-class-summary — one approved placement. */
+/**
+ * One row of GET /api/orders/asset-class-summary — one placement, open
+ * (under `placements`) or matured into a rollover (under
+ * `rolled_over_placements`; see AssetClassSummary).
+ */
 export interface AssetClassPlacement {
   order_id: string;
+  order_number: string;
+  status: string;
   instrument_id: string;
   counterparty: string;
   portfolio_id: string;
@@ -894,6 +900,13 @@ export interface AssetClassPlacement {
   price_rate: number;
   placement_date: string | null;
   maturity_date: string | null;
+  /** Set where this placement is itself what an earlier one rolled into. */
+  rollover_of_order_number?: string;
+  /**
+   * Set where this placement has since matured into a later one — only
+   * ever present on a row under `rolled_over_placements`.
+   */
+  rolled_into_order_number?: string;
 }
 
 /** One custodian's share of the book's uninvested cash — how the cash class
@@ -911,6 +924,13 @@ export interface AssetClassSummary {
   asset_class: string;
   total_kes: number;
   placements: AssetClassPlacement[];
+  /**
+   * Every placement in this class that has since been rolled over into
+   * another one. Excluded from `placements` and from `total_kes` — it is
+   * no longer open money, only the record of what it became — kept so a
+   * placement's rollover history can still be traced once it has matured.
+   */
+  rolled_over_placements?: AssetClassPlacement[];
   custodian_balances?: CustodianCashBalance[];
   /**
    * Private credit only. A facility is not described by its ticket — what a
@@ -1127,10 +1147,6 @@ export interface ProfitScheduleTerms {
   /** "principal" (every custodian but one) or "profit" (BOA, which prices
    *  its own custody fee on what the month actually earned). */
   custody_fee_basis: "principal" | "profit";
-  /** Charged on the custody fee. */
-  excise_duty_pct: number;
-  /** Charged on the custody fee plus the excise duty on it. */
-  vat_pct: number;
   client_share_pct: number;
   /** 360 for a USD placement, 365 for everything else. */
   day_count_basis: number;
@@ -1155,9 +1171,6 @@ export interface ProfitScheduleFigures {
   withholding_tax: number;
   final_withholding_tax: number;
   custody_fee: number;
-  excise_duty: number;
-  /** On the custody fee and the excise duty on it, together. */
-  vat: number;
   /**
    * What the bank actually pays into the custody account — gross profit
    * less only the withholding it deducts at source. Never negative the way

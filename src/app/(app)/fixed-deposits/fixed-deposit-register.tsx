@@ -14,9 +14,9 @@ const ALL = "";
 
 /**
  * Every Wakala fixed deposit on the book, with its own profit schedule a
- * click away: the month-by-month gross profit, the withholding tax, custody
- * fee, VAT and excise that come off it, and the split between the client and
- * the firm over the placement's whole term.
+ * click away: the month-by-month gross profit, the withholding tax and
+ * custody fee that come off it, and the split between the client and the
+ * firm over the placement's whole term.
  */
 export function FixedDepositRegister({ summary }: { summary: AssetClassSummary }) {
   const { currency } = useCurrency();

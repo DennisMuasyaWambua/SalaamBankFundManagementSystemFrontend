@@ -8,11 +8,10 @@ import type { PortfolioProfitReport } from "@/lib/types";
  * The client's own statement of what they earned: one line per period, the
  * days their money was at work in it, and what that came to.
  *
- * Deliberately short. The firm's custody fee, the excise duty on it and the
- * VAT on the two together are the firm's costs of running the mandate, not
- * figures a client statement sets out — they stay on the internal report,
- * which is where they are reconciled. What is shown here is what the client
- * made.
+ * Deliberately short. The firm's custody fee is a cost of running the
+ * mandate, not a figure a client statement sets out — it stays on the
+ * internal report, which is where it is reconciled. What is shown here is
+ * what the client made.
  */
 export function ClientProfitStatement({ report }: { report: PortfolioProfitReport }) {
   if (report.periods.length === 0) {

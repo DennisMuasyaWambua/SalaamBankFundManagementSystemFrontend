@@ -199,6 +199,12 @@ function PlacementsDetail({ summary }: { summary: AssetClassSummary }) {
   const filteredTotalKES = filtered.reduce((total, row) => total + row.amount_kes, 0);
   const filtering = clientID !== ALL || custodianID !== ALL || query.trim() !== "";
 
+  // Deliberately not run through the client/custodian/search filters above,
+  // nor counted into any total on this page: a matured leg is history, not
+  // an open position, and mixing it into the same figures would double
+  // whatever it was rolled into.
+  const rolledOver = summary.rolled_over_placements ?? [];
+
   return (
     <>
       <Grid cols={3}>
@@ -277,6 +283,26 @@ function PlacementsDetail({ summary }: { summary: AssetClassSummary }) {
           empty="No approved placement matches this filter."
         />
       </Card>
+
+      {rolledOver.length > 0 ? (
+        <Card
+          className="mt-3.5"
+          title="Rollover history"
+          action={<span className="muted">Matured placements, excluded from the totals above</span>}
+        >
+          <p className="muted mt-0">
+            Every placement in this class that has since been rolled over into another one. Each
+            line names what it became; the open placement it became is listed under Placements
+            above, and names it back.
+          </p>
+          <DataTable
+            columns={rolledOverColumns(currency)}
+            rows={rolledOver}
+            rowKey={(row) => row.order_id}
+            empty="No placement in this class has been rolled over."
+          />
+        </Card>
+      ) : null}
     </>
   );
 }
@@ -321,7 +347,22 @@ const placementColumns = (
     ? [{ header: "ISIN", cell: (row: AssetClassPlacement) => row.instrument_id } satisfies Column<AssetClassPlacement>]
     : []),
   { header: "Custodian", cell: (row) => row.custodian },
-  { header: "Placement", cell: (row) => row.counterparty || row.instrument_id },
+  {
+    header: "Placement",
+    cell: (row) => (
+      <span>
+        {row.counterparty || row.instrument_id}
+        {row.rollover_of_order_number ? (
+          <span
+            className="muted block text-[10px]"
+            title={`This placement is what ${row.rollover_of_order_number} was rolled over into`}
+          >
+            ↻ rolled over from {row.rollover_of_order_number}
+          </span>
+        ) : null}
+      </span>
+    ),
+  },
   {
     header: "Amount",
     cell: (row) => formatMoney(row.amount, row.currency || "USD"),
@@ -369,6 +410,35 @@ const placementColumns = (
     : []),
 ];
 
+/** A matured leg: what it was, what it earned to the point it rolled, and what it became. */
+const rolledOverColumns = (currency: string): Column<AssetClassPlacement>[] => [
+  { header: "Order", cell: (row) => row.order_number },
+  { header: "Portfolio", cell: (row) => row.portfolio_name || shortId(row.portfolio_id) },
+  { header: "Client", cell: (row) => row.client_name || shortId(row.client_id) },
+  { header: "Custodian", cell: (row) => row.custodian },
+  { header: "Placement", cell: (row) => row.counterparty || row.instrument_id },
+  {
+    header: "Amount",
+    cell: (row) => formatMoney(row.amount, row.currency || "USD"),
+    align: "right",
+  },
+  {
+    header: `Amount (${currency})`,
+    cell: (row) => <Money kes={row.amount_kes} />,
+    align: "right",
+  },
+  { header: "Placed", cell: (row) => formatDate(row.placement_date) },
+  { header: "Matured", cell: (row) => formatDate(row.maturity_date) },
+  {
+    header: "Rolled into",
+    cell: (row) =>
+      row.rolled_into_order_number ? (
+        <Pill tone="blue">{row.rolled_into_order_number}</Pill>
+      ) : (
+        <span className="muted">—</span>
+      ),
+  },
+];
 
 /* ---- Private credit: the facilities themselves ---- */
 

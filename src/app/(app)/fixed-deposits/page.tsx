@@ -21,7 +21,7 @@ export default async function FixedDepositsPage() {
     <>
       <PageHeader
         title="Fixed Deposits & Placements"
-        description="Every Wakala placement on the book, with the profit each earns month by month over its own term — gross profit, the withholding tax, custody fee, VAT and excise that come off it, and the split between client and firm."
+        description="Every Wakala placement on the book, with the profit each earns month by month over its own term — gross profit, the withholding tax and custody fee that come off it, and the split between client and firm."
         actions={
           <>
             <DataSourceNote live endpoint="GET /api/orders/asset-class-summary" />
