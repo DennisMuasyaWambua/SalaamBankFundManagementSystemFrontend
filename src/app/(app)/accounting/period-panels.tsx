@@ -106,6 +106,19 @@ function PeriodToolbar({
 }
 
 /**
+ * A running balance down a list of lines, opening on the balance the period
+ * itself opened with — so the last line lands on the position once every one
+ * of them has been taken in.
+ */
+function withRunning<T>(rows: T[], opening: number, pick: (row: T) => number) {
+  let running = opening;
+  return rows.map((row) => {
+    running = Math.round((running + pick(row)) * 100) / 100;
+    return { ...row, balance: running };
+  });
+}
+
+/**
  * Profit by asset class — fixed deposits against private credit against
  * property. This is the altitude a client reads their own statement at; the
  * placements behind it are the table below.
@@ -114,12 +127,22 @@ function AssetClassTable({
   classes,
   onOpen,
   empty,
+  opening,
+  balanceOn,
 }: {
   classes: AssetClassProfit[];
   onOpen?: (entry: AssetClassProfit) => void;
   empty: string;
+  /** Where the running balance starts. Omit to leave the column off. */
+  opening?: number;
+  /** Which figure the balance takes in. Defaults to the client's share. */
+  balanceOn?: (row: AssetClassProfit) => number;
 }) {
-  const columns: Column<AssetClassProfit>[] = [
+  const pick = balanceOn ?? ((row: AssetClassProfit) => row.client_share);
+  const rows = withRunning(classes, opening ?? 0, pick);
+  type Row = (typeof rows)[number];
+
+  const columns: Column<Row>[] = [
     { header: "Asset class", cell: (row) => row.asset_class },
     { header: "Placements", cell: (row) => row.placements, align: "right" },
     { header: "Gross profit", cell: (row) => formatNumber(row.gross_profit), align: "right" },
@@ -130,6 +153,15 @@ function AssetClassTable({
       cell: (row) => <Figure value={row.client_share} onOpen={onOpen ? () => onOpen(row) : undefined} />,
       align: "right",
     },
+    ...(opening === undefined
+      ? []
+      : [
+          {
+            header: "Balance",
+            cell: (row: Row) => formatNumber(row.balance),
+            align: "right" as const,
+          },
+        ]),
   ];
 
   const totals = classes.reduce(
@@ -145,7 +177,7 @@ function AssetClassTable({
   return (
     <DataTable
       columns={columns}
-      rows={classes}
+      rows={rows}
       rowKey={(row) => row.asset_class}
       empty={empty}
       footer={
@@ -157,6 +189,11 @@ function AssetClassTable({
             <td className="text-right whitespace-nowrap">{formatNumber(totals.expenses)}</td>
             <td className="text-right whitespace-nowrap">{formatNumber(totals.firm)}</td>
             <td className="text-right whitespace-nowrap">{formatNumber(totals.client)}</td>
+            {opening === undefined ? null : (
+              <td className="text-right whitespace-nowrap">
+                {formatNumber(rows[rows.length - 1]?.balance ?? opening)}
+              </td>
+            )}
           </tr>
         )
       }
@@ -194,13 +231,23 @@ function AssetProfitTable({
   showClient,
   onOpen,
   empty,
+  opening,
+  balanceOn,
 }: {
   assets: AssetProfitLine[];
   showClient: boolean;
   onOpen: (asset: AssetProfitLine, figure: "gross" | "expenses" | "firm" | "client") => void;
   empty: string;
+  /** Where the running balance starts. Omit to leave the column off. */
+  opening?: number;
+  /** Which figure the balance takes in. Defaults to the client's share. */
+  balanceOn?: (row: AssetProfitLine) => number;
 }) {
-  const columns: Column<AssetProfitLine>[] = [
+  const pick = balanceOn ?? ((row: AssetProfitLine) => row.client_share);
+  const rows = withRunning(assets, opening ?? 0, pick);
+  type Row = (typeof rows)[number];
+
+  const columns: Column<Row>[] = [
     {
       header: "Placement",
       cell: (row) => (
@@ -210,9 +257,7 @@ function AssetProfitTable({
         </span>
       ),
     },
-    ...(showClient
-      ? [{ header: "Client", cell: (row: AssetProfitLine) => row.client_name || "—" }]
-      : []),
+    ...(showClient ? [{ header: "Client", cell: (row: Row) => row.client_name || "—" }] : []),
     { header: "Asset class", cell: (row) => row.asset_class || "—" },
     {
       header: "Gross profit",
@@ -234,16 +279,18 @@ function AssetProfitTable({
       cell: (row) => <Figure value={row.client_share} onOpen={() => onOpen(row, "client")} />,
       align: "right",
     },
+    ...(opening === undefined
+      ? []
+      : [
+          {
+            header: "Balance",
+            cell: (row: Row) => formatNumber(row.balance),
+            align: "right" as const,
+          },
+        ]),
   ];
 
-  return (
-    <DataTable
-      columns={columns}
-      rows={assets}
-      rowKey={(row) => row.order_id}
-      empty={empty}
-    />
-  );
+  return <DataTable columns={columns} rows={rows} rowKey={(row) => row.order_id} empty={empty} />;
 }
 
 /* ---- Client statement, period by period ---- */
@@ -399,10 +446,10 @@ export function ClientPeriodStatementPanel({ portfolios }: { portfolios: Portfol
     {
       header: "Closing",
       cell: (row) => (
-          <Figure
-            value={row.closing}
-            onOpen={() => openBalance(row.end, `closing ${row.label}`, row.closing, false)}
-          />
+        <Figure
+          value={row.closing}
+          onOpen={() => openBalance(row.end, `closing ${row.label}`, row.closing, false)}
+        />
       ),
       align: "right",
     },
@@ -503,15 +550,22 @@ export function ClientPeriodStatementPanel({ portfolios }: { portfolios: Portfol
                       empty="Nothing was earned in this period."
                       hasContent={row.asset_classes.length > 0}
                     >
+                      {/*
+                        The balance runs from what the period opened on, so
+                        every line shows where the client stood once that
+                        asset class's profit had been taken in.
+                      */}
                       <AssetClassTable
                         classes={row.asset_classes}
+                        opening={row.opening}
                         empty="No asset class earned anything in this period."
                       />
                       <p className="label mt-4 mb-2">The placements behind it</p>
                       <AssetProfitTable
                         assets={row.assets}
                         showClient={wholeBook}
-                    onOpen={(asset) => openAsset(asset, row.start, row.end, row.label)}
+                        opening={row.opening}
+                        onOpen={(asset) => openAsset(asset, row.start, row.end, row.label)}
                         empty="No placement earned anything in this period."
                       />
                     </PeriodDetail>
@@ -672,23 +726,29 @@ export function FirmStatementPanel() {
     {
       header: "Closing",
       cell: (row) => (
-          <Figure
-            value={row.closing}
-            onOpen={() => openBalance(row.end, `closing ${row.label}`, row.closing, false)}
-          />
+        <Figure
+          value={row.closing}
+          onOpen={() => openBalance(row.end, `closing ${row.label}`, row.closing, false)}
+        />
       ),
       align: "right",
     },
     { header: "Clients", cell: (row) => row.clients.length || "—", align: "right" },
   ];
 
-  const clientColumns = (from: string, to: string, label: string) =>
+  /**
+   * Pass an `opening` to carry a running balance down the clients, which is
+   * what the firm's position stood at as each client's profit came in. The
+   * whole-range table has no single period to open from, so it leaves the
+   * column off.
+   */
+  const clientColumns = (from: string, to: string, label: string, opening?: number) =>
     [
       { header: "Client", cell: (row: FirmClientProfit) => row.client_name || "—" },
       {
         header: "Profit to SIBK",
         cell: (row: FirmClientProfit) => (
-                      <Figure value={row.earned} onOpen={() => openClient(row, from, to, label)} />
+          <Figure value={row.earned} onOpen={() => openClient(row, from, to, label)} />
         ),
         align: "right" as const,
       },
@@ -697,7 +757,16 @@ export function FirmStatementPanel() {
         cell: (row: FirmClientProfit) => formatNumber(row.settled),
         align: "right" as const,
       },
-    ] satisfies Column<FirmClientProfit>[];
+      ...(opening === undefined
+        ? []
+        : [
+            {
+              header: "Balance",
+              cell: (row: FirmClientProfit & { balance: number }) => formatNumber(row.balance),
+              align: "right" as const,
+            },
+          ]),
+    ] as Column<FirmClientProfit & { balance: number }>[];
 
   return (
     <>
@@ -764,22 +833,31 @@ export function FirmStatementPanel() {
                       empty="The firm earned nothing in this period."
                       hasContent={row.clients.length > 0 || row.asset_classes.length > 0}
                     >
+                      {/*
+                        On the firm's own statement the balance runs on what
+                        the firm earned, not on the client's share — it is
+                        SIBK's position these lines build up to.
+                      */}
                       <DataTable
-                        columns={clientColumns(row.start, row.end, row.label)}
-                        rows={row.clients}
+                        columns={clientColumns(row.start, row.end, row.label, row.opening)}
+                        rows={withRunning(row.clients, row.opening, (client) => client.earned)}
                         rowKey={(client, index) => `${client.client_id}-${index}`}
                         empty="No client earned the firm anything in this period."
                       />
                       <p className="label mt-4 mb-2">By asset class</p>
                       <AssetClassTable
                         classes={row.asset_classes}
+                        opening={row.opening}
+                        balanceOn={(entry) => entry.firm_share}
                         empty="No asset class earned the firm anything in this period."
                       />
                       <p className="label mt-4 mb-2">The placements behind it</p>
                       <AssetProfitTable
                         assets={row.assets}
                         showClient
-                    onOpen={(asset) =>
+                        opening={row.opening}
+                        balanceOn={(asset) => asset.firm_share}
+                        onOpen={(asset) =>
                           drilldown.open({
                             title: `${asset.order_number || asset.counterparty} — ${row.label}`,
                             caption: `Every leg posted against this placement between ${formatDate(
@@ -802,7 +880,7 @@ export function FirmStatementPanel() {
                 </p>
                 <DataTable
                   columns={clientColumns(statement.from, statement.to, "whole range")}
-                  rows={statement.clients}
+                  rows={withRunning(statement.clients, statement.opening, (row) => row.earned)}
                   rowKey={(row, index) => `${row.client_id}-${index}`}
                   empty="No client earned the firm anything in this range."
                 />
