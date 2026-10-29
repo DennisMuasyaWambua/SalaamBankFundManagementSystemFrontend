@@ -17,6 +17,15 @@ import { DataTable, type Column } from "@/components/ui/table";
 import { SearchInput, Toolbar } from "@/components/ui/toolbar";
 import { downloadCsv } from "@/lib/csv";
 import { formatDate, formatMoney, formatPercent, shortId } from "@/lib/format";
+import {
+  ALL_STATES,
+  OPEN_ONLY,
+  ROLLED_ONLY,
+  isRolledOver,
+  matchesState,
+  placementUniverse,
+  type PlacementState,
+} from "@/lib/rollover";
 import type {
   AssetClassPlacement,
   AssetClassSummary,
@@ -44,6 +53,7 @@ const SUKUK = "sukuk";
  */
 const PRIVATE_CREDIT = "private credit";
 const PRIVATE_FINANCING = "private financing";
+
 
 /**
  * The class's placements, with two independent filters: narrow to one
@@ -140,6 +150,7 @@ function PlacementsDetail({ summary }: { summary: AssetClassSummary }) {
   const { currency } = useCurrency();
   const [clientID, setClientID] = useState(ALL);
   const [custodianID, setCustodianID] = useState(ALL);
+  const [state, setState] = useState<PlacementState>(ALL_STATES);
   const [query, setQuery] = useState("");
   const normalisedClass = summary.asset_class.trim().toLowerCase();
   const schedulable = normalisedClass === FIXED_DEPOSIT;
@@ -150,13 +161,19 @@ function PlacementsDetail({ summary }: { summary: AssetClassSummary }) {
   // reachable from the generic row rather than not at all.
   const facility = normalisedClass === PRIVATE_CREDIT || normalisedClass === PRIVATE_FINANCING;
 
+  const universe = useMemo(
+    () => placementUniverse(summary.placements, summary.rolled_over_placements),
+    [summary.placements, summary.rolled_over_placements],
+  );
+  const rolledOverCount = universe.filter(isRolledOver).length;
+
   const clients = useMemo(() => {
     const seen = new Map<string, string>();
-    for (const row of summary.placements) {
+    for (const row of universe) {
       if (row.client_id) seen.set(row.client_id, row.client_name || shortId(row.client_id));
     }
     return [...seen.entries()].sort((a, b) => a[1].localeCompare(b[1]));
-  }, [summary.placements]);
+  }, [universe]);
 
   /** What each client holds in this class, for the holdings table. */
   const clientHoldings = useMemo(
@@ -175,35 +192,43 @@ function PlacementsDetail({ summary }: { summary: AssetClassSummary }) {
 
   const custodians = useMemo(() => {
     const seen = new Map<string, string>();
-    for (const row of summary.placements) {
+    for (const row of universe) {
       seen.set(row.custodian_id, row.custodian || "Unassigned");
     }
     return [...seen.entries()].sort((a, b) => a[1].localeCompare(b[1]));
-  }, [summary.placements]);
+  }, [universe]);
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return summary.placements.filter(
+    return universe.filter(
       (row) =>
         (clientID === ALL || row.client_id === clientID) &&
         (custodianID === ALL || row.custodian_id === custodianID) &&
+        matchesState(row, state) &&
         (!needle ||
-          [row.portfolio_name, row.client_name, row.custodian, row.counterparty, row.instrument_id]
+          [
+            row.order_number,
+            row.portfolio_name,
+            row.client_name,
+            row.custodian,
+            row.counterparty,
+            row.instrument_id,
+          ]
             .filter(Boolean)
             .join(" ")
             .toLowerCase()
             .includes(needle)),
     );
-  }, [summary.placements, clientID, custodianID, query]);
+  }, [universe, clientID, custodianID, state, query]);
 
-  const filteredTotalKES = filtered.reduce((total, row) => total + row.amount_kes, 0);
-  const filtering = clientID !== ALL || custodianID !== ALL || query.trim() !== "";
-
-  // Deliberately not run through the client/custodian/search filters above,
-  // nor counted into any total on this page: a matured leg is history, not
-  // an open position, and mixing it into the same figures would double
-  // whatever it was rolled into.
-  const rolledOver = summary.rolled_over_placements ?? [];
+  // Rolled-over rows carry no money of their own into any figure on this
+  // page: the placement each one became is in the same list and holds it,
+  // so counting both would double it.
+  const filteredTotalKES = filtered
+    .filter((row) => !isRolledOver(row))
+    .reduce((total, row) => total + row.amount_kes, 0);
+  const filtering =
+    clientID !== ALL || custodianID !== ALL || state !== ALL_STATES || query.trim() !== "";
 
   return (
     <>
@@ -211,8 +236,14 @@ function PlacementsDetail({ summary }: { summary: AssetClassSummary }) {
         <KpiCard label={`Total placed (${currency})`} value={<Money kes={summary.total_kes} />} />
         <KpiCard
           label={filtering ? `Filtered total (${currency})` : "Placements"}
-          value={filtering ? <Money kes={filteredTotalKES} /> : filtered.length}
-          hint={filtering ? `${filtered.length} placement(s)` : undefined}
+          value={filtering ? <Money kes={filteredTotalKES} /> : summary.placements.length}
+          hint={
+            filtering
+              ? `${filtered.length} placement(s) shown, open money only`
+              : rolledOverCount > 0
+                ? `open, plus ${rolledOverCount} rolled over`
+                : undefined
+          }
         />
         <KpiCard label="Clients holding this class" value={clients.length} />
       </Grid>
@@ -239,6 +270,15 @@ function PlacementsDetail({ summary }: { summary: AssetClassSummary }) {
               ))}
             </Select>
           </Field>
+          {rolledOverCount > 0 ? (
+            <Field label="State">
+              <Select value={state} onChange={(event) => setState(event.target.value as PlacementState)}>
+                <option value={ALL_STATES}>Open and rolled over</option>
+                <option value={OPEN_ONLY}>Open only</option>
+                <option value={ROLLED_ONLY}>Rolled over only</option>
+              </Select>
+            </Field>
+          ) : null}
         </FormGrid>
       </Card>
 
@@ -264,45 +304,33 @@ function PlacementsDetail({ summary }: { summary: AssetClassSummary }) {
         title="Placements"
         action={sukuk ? <span className="muted">Open a sukuk to see its pricing sheet</span> : null}
       >
+        {rolledOverCount > 0 ? (
+          <p className="muted mt-0">
+            A placement that has been rolled over stays on this list, marked{" "}
+            <Pill tone="blue">Rolled over</Pill> and naming what it became. It carries no amount
+            into the totals above — the placement it rolled into is on the same list and holds
+            that money.
+          </p>
+        ) : null}
         <Toolbar>
           <SearchInput
-            placeholder="Search portfolio, client, custodian, counterparty…"
+            placeholder="Search order, portfolio, client, custodian, counterparty…"
             value={query}
             onChange={setQuery}
           />
           <span className="muted ml-auto">
-            {filtered.length} of {summary.placements.length} placement
-            {summary.placements.length === 1 ? "" : "s"}
+            {filtered.length} of {universe.length} placement
+            {universe.length === 1 ? "" : "s"}
           </span>
         </Toolbar>
         <DataTable
-          columns={placementColumns(currency, schedulable, sukuk, facility)}
+          columns={placementColumns(currency, schedulable, sukuk, facility, rolledOverCount > 0)}
           rows={filtered}
           rowKey={(row) => row.order_id}
           onRowClick={sukuk ? (row) => router.push(`/sukuk/${row.order_id}`) : undefined}
-          empty="No approved placement matches this filter."
+          empty="No placement matches this filter."
         />
       </Card>
-
-      {rolledOver.length > 0 ? (
-        <Card
-          className="mt-3.5"
-          title="Rollover history"
-          action={<span className="muted">Matured placements, excluded from the totals above</span>}
-        >
-          <p className="muted mt-0">
-            Every placement in this class that has since been rolled over into another one. Each
-            line names what it became; the open placement it became is listed under Placements
-            above, and names it back.
-          </p>
-          <DataTable
-            columns={rolledOverColumns(currency)}
-            rows={rolledOver}
-            rowKey={(row) => row.order_id}
-            empty="No placement in this class has been rolled over."
-          />
-        </Card>
-      ) : null}
     </>
   );
 }
@@ -337,7 +365,10 @@ const placementColumns = (
   schedulable: boolean,
   isSukuk: boolean,
   isFacility: boolean,
+  /** Only worth a column of its own once something in the class has rolled. */
+  showState: boolean,
 ): Column<AssetClassPlacement>[] => [
+  { header: "Order", cell: (row) => row.order_number },
   { header: "Portfolio", cell: (row) => row.portfolio_name || shortId(row.portfolio_id) },
   { header: "Client", cell: (row) => row.client_name || shortId(row.client_id) },
   // A sukuk's own instrument is its ISIN — called out on its own column
@@ -375,7 +406,36 @@ const placementColumns = (
   },
   { header: "Rate", cell: (row) => formatPercent(row.price_rate, 2), align: "right" },
   { header: "Placed", cell: (row) => formatDate(row.placement_date) },
-  { header: "Maturity", cell: (row) => formatDate(row.maturity_date) },
+  {
+    header: "Maturity",
+    cell: (row) => (isRolledOver(row) ? `Matured ${formatDate(row.maturity_date)}` : formatDate(row.maturity_date)),
+  },
+  // A matured leg is still shown — it is part of what this class placed —
+  // but never as though it were open money: this is the column that says so,
+  // and names the placement that now holds the amount.
+  ...(showState
+    ? [
+        {
+          header: "State",
+          cell: (row: AssetClassPlacement) =>
+            isRolledOver(row) ? (
+              <span className="inline-flex flex-col gap-0.5">
+                <Pill tone="blue">Rolled over</Pill>
+                {row.rolled_into_order_number ? (
+                  <span
+                    className="muted text-[10px]"
+                    title={`The amount on this placement is now carried by ${row.rolled_into_order_number}`}
+                  >
+                    ↻ into {row.rolled_into_order_number}
+                  </span>
+                ) : null}
+              </span>
+            ) : (
+              <StatusPill status={row.status} />
+            ),
+        } satisfies Column<AssetClassPlacement>,
+      ]
+    : []),
   ...(schedulable
     ? [
         {
@@ -408,36 +468,6 @@ const placementColumns = (
         } satisfies Column<AssetClassPlacement>,
       ]
     : []),
-];
-
-/** A matured leg: what it was, what it earned to the point it rolled, and what it became. */
-const rolledOverColumns = (currency: string): Column<AssetClassPlacement>[] => [
-  { header: "Order", cell: (row) => row.order_number },
-  { header: "Portfolio", cell: (row) => row.portfolio_name || shortId(row.portfolio_id) },
-  { header: "Client", cell: (row) => row.client_name || shortId(row.client_id) },
-  { header: "Custodian", cell: (row) => row.custodian },
-  { header: "Placement", cell: (row) => row.counterparty || row.instrument_id },
-  {
-    header: "Amount",
-    cell: (row) => formatMoney(row.amount, row.currency || "USD"),
-    align: "right",
-  },
-  {
-    header: `Amount (${currency})`,
-    cell: (row) => <Money kes={row.amount_kes} />,
-    align: "right",
-  },
-  { header: "Placed", cell: (row) => formatDate(row.placement_date) },
-  { header: "Matured", cell: (row) => formatDate(row.maturity_date) },
-  {
-    header: "Rolled into",
-    cell: (row) =>
-      row.rolled_into_order_number ? (
-        <Pill tone="blue">{row.rolled_into_order_number}</Pill>
-      ) : (
-        <span className="muted">—</span>
-      ),
-  },
 ];
 
 /* ---- Private credit: the facilities themselves ---- */
