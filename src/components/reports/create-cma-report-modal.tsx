@@ -68,7 +68,7 @@ export function CreateCMAReportModal() {
         open={open}
         onClose={() => setOpen(false)}
         title="New CMA report"
-        description="Share capital and the retained-earnings opening balance are carried forward from the most recent earlier period on file."
+        description="Every figure on the return is stated by the system — read from the ledger where it can be, and 0 where this system carries no account for it. Nothing on it is typed in."
         footer={
           <>
             <button type="button" className="btn-secondary" onClick={() => setOpen(false)}>

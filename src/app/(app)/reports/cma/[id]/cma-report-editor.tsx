@@ -5,12 +5,12 @@ import { useState } from "react";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
 import { FormError, Input } from "@/components/ui/form";
 import { Pill } from "@/components/ui/pill";
-import { approveCMAReport, cmaReportExportURL, reopenCMAReport, updateCMAReport } from "@/lib/api/cma";
+import { approveCMAReport, cmaReportExportURL, reopenCMAReport } from "@/lib/api/cma";
 import { PERMISSIONS } from "@/lib/api/endpoints";
 import { ApiError } from "@/lib/api/http";
 import { useAuth } from "@/lib/auth/auth-context";
 import { formatDate, formatKsh } from "@/lib/format";
-import type { CMAReportLine, CMAReportSection, CMAReportView } from "@/lib/types";
+import type { CMAReportSection, CMAReportView } from "@/lib/types";
 
 const SECTIONS: { key: CMAReportSection; title: string }[] = [
   { key: "INCOME", title: "Income" },
@@ -22,20 +22,19 @@ const SECTIONS: { key: CMAReportSection; title: string }[] = [
   { key: "CURRENT_LIABILITY", title: "Current Liabilities" },
 ];
 
-interface WorkingLine extends CMAReportLine {
-  _key: string;
-}
-
-let nextKey = 0;
-function makeKey() {
-  nextKey += 1;
-  return `new-${nextKey}`;
-}
-
 /**
- * Edits one period's lines while it is a draft, shows the figures and
- * disclosures computed from them, and carries it through approval and
- * export. Approval is refused server-side if the signed-in user is also the
+ * One period's return, shown as the system states it and carried through
+ * approval and export.
+ *
+ * Nothing here is editable. Every figure is read from the accounting module
+ * (or from the limits register, for paid-up capital) each time the report is
+ * opened, and a line this system has no account for reads 0 rather than
+ * offering a box to type one into — a regulatory return assembled partly
+ * from the ledger and partly from whatever someone entered is not one the
+ * ledger can stand behind. There is no update endpoint to call either; see
+ * handlers/cma_reports.go.
+ *
+ * Approval is refused server-side if the signed-in user is also the
  * preparer; the button stays visible either way so the message explains why
  * rather than the option simply vanishing.
  */
@@ -43,53 +42,14 @@ export function CMAReportEditor({ report }: { report: CMAReportView }) {
   const router = useRouter();
   const { user, can } = useAuth();
   const isDraft = report.status === "DRAFT";
-  const canWrite = can(PERMISSIONS.cmaReportsWrite) && isDraft;
   const canApprove = can(PERMISSIONS.cmaReportsApprove) && isDraft;
   const isPreparer = report.prepared_by_user_id === user.id;
 
-  const [lines, setLines] = useState<WorkingLine[]>(
-    report.lines.map((line) => ({ ...line, _key: line.id })),
-  );
-  const [shareCapital, setShareCapital] = useState(String(report.share_capital));
-  const [openingRetained, setOpeningRetained] = useState(String(report.opening_retained_earnings));
   const [approverName, setApproverName] = useState("");
   const [approverTitle, setApproverTitle] = useState("C.E.O");
   const [error, setError] = useState<string | null>(null);
-  const [savePending, setSavePending] = useState(false);
   const [approvePending, setApprovePending] = useState(false);
   const [reopenPending, setReopenPending] = useState(false);
-
-  function updateLine(key: string, patch: Partial<WorkingLine>) {
-    setLines((current) => current.map((line) => (line._key === key ? { ...line, ...patch } : line)));
-  }
-  function removeLine(key: string) {
-    setLines((current) => current.filter((line) => line._key !== key));
-  }
-  function addLine(section: CMAReportSection) {
-    setLines((current) => [
-      ...current,
-      { id: makeKey(), _key: makeKey(), report_id: report.id, section, label: "", amount: 0, sort_order: current.length },
-    ]);
-  }
-
-  async function onSave() {
-    setError(null);
-    setSavePending(true);
-    try {
-      await updateCMAReport(report.id, {
-        share_capital: Number(shareCapital) || 0,
-        opening_retained_earnings: Number(openingRetained) || 0,
-        lines: lines
-          .filter((line) => line.label.trim() !== "")
-          .map((line) => ({ section: line.section, label: line.label, amount: Number(line.amount) || 0 })),
-      });
-      router.refresh();
-    } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : "Could not save the report");
-    } finally {
-      setSavePending(false);
-    }
-  }
 
   async function onApprove() {
     setError(null);
@@ -122,6 +82,7 @@ export function CMAReportEditor({ report }: { report: CMAReportView }) {
 
   const figures = report.figures;
   const canReopen = can(PERMISSIONS.cmaReportsApprove) && !isDraft;
+  const unsourced = report.lines.filter((line) => line.amount === 0).length;
 
   return (
     <>
@@ -129,10 +90,7 @@ export function CMAReportEditor({ report }: { report: CMAReportView }) {
         <KpiCard label="Net Income /(Loss)" value={formatKsh(figures.net_income)} />
         <KpiCard label="Total Assets" value={formatKsh(figures.total_assets)} />
         <KpiCard label="Total Shareholders' Funds" value={formatKsh(figures.total_shareholders_funds)} />
-        <KpiCard
-          label="Balance check"
-          value={figures.balanced ? "Balanced" : "Out of balance"}
-        />
+        <KpiCard label="Balance check" value={figures.balanced ? "Balanced" : "Out of balance"} />
       </Grid>
 
       <Card
@@ -146,18 +104,13 @@ export function CMAReportEditor({ report }: { report: CMAReportView }) {
             >
               Export .xlsx
             </a>
-            {canWrite && (
-              <button type="button" className="btn-primary text-xs" onClick={onSave} disabled={savePending}>
-                {savePending ? "Saving…" : "Save draft"}
-              </button>
-            )}
             {canReopen && (
               <button
                 type="button"
                 className="btn-secondary text-xs"
                 onClick={onReopen}
                 disabled={reopenPending}
-                title="Clears the existing sign-off so the period can be corrected and resubmitted."
+                title="Clears the existing sign-off so the period can be re-read from the ledger and resubmitted."
               >
                 {reopenPending ? "Reopening…" : "Reopen for editing"}
               </button>
@@ -172,93 +125,53 @@ export function CMAReportEditor({ report }: { report: CMAReportView }) {
             : ", not yet approved"}
           {report.prior ? ` — compared against ${formatDate(report.prior.period_end)}` : ""}
         </p>
-        {lines.some((line) => line.source === "SYSTEM") && (
-          <p className="muted mt-0 mb-3">
-            Lines marked <Pill tone="blue">From ledger</Pill> are read from the accounting module
-            each time this report is opened or saved — they cannot be typed over, and reappear if
-            removed.
-          </p>
-        )}
+        <p className="muted mt-0 mb-3">
+          Every figure below is <Pill tone="blue">From ledger</Pill> — read from the accounting
+          module each time this report is opened, not typed in. A line showing 0 is one this
+          system carries no account for{unsourced > 0 ? ` (${unsourced} of them this period)` : ""}
+          ; client money held in trust is deliberately never reported as the firm&rsquo;s own.
+          {isDraft
+            ? " A draft re-reads the books on every open, so posting into the period updates it."
+            : " An approved period is signed-off history and no longer re-reads anything."}
+        </p>
 
-        {canWrite && (
-          <div className="flex gap-4 mb-3">
-            <label className="text-xs flex flex-col gap-1">
-              Share Capital
-              <Input value={shareCapital} onChange={(e) => setShareCapital(e.target.value)} inputMode="decimal" />
-            </label>
-            <label className="text-xs flex flex-col gap-1">
-              Opening Retained Earnings
-              <Input value={openingRetained} onChange={(e) => setOpeningRetained(e.target.value)} inputMode="decimal" />
-            </label>
-          </div>
-        )}
+        <table className="table mb-4">
+          <tbody>
+            <tr>
+              <td>Share Capital</td>
+              <td className="text-right w-40">{formatKsh(report.share_capital)}</td>
+            </tr>
+            <tr>
+              <td>
+                Opening Retained Earnings
+                <span className="muted block text-[10px]">
+                  {report.prior
+                    ? "What the period before this one closed at"
+                    : "No earlier period on file, so the firm opens at zero"}
+                </span>
+              </td>
+              <td className="text-right">{formatKsh(report.opening_retained_earnings)}</td>
+            </tr>
+          </tbody>
+        </table>
 
         {SECTIONS.map((section) => (
           <div key={section.key} className="mb-4">
             <h4 className="text-xs font-semibold uppercase text-muted mb-1.5">{section.title}</h4>
             <table className="table">
               <tbody>
-                {lines
+                {report.lines
                   .filter((line) => line.section === section.key)
-                  .map((line) => {
-                    const isSystem = line.source === "SYSTEM";
-                    return (
-                      <tr key={line._key}>
-                        <td>
-                          {canWrite && !isSystem ? (
-                            <Input
-                              value={line.label}
-                              onChange={(e) => updateLine(line._key, { label: e.target.value })}
-                            />
-                          ) : (
-                            <span className="inline-flex items-center gap-1.5">
-                              {line.label}
-                              {isSystem && (
-                                <span title="Read from the ledger on every open and save — this figure cannot be typed over.">
-                                  <Pill tone="blue">From ledger</Pill>
-                                </span>
-                              )}
-                            </span>
-                          )}
-                        </td>
-                        <td className="text-right w-40">
-                          {canWrite && !isSystem ? (
-                            <Input
-                              inputMode="decimal"
-                              value={String(line.amount)}
-                              onChange={(e) => updateLine(line._key, { amount: Number(e.target.value) || 0 })}
-                            />
-                          ) : (
-                            formatKsh(line.amount)
-                          )}
-                        </td>
-                        {canWrite && (
-                          <td className="w-10">
-                            {!isSystem && (
-                              <button
-                                type="button"
-                                className="btn-secondary text-xs"
-                                onClick={() => removeLine(line._key)}
-                              >
-                                Remove
-                              </button>
-                            )}
-                          </td>
-                        )}
-                      </tr>
-                    );
-                  })}
+                  .map((line) => (
+                    <tr key={line.id}>
+                      <td className={line.amount === 0 ? "muted" : undefined}>{line.label}</td>
+                      <td className={`text-right w-40${line.amount === 0 ? " muted" : ""}`}>
+                        {formatKsh(line.amount)}
+                      </td>
+                    </tr>
+                  ))}
               </tbody>
             </table>
-            {canWrite && (
-              <button
-                type="button"
-                className="btn-secondary text-xs mt-1.5"
-                onClick={() => addLine(section.key)}
-              >
-                + Add line
-              </button>
-            )}
           </div>
         ))}
 
@@ -306,6 +219,11 @@ export function CMAReportEditor({ report }: { report: CMAReportView }) {
             </tr>
           </tbody>
         </table>
+        <p className="muted">
+          Paid-up capital is read from the risk-appetite limits register
+          (CMA_SHARE_CAPITAL), where Finance maintains it with a full change history, rather
+          than being entered on each return. The three minimums come from the same register.
+        </p>
       </Card>
 
       {isDraft && (
