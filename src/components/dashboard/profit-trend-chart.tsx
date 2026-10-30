@@ -11,10 +11,22 @@ import type { ProfitTrend } from "@/lib/types";
    leaves room for the end label. */
 const WIDTH = 640;
 const HEIGHT = 220;
-const PAD = { top: 18, right: 20, bottom: 30, left: 62 };
-const PLOT_W = WIDTH - PAD.left - PAD.right;
-const PLOT_H = HEIGHT - PAD.top - PAD.bottom;
+const PAD_TOP = 18;
+const PAD_RIGHT = 20;
+const PAD_BOTTOM = 30;
+const MIN_PAD_LEFT = 62;
 const GRIDLINES = 4;
+
+/**
+ * formatMoney never abbreviates, so a figure like "KSh 2,140,000,000" can
+ * run well past the fixed margin a short one would need. SVGs clip anything
+ * outside their viewBox, so the margin has to grow with the widest axis
+ * label rather than stay fixed, or large months lose their y-axis figures.
+ */
+function leftPadFor(labels: string[]): number {
+  const widest = labels.reduce((max, label) => Math.max(max, label.length), 0);
+  return Math.max(MIN_PAD_LEFT, widest * 6.2 + 16);
+}
 
 const SERIES = "#0f7a6c";
 const GRID = "#e2e8ec";
@@ -68,12 +80,17 @@ export function ProfitTrendChart({ trend }: { trend: ProfitTrend }) {
   const yMin = Math.floor(low / step) * step;
   const yMax = Math.max(Math.ceil(high / step) * step, yMin + step);
 
+  const ticks: number[] = [];
+  for (let value = yMin; value <= yMax + step / 2; value += step) ticks.push(value);
+  const tickLabels = ticks.map((tick) => formatMoney(tick, currency));
+
+  const PAD = { top: PAD_TOP, right: PAD_RIGHT, bottom: PAD_BOTTOM, left: leftPadFor(tickLabels) };
+  const PLOT_W = WIDTH - PAD.left - PAD.right;
+  const PLOT_H = HEIGHT - PAD.top - PAD.bottom;
+
   const x = (index: number) => PAD.left + (count > 1 ? (index / (count - 1)) * PLOT_W : PLOT_W / 2);
   const y = (value: number) => PAD.top + ((yMax - value) / (yMax - yMin)) * PLOT_H;
   const baseline = y(Math.max(yMin, Math.min(0, yMax)));
-
-  const ticks: number[] = [];
-  for (let value = yMin; value <= yMax + step / 2; value += step) ticks.push(value);
 
   const linePath = values.map((value, index) => `${index === 0 ? "M" : "L"}${x(index)},${y(value)}`).join(" ");
   const areaPath =
@@ -124,7 +141,7 @@ export function ProfitTrendChart({ trend }: { trend: ProfitTrend }) {
         aria-describedby={tableId}
       >
         {/* Gridlines and axis figures */}
-        {ticks.map((tick) => (
+        {ticks.map((tick, index) => (
           <g key={tick}>
             <line x1={PAD.left} x2={WIDTH - PAD.right} y1={y(tick)} y2={y(tick)} stroke={GRID} strokeWidth={1} />
             <text
@@ -136,7 +153,7 @@ export function ProfitTrendChart({ trend }: { trend: ProfitTrend }) {
               fill={INK_MUTED}
               style={{ fontVariantNumeric: "tabular-nums" }}
             >
-              {formatMoney(tick, currency)}
+              {tickLabels[index]}
             </text>
           </g>
         ))}

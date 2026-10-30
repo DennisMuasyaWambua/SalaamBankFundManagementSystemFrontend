@@ -209,6 +209,18 @@ function StatementSectionRow({ title }: { title: string }) {
   );
 }
 
+/** The account code(s) a statement row is backed by, joined for the general
+ * ledger filter — undefined when the row has no account of its own (a
+ * movement total, or a per-client share). */
+function rowAccountParam(row: StatementRow): string | undefined {
+  if (row.codes?.length) return row.codes.join(",");
+  return row.code;
+}
+
+function rowLabel(row: StatementRow): string {
+  return row.code ? `${row.code} · ${row.name}` : row.name;
+}
+
 export function ProfitAndLossPanel() {
   const [from, setFrom] = useState(startOfYear());
   const [to, setTo] = useState(today());
@@ -217,17 +229,20 @@ export function ProfitAndLossPanel() {
   const load = useCallback(() => getProfitAndLoss({ from, to }), [from, to]);
   const state = usePanelData<ProfitAndLoss>(load);
 
-  const openAccount = (row: StatementRow, section: string) =>
+  const openAccount = (row: StatementRow, section: string) => {
+    const account = rowAccountParam(row);
+    if (!account) return;
     drilldown.open({
-      title: `${row.code} · ${row.name}`,
+      title: rowLabel(row),
       caption: `${section} recognised between ${formatDate(from)} and ${formatDate(to)}, netting to ${formatNumber(row.amount)}.`,
-      params: { account: row.code, from, to },
+      params: { account, from, to },
     });
+  };
 
   return (
     <Panel
       title="Profit & Loss"
-      description="Income and expenses recognised in the period, from posted journal entries. Income first, then what came off it, then what is left."
+      description="Income by asset class, what a period's profit accrual carves off, and what is left for clients — from posted journal entries."
       state={state}
       actions={
         <ExportBar
@@ -237,9 +252,17 @@ export function ProfitAndLossPanel() {
               "profit-and-loss.csv",
               ["Account", "Line", "Amount (KES)"],
               [
-                ...state.data.income.map((row) => [row.code, row.name, row.amount]),
-                ...state.data.expenses.map((row) => [row.code, row.name, -row.amount]),
-                ["", "Net profit", state.data.net_profit],
+                ...state.data.income.map((row) => [row.code ?? "", row.name, row.amount]),
+                ["", "Total income", state.data.total_income],
+                ...state.data.deductions.map((row) => [row.code ?? "", row.name, -row.amount]),
+                ["", "Net income attributable to clients", state.data.net_income_attributable_to_clients],
+                ...state.data.direct_expenses.map((row) => [row.code ?? "", row.name, -row.amount]),
+                ["", "PROFIT TO CLIENTS", state.data.profit_to_clients],
+                ...state.data.client_shares.map((share) => [
+                  "",
+                  `  of which ${share.client_name}`,
+                  share.amount,
+                ]),
               ],
             );
           }}
@@ -284,59 +307,71 @@ export function ProfitAndLossPanel() {
               </thead>
               <tbody>
                 <StatementSectionRow title="Income" />
-                {report.income.length === 0 ? (
-                  <tr>
-                    <td colSpan={2} className="muted pl-6">
-                      No income posted in this period.
-                    </td>
-                  </tr>
-                ) : (
-                  report.income.map((row) => (
-                    <StatementLineRow
-                      key={row.code}
-                      label={`${row.code} · ${row.name}`}
-                      value={row.amount}
-                      onOpen={() => openAccount(row, "Income")}
-                    />
-                  ))
-                )}
+                {report.income.map((row) => (
+                  <StatementLineRow
+                    key={row.code ?? row.name}
+                    label={rowLabel(row)}
+                    value={row.amount}
+                    onOpen={() => openAccount(row, "Income")}
+                  />
+                ))}
+                <StatementLineRow label="Total income" value={report.total_income} level="total" />
+
+                <StatementSectionRow title="Deductions" />
+                {report.deductions.map((row) => (
+                  <StatementLineRow
+                    key={row.code ?? row.name}
+                    label={rowLabel(row)}
+                    value={-row.amount}
+                    onOpen={() => openAccount(row, "Deductions")}
+                  />
+                ))}
                 <StatementLineRow
-                  label="Total income"
-                  value={report.total_income}
+                  label="Net income attributable to clients"
+                  value={report.net_income_attributable_to_clients}
                   level="total"
                 />
 
-                <StatementSectionRow title="Expenses" />
-                {report.expenses.length === 0 ? (
+                <StatementSectionRow title="Direct expenses borne by clients" />
+                {report.direct_expenses.length === 0 ? (
                   <tr>
                     <td colSpan={2} className="muted pl-6">
-                      No expenses posted in this period.
+                      None posted in this period.
                     </td>
                   </tr>
                 ) : (
-                  report.expenses.map((row) => (
+                  report.direct_expenses.map((row) => (
                     <StatementLineRow
-                      key={row.code}
-                      label={`${row.code} · ${row.name}`}
-                      value={row.amount}
-                      onOpen={() => openAccount(row, "Expenses")}
+                      key={row.code ?? row.name}
+                      label={rowLabel(row)}
+                      value={-row.amount}
+                      onOpen={() => openAccount(row, "Direct expenses")}
                     />
                   ))
                 )}
-                <StatementLineRow
-                  label="Total expenses"
-                  value={report.total_expense}
-                  level="total"
-                />
+                <StatementLineRow label="PROFIT TO CLIENTS" value={report.profit_to_clients} level="net" />
 
-                <StatementLineRow
-                  label="Net profit"
-                  value={report.net_profit}
-                  level="net"
-                />
+                {report.client_shares.length > 0 ? (
+                  <>
+                    <StatementSectionRow title="Of which" />
+                    {report.client_shares.map((share) => (
+                      <StatementLineRow
+                        key={share.client_id}
+                        label={share.client_name}
+                        value={share.amount}
+                      />
+                    ))}
+                  </>
+                ) : null}
               </tbody>
             </table>
           </div>
+
+          <p className="muted mt-3 mb-0 no-print">
+            The per-client split above approximates PROFIT TO CLIENTS from posted profit
+            transactions in the period — direct expenses are booked at firm level, not against a
+            specific client, so the two figures can differ slightly.
+          </p>
 
           <DrilldownModal request={drilldown.request} onClose={drilldown.close} />
         </>
@@ -451,26 +486,26 @@ export function BalanceSheetPanel() {
   const state = usePanelData<BalanceSheet>(load);
   const drilldown = useDrilldown();
 
-  /*
-    The period's own result is carried into equity as a line with no account
-    code of its own — it is the income statement's net, not a balance anything
-    posted to — so there is nothing for it to drill into.
-  */
-  const openAccount = (row: StatementRow) =>
-    row.code
-      ? drilldown.open({
-          title: `${row.code} · ${row.name}`,
-          caption: `Every posting on this account up to ${formatDate(asAt)}, netting to ${formatNumber(
-            row.amount,
-          )}.`,
-          params: { account: row.code, to: asAt },
-        })
-      : undefined;
+  // Funded-by and other-equity rows cumulative-since-inception movement
+  // totals and firm-equity accounts respectively carry no account — a
+  // movement total has nothing posted directly to it, and there is nothing
+  // for either to drill into.
+  const openAccount = (row: StatementRow) => {
+    const account = rowAccountParam(row);
+    if (!account) return;
+    drilldown.open({
+      title: rowLabel(row),
+      caption: `Every posting on this account up to ${formatDate(asAt)}, netting to ${formatNumber(
+        row.amount,
+      )}.`,
+      params: { account, to: asAt },
+    });
+  };
 
   return (
     <Panel
       title="Balance Sheet"
-      description="The position as at a date. The period's result is carried into equity as its own line, before any year-end close."
+      description="Assets by type, netted against what is owed outright to reach the assets under management, then how that AUM is funded by client money."
       state={state}
       actions={
         <ExportBar
@@ -480,11 +515,24 @@ export function BalanceSheetPanel() {
               "balance-sheet.csv",
               ["Section", "Account", "Line", "Amount (KES)"],
               [
-                ...state.data.assets.map((row) => ["Assets", row.code, row.name, row.amount]),
+                ...state.data.assets.map((row) => ["Assets", row.code ?? "", row.name, row.amount]),
                 ["Assets", "", "Total assets", state.data.total_assets],
-                ...state.data.liabilities.map((row) => ["Liabilities", row.code, row.name, row.amount]),
-                ...state.data.equity.map((row) => ["Equity", row.code, row.name, row.amount]),
-                ["", "", "Total liabilities & equity", state.data.total_liabilities_equity],
+                ...state.data.liabilities.map((row) => [
+                  "Liabilities",
+                  row.code ?? "",
+                  row.name,
+                  row.amount,
+                ]),
+                ["Liabilities", "", "Total liabilities", state.data.total_liabilities],
+                ["", "", "NET ASSETS (AUM)", state.data.net_assets_aum],
+                ...state.data.funded_by.map((row) => ["Funded by", "", row.name, row.amount]),
+                ["Funded by", "", "CLIENT FUNDS", state.data.client_funds],
+                ...state.data.other_equity.map((row) => [
+                  "Other equity",
+                  row.code ?? "",
+                  row.name,
+                  row.amount,
+                ]),
               ],
             );
           }}
@@ -510,32 +558,51 @@ export function BalanceSheetPanel() {
               <MetricLine total label="Total assets" value={formatNumber(sheet.total_assets)} />
             </Card>
 
-            <Card title="Liabilities & equity">
+            <Card title="Liabilities & funded by">
               <Section rows={sheet.liabilities} empty="No liabilities posted." onOpen={openAccount} />
               <MetricLine
                 total
                 label="Total liabilities"
                 value={formatNumber(sheet.total_liabilities)}
               />
-              <Section rows={sheet.equity} empty="No equity posted." onOpen={openAccount} />
-              <MetricLine total label="Total equity" value={formatNumber(sheet.total_equity)} />
-              <MetricLine
-                total
-                label="Total liabilities &amp; equity"
-                value={formatNumber(sheet.total_liabilities_equity)}
-              />
+              <MetricLine total label="NET ASSETS (AUM)" value={formatNumber(sheet.net_assets_aum)} />
+
+              <Section rows={sheet.funded_by} empty="No client funds movement posted." onOpen={openAccount} />
+              <MetricLine total label="CLIENT FUNDS" value={formatNumber(sheet.client_funds)} />
+
+              {sheet.other_equity.length > 0 ? (
+                <>
+                  <Section rows={sheet.other_equity} empty="" onOpen={openAccount} />
+                  <MetricLine
+                    total
+                    label="Total other equity"
+                    value={formatNumber(sheet.total_other_equity)}
+                  />
+                </>
+              ) : null}
             </Card>
           </SplitGrid>
 
-          <div className="mt-3.5 flex justify-end">
+          <div className="mt-3.5 flex flex-wrap items-center justify-end gap-3">
             {sheet.balanced ? (
-              <Pill tone="green">Assets equal liabilities and equity</Pill>
+              <Pill tone="green">Net assets equal client funds and other equity</Pill>
             ) : (
               <Pill tone="red">
-                Out by {formatNumber(sheet.total_assets - sheet.total_liabilities_equity)}
+                Out by {formatNumber(sheet.net_assets_aum - (sheet.client_funds_ledger + sheet.total_other_equity))}
               </Pill>
             )}
+            {sheet.difference_matched ? (
+              <Pill tone="green">Client funds control matched</Pill>
+            ) : (
+              <Pill tone="red">Client funds control out by {formatNumber(sheet.difference)}</Pill>
+            )}
           </div>
+
+          <p className="muted mt-3 mb-0 no-print">
+            Client funds control checks the Client Trust Funds ledger (2100) against the
+            capital/profit movements above; a difference means a hand-written journal reached it
+            outside the usual transaction types.
+          </p>
 
           <DrilldownModal request={drilldown.request} onClose={drilldown.close} />
         </>
@@ -553,15 +620,15 @@ function Section({
   empty: string;
   onOpen: (row: StatementRow) => void;
 }) {
-  if (rows.length === 0) return <p className="muted m-0">{empty}</p>;
+  if (rows.length === 0) return empty ? <p className="muted m-0">{empty}</p> : null;
   return (
     <>
       {rows.map((row, index) => (
         <MetricLine
-          key={`${row.code}-${index}`}
-          label={row.code ? `${row.code} · ${row.name}` : row.name}
+          key={`${row.code ?? row.name}-${index}`}
+          label={rowLabel(row)}
           value={
-            <Figure value={row.amount} onOpen={row.code ? () => onOpen(row) : undefined} />
+            <Figure value={row.amount} onOpen={rowAccountParam(row) ? () => onOpen(row) : undefined} />
           }
         />
       ))}

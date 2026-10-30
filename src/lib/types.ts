@@ -2231,22 +2231,41 @@ export interface TrialBalance {
   balanced: boolean;
 }
 
+/** A statement line backed by one account (code) or several (codes). */
 export interface StatementRow {
-  code: string;
+  code?: string;
+  codes?: string[];
   name: string;
   amount: number;
 }
 
-/** GET /api/accounting/profit-and-loss */
+export interface ClientProfitShare {
+  client_id: string;
+  client_name: string;
+  amount: number;
+}
+
+/**
+ * GET /api/accounting/profit-and-loss — the firm's own layout: income by
+ * asset class, the deductions a period's profit accrual carves off, and
+ * PROFIT TO CLIENTS split per client.
+ */
 export interface ProfitAndLoss {
   from: string;
   to: string;
   currency: string;
   income: StatementRow[];
-  expenses: StatementRow[];
   total_income: number;
-  total_expense: number;
-  net_profit: number;
+  /** Withholding tax, final tax, custody fees, and the SIBK financial services charge. */
+  deductions: StatementRow[];
+  total_deductions: number;
+  net_income_attributable_to_clients: number;
+  /** Expenses borne directly by clients (property transfer, taxes, write-offs). */
+  direct_expenses: StatementRow[];
+  total_direct_expenses: number;
+  profit_to_clients: number;
+  /** Approximate per-client split of profit_to_clients. */
+  client_shares: ClientProfitShare[];
 }
 
 /* ---- Period statements, comparison and drill-down ---- */
@@ -2432,18 +2451,33 @@ export interface Drilldown {
   count: number;
 }
 
-/** GET /api/accounting/balance-sheet */
+/**
+ * GET /api/accounting/balance-sheet — the firm's own layout: assets by type,
+ * netted against what is owed outright to reach the assets under
+ * management, then how that AUM is funded by client money.
+ */
 export interface BalanceSheet {
   as_at: string;
   currency: string;
   assets: StatementRow[];
-  liabilities: StatementRow[];
-  equity: StatementRow[];
   total_assets: number;
+  liabilities: StatementRow[];
   total_liabilities: number;
-  total_equity: number;
-  total_liabilities_equity: number;
+  /** total_assets less total_liabilities. */
+  net_assets_aum: number;
+  /** Capital contributed/withdrawn and profit credited/paid out, cumulative since inception. */
+  funded_by: StatementRow[];
+  client_funds: number;
+  /** Normally empty; non-zero only if a hand-written journal reached the Client Profits or Fund Equity groups. */
+  other_equity: StatementRow[];
+  total_other_equity: number;
+  /** The Client Trust Funds group (2100) as actually posted. */
+  client_funds_ledger: number;
+  /** net_assets_aum equals client_funds_ledger plus total_other_equity. */
   balanced: boolean;
+  /** client_funds_ledger less client_funds — a control check, normally zero. */
+  difference: number;
+  difference_matched: boolean;
 }
 
 export interface AccountingControl {
