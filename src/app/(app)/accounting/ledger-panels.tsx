@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useState, type ReactNode } from "react";
-import { Card, SplitGrid } from "@/components/ui/card";
+import { Card, KpiCard, SplitGrid } from "@/components/ui/card";
 import { Field, FormError, FormGrid, Input, Select } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
 import { Pill, StatusPill } from "@/components/ui/pill";
@@ -350,28 +350,39 @@ export function ProfitAndLossPanel() {
                   ))
                 )}
                 <StatementLineRow label="PROFIT TO CLIENTS" value={report.profit_to_clients} level="net" />
-
-                {report.client_shares.length > 0 ? (
-                  <>
-                    <StatementSectionRow title="Of which" />
-                    {report.client_shares.map((share) => (
-                      <StatementLineRow
-                        key={share.client_id}
-                        label={share.client_name}
-                        value={share.amount}
-                      />
-                    ))}
-                  </>
-                ) : null}
               </tbody>
             </table>
           </div>
 
-          <p className="muted mt-3 mb-0 no-print">
-            The per-client split above approximates PROFIT TO CLIENTS from posted profit
-            transactions in the period — direct expenses are booked at firm level, not against a
-            specific client, so the two figures can differ slightly.
-          </p>
+          {/*
+            What clients actually get is the point of the whole statement, so
+            it gets its own card rather than sitting as a quiet sub-section at
+            the foot of the account-by-account table above.
+          */}
+          <Card title="What clients get" className="mt-3.5 max-w-2xl">
+            <KpiCard
+              label={`PROFIT TO CLIENTS (${report.currency})`}
+              value={formatNumber(report.profit_to_clients)}
+            />
+            {report.client_shares.length > 0 ? (
+              <div className="mt-3.5">
+                {report.client_shares.map((share) => (
+                  <MetricLine
+                    key={share.client_id}
+                    label={share.client_name}
+                    value={formatNumber(share.amount)}
+                  />
+                ))}
+              </div>
+            ) : (
+              <p className="muted mt-3 mb-0">No profit was credited to a client in this period.</p>
+            )}
+            <p className="muted mt-3 mb-0 no-print">
+              The per-client split approximates PROFIT TO CLIENTS from posted profit transactions
+              in the period — direct expenses are booked at firm level, not against a specific
+              client, so the two figures can differ slightly.
+            </p>
+          </Card>
 
           <DrilldownModal request={drilldown.request} onClose={drilldown.close} />
         </>
