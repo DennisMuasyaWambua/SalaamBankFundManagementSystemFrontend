@@ -57,6 +57,46 @@ export function formatDate(value: string | null | undefined): string {
   });
 }
 
+/**
+ * A stored date as the CMA return prints it: `dd/mm/yy HH:MM`.
+ *
+ * Read deliberately off the string rather than through `new Date(...)`. A
+ * `date` column comes back from the backend as a full timestamp
+ * ("2026-10-31T00:00:00Z"), and parsing that into a Date shifts it into the
+ * viewer's zone — in Nairobi, UTC+3, the same value would render 03:00, three
+ * hours away from what the exported workbook shows for the identical figure.
+ * No Date is constructed, so the screen and the .xlsx always agree.
+ */
+export function formatPeriodDate(value: string | null | undefined): string {
+  if (!value) return "—";
+  const parts = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/.exec(value);
+  if (!parts) return value;
+  const [, year, month, day, hour = "00", minute = "00"] = parts;
+  return `${day}/${month}/${year.slice(2)} ${hour}:${minute}`;
+}
+
+/**
+ * A genuine instant — when something was approved or signed off — in the same
+ * `dd/mm/yy HH:MM` shape, stated in Nairobi time. Unlike formatPeriodDate this
+ * one must convert: the hour an approver actually acted is the point of it.
+ */
+export function formatDateTime(value: string | null | undefined): string {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date
+    .toLocaleString("en-GB", {
+      timeZone: "Africa/Nairobi",
+      day: "2-digit",
+      month: "2-digit",
+      year: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    })
+    .replace(", ", " ");
+}
+
 export function initials(name: string): string {
   return name
     .split(" ")

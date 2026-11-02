@@ -24,11 +24,10 @@ export function getCMAReport(id: string) {
 /** POST /api/reports/cma — opens a draft. Every figure on it is stated by
  *  the system: the ledger for what it can source, 0 for what it cannot,
  *  paid-up capital from the limits register, and the retained-earnings
- *  opening balance from what the period before it closed at. */
-export function createCMAReport(payload: {
-  period_end: string;
-  prepared_by_title?: string;
-}) {
+ *  opening balance from what the period before it closed at. The preparer is
+ *  the Finance Manager by definition, so there is nothing to send but the
+ *  period: the server ignores any prepared_by_title it is given. */
+export function createCMAReport(payload: { period_end: string }) {
   return api.post<CMAReport>(APP_ROUTES.proxy(BACKEND_ROUTES.cma.create), payload);
 }
 

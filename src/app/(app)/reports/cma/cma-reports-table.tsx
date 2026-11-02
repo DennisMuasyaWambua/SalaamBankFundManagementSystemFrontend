@@ -2,11 +2,11 @@
 
 import { useRouter } from "next/navigation";
 import { DataTable, type Column } from "@/components/ui/table";
-import { formatDate } from "@/lib/format";
+import { formatPeriodDate } from "@/lib/format";
 import type { CMAReport } from "@/lib/types";
 
 const columns: Column<CMAReport>[] = [
-  { header: "Period end", cell: (row) => formatDate(row.period_end) },
+  { header: "Period end", cell: (row) => formatPeriodDate(row.period_end) },
   { header: "Status", cell: (row) => row.status },
   { header: "Prepared by", cell: (row) => `${row.prepared_by_name} (${row.prepared_by_title})` },
   {

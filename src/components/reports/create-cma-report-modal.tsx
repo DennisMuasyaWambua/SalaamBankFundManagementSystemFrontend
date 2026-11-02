@@ -12,7 +12,9 @@ import { useAuth } from "@/lib/auth/auth-context";
 /**
  * Opens a new period's CMA draft. Share capital and the retained-earnings
  * opening balance are carried forward from the most recent earlier period on
- * file — nothing here lets the preparer invent either.
+ * file — nothing here lets the preparer invent either, and the return is
+ * filed under the Finance Manager's name whoever opens it, so there is no
+ * preparer field to fill in.
  */
 export function CreateCMAReportModal() {
   const router = useRouter();
@@ -21,7 +23,6 @@ export function CreateCMAReportModal() {
 
   const [open, setOpen] = useState(false);
   const [periodEnd, setPeriodEnd] = useState("");
-  const [preparedByTitle, setPreparedByTitle] = useState("Finance Manager");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -44,10 +45,7 @@ export function CreateCMAReportModal() {
 
     setPending(true);
     try {
-      const report = await createCMAReport({
-        period_end: periodEnd,
-        prepared_by_title: preparedByTitle || undefined,
-      });
+      const report = await createCMAReport({ period_end: periodEnd });
       setOpen(false);
       router.push(`/reports/cma/${report.id}`);
       router.refresh();
@@ -68,7 +66,7 @@ export function CreateCMAReportModal() {
         open={open}
         onClose={() => setOpen(false)}
         title="New CMA report"
-        description="Every figure on the return is stated by the system — read from the ledger where it can be, and 0 where this system carries no account for it. Nothing on it is typed in."
+        description="Every figure on the return is stated by the system — read from the ledger where it can be, and 0 where this system carries no account for it. Nothing on it is typed in, and it is prepared in the Finance Manager's name."
         footer={
           <>
             <button type="button" className="btn-secondary" onClick={() => setOpen(false)}>
@@ -83,12 +81,6 @@ export function CreateCMAReportModal() {
         <FormGrid>
           <Field label="Period end">
             <Input type="date" value={periodEnd} onChange={(event) => setPeriodEnd(event.target.value)} />
-          </Field>
-          <Field label="Prepared by (title)">
-            <Input
-              value={preparedByTitle}
-              onChange={(event) => setPreparedByTitle(event.target.value)}
-            />
           </Field>
         </FormGrid>
 

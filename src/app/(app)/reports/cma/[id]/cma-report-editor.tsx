@@ -9,7 +9,7 @@ import { approveCMAReport, cmaReportExportURL, reopenCMAReport } from "@/lib/api
 import { PERMISSIONS } from "@/lib/api/endpoints";
 import { ApiError } from "@/lib/api/http";
 import { useAuth } from "@/lib/auth/auth-context";
-import { formatDate, formatKsh } from "@/lib/format";
+import { formatDateTime, formatKsh, formatPeriodDate } from "@/lib/format";
 import type { CMAReportSection, CMAReportView } from "@/lib/types";
 
 const SECTIONS: { key: CMAReportSection; title: string }[] = [
@@ -121,9 +121,9 @@ export function CMAReportEditor({ report }: { report: CMAReportView }) {
         <p className="muted mt-0">
           {report.status} — prepared by {report.prepared_by_name} ({report.prepared_by_title})
           {report.approved_by_name
-            ? `, approved by ${report.approved_by_name} (${report.approved_by_title}) on ${formatDate(report.approved_at)}`
+            ? `, approved by ${report.approved_by_name} (${report.approved_by_title}) on ${formatDateTime(report.approved_at)}`
             : ", not yet approved"}
-          {report.prior ? ` — compared against ${formatDate(report.prior.period_end)}` : ""}
+          {report.prior ? ` — compared against ${formatPeriodDate(report.prior.period_end)}` : ""}
         </p>
         <p className="muted mt-0 mb-3">
           Every figure below is <Pill tone="blue">From ledger</Pill> — read from the accounting
