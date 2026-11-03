@@ -3821,3 +3821,301 @@ export interface CMAReportView extends CMAReport {
   prior?: CMAReport | null;
   prior_figures?: CMAReportFigures | null;
 }
+
+/* ---- Governance registers ---------------------------------------------
+   Complaints (Conduct of Business reg 16) and conflicts of interest
+   (reg 12). Both carry fields the server works out on every read — how long
+   a file has been open, whether it is behind on an obligation — so the
+   screens never recompute a date the backend already decided. */
+
+export type ComplaintChannel =
+  | "EMAIL"
+  | "PHONE"
+  | "LETTER"
+  | "IN_PERSON"
+  | "REGULATOR"
+  | "OTHER";
+
+export type ComplaintCategory =
+  | "SERVICE"
+  | "FEES"
+  | "PERFORMANCE"
+  | "STATEMENT"
+  | "UNAUTHORISED_TRANSACTION"
+  | "DATA_PRIVACY"
+  | "MISSELLING"
+  | "STAFF_CONDUCT"
+  | "OTHER";
+
+export type ComplaintStatus =
+  | "OPEN"
+  | "INVESTIGATING"
+  | "AWAITING_COMPLAINANT"
+  | "RESOLVED"
+  | "CLOSED"
+  | "WITHDRAWN";
+
+export type GovernanceSeverity = "LOW" | "MEDIUM" | "HIGH" | "MATERIAL";
+
+export interface ComplaintUpdate {
+  id: string;
+  complaint_id: string;
+  update_type: string;
+  note: string;
+  sent_to_complainant: boolean;
+  sent_on?: string | null;
+  channel?: string;
+  recorded_by_user_id: number;
+  recorded_by_name: string;
+  created_at: string;
+}
+
+export interface Complaint {
+  id: string;
+  reference: string;
+  client_id?: string | null;
+  client_name?: string;
+  complainant_name: string;
+  complainant_email?: string;
+  complainant_phone?: string;
+  channel: ComplaintChannel | string;
+  category: ComplaintCategory | string;
+  severity: GovernanceSeverity | string;
+  summary: string;
+  portfolio_id?: string | null;
+  transaction_id?: string | null;
+  order_id?: string | null;
+  received_on: string;
+  acknowledged_on?: string | null;
+  owner_user_id: number;
+  owner_name: string;
+  status: ComplaintStatus | string;
+  next_update_due?: string | null;
+  outcome?: string;
+  outcome_sent_on?: string | null;
+  resolved_on?: string | null;
+  closed_by_user_id?: number | null;
+  closed_at?: string | null;
+  escalation_due_at?: string | null;
+  escalated_at?: string | null;
+  escalated_by_user_id?: number | null;
+  escalation_note?: string;
+  notifiable_breach: boolean;
+  created_by_user_id: number;
+  created_at: string;
+  updated_at: string;
+  updates?: ComplaintUpdate[];
+
+  /** Worked out by the server on every read — see services/complaints.go. */
+  days_open: number;
+  update_overdue: boolean;
+  days_to_next_update: number;
+  /** Past the reg 16 threshold and not yet reported to the CMA. */
+  escalation_due: boolean;
+  hours_to_escalate: number;
+  open: boolean;
+}
+
+export interface ComplaintsOverview {
+  total: number;
+  open: number;
+  resolved: number;
+  closed: number;
+  updates_overdue: number;
+  awaiting_cma_report: number;
+  reported_to_cma: number;
+  update_interval_days: number;
+  escalation_days: number;
+  notify_hours: number;
+}
+
+export type ConflictCategory =
+  | "RELATED_PARTY"
+  | "PERSONAL_INTEREST"
+  | "GIFT_HOSPITALITY"
+  | "OUTSIDE_BUSINESS"
+  | "CROSS_CLIENT"
+  | "REMUNERATION"
+  | "DIRECTORSHIP"
+  | "OTHER";
+
+export type ConflictPartyType =
+  | "STAFF"
+  | "DIRECTOR"
+  | "CLIENT"
+  | "COUNTERPARTY"
+  | "RELATED_COMPANY";
+
+export type ConflictStatus = "IDENTIFIED" | "MITIGATED" | "DISCLOSED" | "CLOSED";
+
+export interface ConflictOfInterest {
+  id: string;
+  reference: string;
+  title: string;
+  description: string;
+  category: ConflictCategory | string;
+  severity: GovernanceSeverity | string;
+  party_type: ConflictPartyType | string;
+  party_name: string;
+  staff_user_id?: number | null;
+  client_id?: string | null;
+  portfolio_id?: string | null;
+  counterparty?: string;
+  identified_on: string;
+  identified_by_user_id: number;
+  identified_by_name: string;
+  status: ConflictStatus | string;
+  mitigation_measure?: string;
+  mitigated_on?: string | null;
+  disclosed_to?: string;
+  disclosed_on?: string | null;
+  disclosure_method?: string;
+  disclosure_note?: string;
+  reviewed_by_user_id?: number | null;
+  reviewed_by_name?: string;
+  reviewed_at?: string | null;
+  review_note?: string;
+  review_due?: string | null;
+  closed_on?: string | null;
+  closure_note?: string;
+  closed_by_user_id?: number | null;
+  created_at: string;
+  updated_at: string;
+
+  /** Which of reg 12's three requirements this entry has actually met. */
+  mitigated: boolean;
+  disclosed: boolean;
+  open: boolean;
+  review_overdue: boolean;
+  days_to_review: number;
+  days_on_file: number;
+}
+
+export interface ConflictsOverview {
+  total: number;
+  identified: number;
+  mitigated: number;
+  disclosed: number;
+  closed: number;
+  awaiting_mitigation: number;
+  awaiting_disclosure: number;
+  reviews_overdue: number;
+  review_interval_days: number;
+}
+
+/* ---- Security master and business calendar -----------------------------
+   Phase 1 of docs/PHASE_3_4_SPEC.md. The master answers what an instrument
+   is, who issued it, what it pays and whether it may be traded — the thing
+   docs/GAP_ANALYSIS.md §3.1 named as blocking every other gap. */
+
+export type UniverseStatus = "PENDING" | "APPROVED" | "SUSPENDED" | "RETIRED";
+export type ShariahStatus = "APPROVED" | "UNDER_REVIEW" | "EXCLUDED";
+export type InstrumentType = "CA" | "FD" | "UT" | "SK" | "EQ" | "PR";
+export type PriceQuotation = "UNIT" | "PCT_PAR" | "YIELD";
+export type IFRSClassification = "FVTPL" | "FVOCI" | "AMORTISED_COST";
+export type DayCountConvention = "ACT_365" | "ACT_360" | "D30_360" | "ACT_ACT";
+
+export interface Issuer {
+  id: string;
+  name: string;
+  lei?: string;
+  country_code: string;
+  sector?: string;
+  /** Input to the Licensing Regs 2025 reg 39 cap: 10% of AUM in a related company. */
+  is_related_party: boolean;
+  related_party_note?: string;
+  active: boolean;
+  created_by_user_id?: number;
+  created_at: string;
+  updated_at: string;
+  /** How much of the master this issuer stands behind. */
+  securities?: number;
+}
+
+export interface Security {
+  id: string;
+  code: string;
+  isin?: string | null;
+  name: string;
+  issuer_id: string;
+  issuer?: Issuer | null;
+  asset_class_id: string;
+  asset_class_code: string;
+  asset_class?: { id: string; code: string; name: string } | null;
+  instrument_type: InstrumentType | string;
+  market_code: string;
+  currency: string;
+
+  face_value?: number | null;
+  profit_rate_pct?: number | null;
+  distribution_frequency?: number | null;
+  first_distribution_date?: string | null;
+  last_distribution_date?: string | null;
+  maturity_date?: string | null;
+  day_count_convention?: string;
+  withholding_rate_pct: number;
+
+  price_quotation: PriceQuotation | string;
+  ifrs_classification: IFRSClassification | string;
+
+  shariah_status: ShariahStatus | string;
+  shariah_note?: string;
+
+  universe_status: UniverseStatus | string;
+  approved_by_user_id?: number | null;
+  approved_by_name?: string;
+  approved_at?: string | null;
+  status_note?: string;
+  created_by_user_id?: number;
+  created_by_name?: string;
+  created_at: string;
+  updated_at: string;
+
+  /** Worked out by the server: both gates passed, and the cycle in force. */
+  tradeable: boolean;
+  settlement_days: number;
+  settlement_note?: string;
+  days_to_maturity?: number | null;
+}
+
+export interface HolidayDate {
+  calendar_code: string;
+  holiday_date: string;
+  description: string;
+  gazetted: boolean;
+  created_at?: string;
+}
+
+export interface SettlementRule {
+  id: string;
+  asset_class_code: string;
+  market_code: string;
+  settlement_days: number;
+  calendar_code: string;
+  effective_from: string;
+  effective_to?: string | null;
+  notes?: string;
+}
+
+export interface BusinessCalendar {
+  code: string;
+  name: string;
+  timezone: string;
+  /** Bitmask over time.Weekday: bit 0 Sunday to bit 6 Saturday. 65 = Sat+Sun. */
+  weekend_mask: number;
+  active: boolean;
+  holidays?: HolidayDate[];
+  settlement_rules: SettlementRule[];
+}
+
+export interface SettlementCycle {
+  asset_class_code: string;
+  market_code: string;
+  settlement_days: number;
+  calendar_code: string;
+  trade_date: string;
+  settlement_date: string;
+  rule_id?: string;
+  /** True when no cycle is configured for the class, so it settles same-day. */
+  assumed: boolean;
+}

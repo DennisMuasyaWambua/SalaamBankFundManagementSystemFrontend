@@ -73,7 +73,11 @@ export function GlobalSearch() {
 
   // Screens the signed-in role can reach, matched on the label.
   const screens = useMemo<NavItem[]>(
-    () => NAVIGATION.flatMap((section) => section.items).filter((item) => can(item.permission)),
+    () =>
+      NAVIGATION.flatMap((section) => section.items).filter(
+        // A planned screen has nowhere to go, so it is not offered here.
+        (item) => !item.planned && can(item.permission),
+      ),
     [can],
   );
 

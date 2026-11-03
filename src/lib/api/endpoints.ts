@@ -388,6 +388,57 @@ export const BACKEND_ROUTES = {
     reopen: (id: string) => `/api/reports/cma/${id}/reopen`, // cma_reports:approve
     export: (id: string) => `/api/reports/cma/${id}/export`, // cma_reports:read
   },
+  // The security master, the issuer register and the business calendar —
+  // Phase 1 of docs/PHASE_3_4_SPEC.md.
+  securities: {
+    list: "/api/securities", // securities:read
+    create: "/api/securities", // securities:write
+    detail: (id: string) => `/api/securities/${id}`, // securities:read
+    update: (id: string) => `/api/securities/${id}`, // securities:write
+    approve: (id: string) => `/api/securities/${id}/approve`, // securities:approve
+    suspend: (id: string) => `/api/securities/${id}/suspend`, // securities:approve
+    retire: (id: string) => `/api/securities/${id}/retire`, // securities:approve
+    shariah: (id: string) => `/api/securities/${id}/shariah`, // shariah:review
+  },
+  issuers: {
+    list: "/api/issuers", // securities:read
+    create: "/api/issuers", // securities:write
+    update: (id: string) => `/api/issuers/${id}`, // securities:write
+  },
+  calendars: {
+    detail: (code: string) => `/api/calendars/${code}`, // calendar:read
+    holidays: (code: string) => `/api/calendars/${code}/holidays`, // calendar:write
+    removeHoliday: (code: string, date: string) =>
+      `/api/calendars/${code}/holidays/${date}`, // calendar:write
+    settlementRules: "/api/settlement-rules", // calendar:write
+    settlementDate: "/api/settlement-date", // calendar:read
+  },
+  // The two governance registers the CMA requires of a market intermediary:
+  // complaints (Conduct of Business reg 16) and conflicts of interest (reg 12).
+  complaints: {
+    list: "/api/complaints", // complaints:read
+    overview: "/api/complaints/overview", // complaints:read
+    create: "/api/complaints", // complaints:write
+    sweep: "/api/complaints/sweep", // complaints:escalate
+    detail: (id: string) => `/api/complaints/${id}`, // complaints:read
+    updates: (id: string) => `/api/complaints/${id}/updates`, // complaints:write
+    status: (id: string) => `/api/complaints/${id}/status`, // complaints:write
+    resolve: (id: string) => `/api/complaints/${id}/resolve`, // complaints:write
+    owner: (id: string) => `/api/complaints/${id}/owner`, // complaints:write
+    close: (id: string) => `/api/complaints/${id}/close`, // complaints:close
+    reopen: (id: string) => `/api/complaints/${id}/reopen`, // complaints:close
+    escalate: (id: string) => `/api/complaints/${id}/escalate`, // complaints:escalate
+  },
+  conflicts: {
+    list: "/api/conflicts", // conflicts:read
+    overview: "/api/conflicts/overview", // conflicts:read
+    create: "/api/conflicts", // conflicts:write
+    detail: (id: string) => `/api/conflicts/${id}`, // conflicts:read
+    mitigate: (id: string) => `/api/conflicts/${id}/mitigate`, // conflicts:write
+    disclose: (id: string) => `/api/conflicts/${id}/disclose`, // conflicts:write
+    review: (id: string) => `/api/conflicts/${id}/review`, // conflicts:review
+    close: (id: string) => `/api/conflicts/${id}/close`, // conflicts:review
+  },
   admin: {
     users: "/api/admin/users", // admin:users
     assignRole: (userID: number) => `/api/admin/users/${userID}/role`, // admin:users
@@ -475,6 +526,32 @@ export const PERMISSIONS = {
   cmaReportsRead: "cma_reports:read",
   cmaReportsWrite: "cma_reports:write",
   cmaReportsApprove: "cma_reports:approve",
+
+  // Logging a complaint is open to every desk that could take one; closing
+  // and reporting one are not, and the service refuses a closure by the
+  // complaint's own owner on top of the permission the route checks.
+  complaintsRead: "complaints:read",
+  complaintsWrite: "complaints:write",
+  complaintsClose: "complaints:close",
+  complaintsEscalate: "complaints:escalate",
+
+  // Anyone may declare a conflict they have spotted — most are spotted by the
+  // person in them. Reviewing the register is held apart from raising it.
+  conflictsRead: "conflicts:read",
+  conflictsWrite: "conflicts:write",
+  conflictsReview: "conflicts:review",
+
+  // A desk that wants to trade an instrument may add it to the master; a
+  // different desk admits it to the tradeable universe, and the service
+  // refuses an approval by whoever added it.
+  securitiesRead: "securities:read",
+  securitiesWrite: "securities:write",
+  securitiesApprove: "securities:approve",
+
+  // The working week and the settlement cycles. Writing moves every
+  // settlement date in the book, so it sits with operations and finance.
+  calendarRead: "calendar:read",
+  calendarWrite: "calendar:write",
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];

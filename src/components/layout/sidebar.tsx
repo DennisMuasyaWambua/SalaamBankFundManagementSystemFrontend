@@ -70,6 +70,27 @@ function NavLink({ item, pathname }: { item: NavItem; pathname: string }) {
   const [openOverride, setOpenOverride] = useState<boolean | null>(null);
   const open = openOverride ?? (active || childActive);
 
+  // A screen the guide names that is not built yet: shown so the structure
+  // reads whole, but inert — a nav row that navigates to a 404 is worse than
+  // one that says plainly it is coming.
+  if (item.planned) {
+    return (
+      <span
+        className="nav-link opacity-40 cursor-default select-none"
+        aria-disabled
+        title={`Not built yet${item.phase ? ` — scheduled in ${item.phase}` : ""}`}
+      >
+        <span className="w-5 inline-block" aria-hidden>
+          {item.icon}
+        </span>
+        {item.label}
+        {item.phase ? (
+          <span className="ml-auto text-[9px] tracking-wide opacity-80">{item.phase}</span>
+        ) : null}
+      </span>
+    );
+  }
+
   if (!item.children?.length) {
     return (
       <Link href={item.href} className="nav-link no-underline" data-active={active}>
