@@ -388,6 +388,39 @@ export const BACKEND_ROUTES = {
     reopen: (id: string) => `/api/reports/cma/${id}/reopen`, // cma_reports:approve
     export: (id: string) => `/api/reports/cma/${id}/export`, // cma_reports:read
   },
+  // The client-portfolio ledger: positions and cash derived from posted
+  // entries, and the register of trust accounts client money moves through.
+  ledger: {
+    accounts: "/api/ledger/accounts", // ledger:read
+    positions: (portfolioID: string) =>
+      `/api/ledger/portfolios/${portfolioID}/positions`, // ledger:read
+    cash: (portfolioID: string) =>
+      `/api/ledger/portfolios/${portfolioID}/cash`, // ledger:read
+    trialBalance: "/api/ledger/trial-balance", // ledger:read
+    transactions: "/api/ledger/transactions", // ledger:read
+    transaction: (id: string) => `/api/ledger/transactions/${id}`, // ledger:read
+    drafts: "/api/ledger/drafts", // ledger:read
+    draft: (id: string) => `/api/ledger/drafts/${id}`, // ledger:read
+    submitDraft: (id: string) => `/api/ledger/drafts/${id}/submit`, // ledger:write
+    approveDraft: (id: string) => `/api/ledger/drafts/${id}/approve`, // ledger:post
+    rejectDraft: (id: string) => `/api/ledger/drafts/${id}/reject`, // ledger:post
+    parity: "/api/ledger/parity", // ledger:read
+    divergences: "/api/ledger/positions/divergences", // ledger:read
+  },
+  cashFlows: {
+    list: "/api/client-cash-flows", // ledger:read
+    create: "/api/client-cash-flows", // ledger:write
+    detail: (id: string) => `/api/client-cash-flows/${id}`, // ledger:read
+  },
+  cashAccounts: {
+    forPortfolio: (portfolioID: string) =>
+      `/api/portfolios/${portfolioID}/cash-accounts`, // cash_accounts:read
+    create: (portfolioID: string) =>
+      `/api/portfolios/${portfolioID}/cash-accounts`, // cash_accounts:write
+    update: (id: string) => `/api/cash-accounts/${id}`, // cash_accounts:write
+    // The only route to the full account number, and every read is audited.
+    revealNumber: (id: string) => `/api/cash-accounts/${id}/number`, // cash_accounts:reveal
+  },
   // The security master, the issuer register and the business calendar —
   // Phase 1 of docs/PHASE_3_4_SPEC.md.
   securities: {
@@ -552,6 +585,20 @@ export const PERMISSIONS = {
   // settlement date in the book, so it sits with operations and finance.
   calendarRead: "calendar:read",
   calendarWrite: "calendar:write",
+
+  // The client-portfolio ledger. Capturing an entry and posting one are
+  // separate grants, and holding both still does not let one person post
+  // unaided — the service refuses a posting by whoever captured it.
+  ledgerRead: "ledger:read",
+  ledgerWrite: "ledger:write",
+  ledgerPost: "ledger:post",
+  ledgerReverse: "ledger:reverse",
+
+  // The register of trust accounts (Conduct of Business regs 28 to 30).
+  // Reading an account number in full is held narrowly and audited.
+  cashAccountsRead: "cash_accounts:read",
+  cashAccountsWrite: "cash_accounts:write",
+  cashAccountsReveal: "cash_accounts:reveal",
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];

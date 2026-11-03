@@ -4119,3 +4119,144 @@ export interface SettlementCycle {
   /** True when no cycle is configured for the class, so it settles same-day. */
   assumed: boolean;
 }
+
+/* ---- The client-portfolio ledger ---------------------------------------
+   Positions and cash are derived from posted entries, never stored beside
+   them — so nothing here is a balance somebody has to keep in step. Money
+   arrives as decimal strings, because a JSON number is a float as soon as a
+   browser parses it. */
+
+export type PositionBasis = "TRADE_DATE" | "SETTLEMENT_DATE";
+
+export interface DerivedPosition {
+  portfolio_id: string;
+  security_id: string;
+  security_code?: string;
+  security_name?: string;
+  asset_class_code?: string;
+  currency?: string;
+  as_of: string;
+  basis: PositionBasis | string;
+  quantity: string;
+  cost_base: string;
+  average_cost: string;
+  realised_pnl: string;
+  /** How many ledger lines the figure was replayed from. */
+  lines: number;
+}
+
+export interface LedgerCashPosition {
+  currency: string;
+  settled_cash: string;
+  /** Trades done but not yet settled: money that has not moved. */
+  unsettled_receivable: string;
+  unsettled_payable: string;
+  projected_cash: string;
+}
+
+export interface TrialBalanceAccount {
+  account_code: string;
+  account_name: string;
+  account_role: string;
+  debits: string;
+  credits: string;
+  net: string;
+}
+
+export interface LedgerTrialBalance {
+  portfolio_id?: string;
+  as_of: string;
+  accounts: TrialBalanceAccount[];
+  total_debits: string;
+  total_credits: string;
+  difference: string;
+  balanced: boolean;
+}
+
+/* ---- Client cash flows (CoB reg 26) ------------------------------------ */
+
+export type CashFlowDirection = "DEPOSIT" | "WITHDRAWAL";
+
+export type CashFlowSource =
+  | "SALARY"
+  | "BUSINESS_INCOME"
+  | "INVESTMENT_INCOME"
+  | "INHERITANCE_GIFT"
+  | "SHAREHOLDERS_FUNDS"
+  | "LOAN_BORROWING"
+  | "ASSET_DISPOSAL"
+  | "PENSION_CONTRIBUTION"
+  | "OTHER";
+
+export type CashFlowAMLOutcome = "CLEARED" | "ESCALATED" | "BLOCKED";
+
+export interface ClientCashFlow {
+  id: string;
+  reference: string;
+  portfolio_id: string;
+  client_id?: string | null;
+  direction: CashFlowDirection | string;
+  currency: string;
+  amount: string;
+  value_date: string;
+  /** The segregated trust account the money moved through — regs 28 to 30. */
+  cash_account_id?: string | null;
+  bank_reference?: string;
+  source_of_funds_category: CashFlowSource | string;
+  source_of_funds_description: string;
+  source_document_id?: string | null;
+  aml_outcome: CashFlowAMLOutcome | string;
+  aml_risk_level?: string;
+  aml_note?: string;
+  draft_id?: string | null;
+  created_by_user_id: number;
+  created_by_name: string;
+  created_at: string;
+  updated_at: string;
+
+  /** Added by the server on read. */
+  portfolio_name?: string;
+  client_name?: string;
+  /** Names the trust account without ever carrying the full number. */
+  cash_account_label?: string;
+  draft_state?: string;
+  ledger_reference?: string;
+  ledger_transaction_id?: string;
+  posted: boolean;
+}
+
+/* ---- Trust accounts (CoB regs 28 to 30) -------------------------------- */
+
+export type CashAccountKind = "TRUST" | "CUSTODY" | "SETTLEMENT";
+
+/**
+ * One bank account a portfolio's cash moves through.
+ *
+ * There is no account_number field, and that is deliberate: the server never
+ * serialises it. `last4` is what screens show, and the full number comes only
+ * from the reveal endpoint, which needs its own permission and writes an
+ * audit entry for every read.
+ */
+export interface PortfolioCashAccount {
+  id: string;
+  portfolio_id: string;
+  currency: string;
+  account_kind: CashAccountKind | string;
+  bank_name: string;
+  account_name: string;
+  last4: string;
+  swift_bic_code?: string;
+  custodian_id?: string | null;
+  is_segregated_trust: boolean;
+  is_primary: boolean;
+  opened_on: string;
+  closed_on?: string | null;
+  notes?: string;
+  created_by_user_id?: number;
+  created_at: string;
+  updated_at: string;
+
+  custodian_name?: string;
+  open: boolean;
+  cash_flows: number;
+}
