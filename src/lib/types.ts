@@ -4476,3 +4476,471 @@ export interface DatedRate {
   age_days: number;
   stale: boolean;
 }
+
+/* ---- Valuation ----------------------------------------------------------
+ * One portfolio's NAV on one date, and every input it was worked out from.
+ *
+ * Distinct from ValuationResult, which is the firm's own control totals. A
+ * valuation is never edited: a re-run supersedes it, so the figure a client
+ * statement was printed from stays readable.
+ */
+
+export type PortfolioValuationStatus = "DRAFT" | "FINAL" | "SUPERSEDED";
+
+export interface PortfolioValuationLine {
+  valuation_id: string;
+  security_id: string;
+  security_code: string;
+  asset_class_code: string;
+  quantity: string;
+  /** Null where nothing could be priced — an exception the header counts. */
+  price_id?: string | null;
+  market_price: string;
+  price_date?: string | null;
+  /** Business days, not calendar days. */
+  price_age_days: number;
+  price_stale: boolean;
+  /** UNIT multiplies the quantity; PCT_PAR is a percentage of nominal. */
+  quotation: string;
+  market_value: string;
+  accrued_profit: string;
+  currency: string;
+  fx_rate: string;
+  fx_rate_date?: string | null;
+  market_value_base: string;
+  cost_base: string;
+  unrealised_pnl: string;
+}
+
+export interface PortfolioValuation {
+  id: string;
+  portfolio_id: string;
+  as_of: string;
+  base_currency: string;
+  status: PortfolioValuationStatus | string;
+
+  settled_cash: string;
+  unsettled_receivable: string;
+  unsettled_payable: string;
+  investments_market_value: string;
+  /** Added from the ledger's own accrual, because a clean price excludes it. */
+  accrued_profit: string;
+  /** Earned and not yet invoiced. The NAV is after it. */
+  accrued_fees: string;
+  other_assets: string;
+  other_liabilities: string;
+  net_asset_value: string;
+
+  /** Only where the mandate is invested through a fund that issues units. */
+  units_in_issue?: string | null;
+  nav_per_unit?: string | null;
+
+  price_exception_count: number;
+  /** Exceptions on a class whose rule is hard. A NAV with any cannot be
+   *  signed off. */
+  hard_price_exceptions: number;
+
+  engine_version: string;
+  /** Equal hashes mean equal NAVs; a changed hash is how a re-run says
+   *  something underneath moved. */
+  inputs_sha256: string;
+
+  revaluation_transaction_id?: string | null;
+  superseded_by_valuation_id?: string | null;
+
+  computed_at: string;
+  computed_by_user_id?: number | null;
+  finalised_by_user_id?: number | null;
+  finalised_by_name?: string;
+  finalised_at?: string | null;
+
+  lines?: PortfolioValuationLine[];
+}
+
+export interface ValuationRunResult {
+  portfolio_id: string;
+  portfolio_name?: string;
+  valuation_id?: string;
+  net_asset_value?: string;
+  nav_per_unit?: string;
+  holdings: number;
+  price_exceptions: number;
+  hard_price_exceptions: number;
+  /** The inputs hash matched what was already on file, so nothing was
+   *  written — the idempotency a nightly run depends on. */
+  unchanged: boolean;
+  revaluation_posted: boolean;
+  revaluation_delta?: string;
+  problem?: string;
+}
+
+export interface ValuationRunReport {
+  as_of: string;
+  ran_at: string;
+  dry_run: boolean;
+  portfolios: number;
+  valued: number;
+  failed: number;
+  unchanged: number;
+  results: ValuationRunResult[];
+}
+
+/* ---- Fees --------------------------------------------------------------- */
+
+export interface MandateFeeTier {
+  fee_terms_id: string;
+  tier_no: number;
+  lower_bound: string;
+  /** Null on the top band, which has no ceiling. */
+  upper_bound?: string | null;
+  rate_bps: number;
+}
+
+/**
+ * One fee schedule, in force over a period.
+ *
+ * Never edited. Changing a fee closes the current row and opens a new one,
+ * because a fee charged last month was charged under the terms in force then.
+ */
+export interface MandateFeeTerms {
+  id: string;
+  scope: "FIRM" | "FUND" | "PORTFOLIO" | string;
+  portfolio_id?: string | null;
+  fund_id?: string | null;
+  fee_type: "MANAGEMENT" | "PERFORMANCE" | "ADMIN" | string;
+  fee_base: "CLOSING_NAV" | "AVERAGE_DAILY_NAV" | "COMMITTED_CAPITAL" | string;
+  /** Basis points a year: 125 bps is 1.25%. */
+  annual_rate_bps?: number | null;
+  day_count_convention: string;
+  accrual_frequency: string;
+  invoice_frequency: string;
+  hurdle_rate_bps?: number | null;
+  high_water_mark: boolean;
+  effective_from: string;
+  effective_to?: string | null;
+  notes?: string;
+  created_by_user_id?: number;
+  created_by_name?: string;
+  created_at: string;
+  updated_at: string;
+  tiers?: MandateFeeTier[];
+}
+
+/** How far a portfolio's fee has been accrued, and on what terms. */
+export interface FeeAccrualState {
+  portfolio_id: string;
+  fee_type: string;
+  period_start: string;
+  period_end: string;
+  currency: string;
+  accrued_to: string;
+  /** What has actually been posted, which the next delta is measured against. */
+  cumulative_posted: string;
+  cumulative_exact: string;
+  fee_terms_id: string;
+  annual_rate_bps: number;
+  convention: string;
+  fee_base: string;
+  updated_at: string;
+}
+
+export interface FeeAccrualResult {
+  portfolio_id: string;
+  portfolio_name?: string;
+  fee_type: string;
+  period_start: string;
+  period_end: string;
+  accrued_from: string;
+  accrued_to: string;
+  days: number;
+  annual_rate_bps: number;
+  day_count_convention: string;
+  fee_base: string;
+  /** The base the last day was charged on, so the arithmetic can be checked
+   *  against the valuation. */
+  last_base: string;
+  cumulative: string;
+  delta: string;
+  reference?: string;
+  problem?: string;
+}
+
+export interface FeeAccrualRunReport {
+  as_of: string;
+  committed: boolean;
+  ran_at: string;
+  portfolios: number;
+  posted: number;
+  nothing_to_accrue: number;
+  skipped: number;
+  accruals: FeeAccrualResult[];
+}
+
+/* ---- The day close ------------------------------------------------------
+ * What makes a day's figures final. A lock is earned: ten gates are
+ * evaluated and recorded, and a hard failure refuses it with the list of what
+ * to fix. Every attempt is kept.
+ */
+
+export type DayLockStatus = "OPEN" | "PREFLIGHT_FAILED" | "LOCKED" | "REOPENED";
+
+export interface DayLock {
+  business_date: string;
+  status: DayLockStatus | string;
+  attempts: number;
+  preflight_at?: string | null;
+  locked_by_user_id?: number | null;
+  locked_by_name?: string;
+  locked_at?: string | null;
+  reopened_by_user_id?: number | null;
+  reopened_by_name?: string;
+  reopened_at?: string | null;
+  reopen_reason?: string;
+  reopen_request_id?: string | null;
+  /** Stamped at the lock, so the figures the day closed on read back without
+   *  re-deriving them from a book that has since moved on. */
+  portfolios_valued: number;
+  aum_base?: string | null;
+  base_currency?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface GateResult {
+  code: string;
+  severity: "HARD" | "SOFT" | string;
+  passed: boolean;
+  /** What was wrong, in words a reader can act on. Never just "failed". */
+  detail: string;
+  item_count: number;
+}
+
+export interface DayClosePreflight {
+  business_date: string;
+  attempt_no: number;
+  can_lock: boolean;
+  status: string;
+  gates: GateResult[];
+  portfolios_valued: number;
+  aum_base?: string;
+  base_currency?: string;
+}
+
+export interface DayCloseGateResult extends GateResult {
+  business_date: string;
+  attempt_no: number;
+  gate_code: string;
+  evaluated_at: string;
+}
+
+export type DayReopenState = "PENDING" | "APPROVED" | "REJECTED" | "USED";
+
+/** Somebody asking for a locked day to be opened again. Consumed when used,
+ *  so one approval cannot reopen a day twice. */
+export interface DayReopenRequest {
+  id: string;
+  business_date: string;
+  reason: string;
+  state: DayReopenState | string;
+  requested_by_user_id: number;
+  requested_by_name?: string;
+  decided_by_user_id?: number | null;
+  decided_by_name?: string;
+  decided_at?: string | null;
+  decision_note?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/* ---- Reconciliation ----------------------------------------------------- */
+
+export interface BankStatementLine {
+  id: string;
+  statement_id: string;
+  line_no: number;
+  value_date: string;
+  description: string;
+  reference?: string;
+  /** Signed, as the bank states it: positive in, negative out. */
+  amount: string;
+  currency: string;
+  matched_transaction_id?: string | null;
+  matched_expected_income_id?: string | null;
+  match_state: "UNMATCHED" | "AUTO_MATCHED" | "MANUAL_MATCHED" | "DISPUTED" | string;
+  matched_by_user_id?: number | null;
+  matched_at?: string | null;
+  match_note?: string;
+}
+
+export interface BankStatement {
+  id: string;
+  cash_account_id: string;
+  statement_date: string;
+  opening_balance: string;
+  closing_balance: string;
+  currency: string;
+  file_document_id?: string | null;
+  file_sha256?: string;
+  source: string;
+  uploaded_by_user_id: number;
+  uploaded_by_name?: string;
+  uploaded_at: string;
+  lines?: BankStatementLine[];
+}
+
+/**
+ * One comparison: the book against an external record.
+ *
+ * The preparer cannot sign it off — Conduct of Business regs 28 to 30 put the
+ * reconciliation and the authority to move client money on different desks.
+ */
+export interface Reconciliation {
+  id: string;
+  recon_type: "CASH_DAILY" | "SECURITIES_MONTHLY" | string;
+  scope_ref: string;
+  as_of: string;
+  status: "OPEN" | "COMPLETE" | "SIGNED_OFF" | string;
+  matched_count: number;
+  break_count: number;
+  internal_total: string;
+  external_total: string;
+  currency?: string;
+  prepared_by_user_id: number;
+  prepared_by_name?: string;
+  signed_off_by_user_id?: number | null;
+  signed_off_by_name?: string;
+  signed_off_at?: string | null;
+  created_at: string;
+  updated_at: string;
+  breaks?: ReconciliationBreak[];
+}
+
+/** One disagreement, with somebody's name against it. Closing one needs a
+ *  written resolution of at least ten characters. */
+export interface ReconciliationBreak {
+  id: string;
+  reconciliation_id: string;
+  portfolio_id?: string | null;
+  security_id?: string | null;
+  statement_line_id?: string | null;
+  break_type: string;
+  internal_value?: string | null;
+  external_value?: string | null;
+  difference: string;
+  currency: string;
+  description?: string;
+  owner_user_id: number;
+  owner_name?: string;
+  status: "OPEN" | "INVESTIGATING" | "RESOLVED" | "WRITTEN_OFF" | string;
+  resolution_note?: string;
+  resolved_by_user_id?: number | null;
+  resolved_by_name?: string;
+  resolved_at?: string | null;
+  /** Computed on read: a stored age is wrong by the next morning. */
+  age_business_days: number;
+  created_at: string;
+  updated_at: string;
+}
+
+/* ---- Mandate rules ------------------------------------------------------ */
+
+export interface MandateRule {
+  id: string;
+  scope: "PORTFOLIO" | "FUND" | "FIRM" | string;
+  portfolio_id?: string | null;
+  fund_id?: string | null;
+  ips_document_id?: string | null;
+  rule_type: string;
+  measure: string;
+  scope_key?: string;
+  operator: string;
+  threshold_min?: string | null;
+  threshold_max?: string | null;
+  /** Where set, the threshold is read from the Board's risk-appetite register
+   *  under this code rather than from the rule — so moving it there moves it
+   *  here. */
+  limit_code?: string;
+  severity: "HARD" | "SOFT" | string;
+  window: string;
+  applies_pre_trade: boolean;
+  applies_post_trade: boolean;
+  source_clause?: string;
+  notes?: string;
+  effective_from: string;
+  effective_to?: string | null;
+  created_by_user_id?: number;
+  created_by_name?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RuleEvaluation {
+  rule_id: string;
+  rule_type: string;
+  scope: string;
+  scope_key?: string;
+  measure: string;
+  severity: string;
+  operator: string;
+  measured_value?: string;
+  threshold_min?: string;
+  threshold_max?: string;
+  excess?: string;
+  passed: boolean;
+  detail: string;
+  /** Where the threshold came from, so a reader can see a figure is the
+   *  Board's rather than something typed into the rule. */
+  threshold_source?: string;
+}
+
+export interface MandateEvaluation {
+  portfolio_id: string;
+  portfolio_name?: string;
+  as_of: string;
+  net_asset_value?: string;
+  rules: RuleEvaluation[];
+  failed: number;
+  hard_failed: number;
+}
+
+/**
+ * One rule failing on one date.
+ *
+ * An ACTIVE breach is somebody having placed a trade that broke a rule; a
+ * PASSIVE one is the market having moved the percentage — the holding did not
+ * change, its share of the portfolio did. Both are breaches and only one is
+ * anybody's fault.
+ */
+export interface MandateBreach {
+  id: string;
+  mandate_rule_id: string;
+  portfolio_id?: string | null;
+  as_of: string;
+  rule_type: string;
+  scope_key?: string;
+  measure: string;
+  severity: string;
+  measured_value: string;
+  threshold_min?: string | null;
+  threshold_max?: string | null;
+  excess: string;
+  origin: "ACTIVE" | "PASSIVE" | string;
+  status: "OPEN" | "REVIEWED" | "CORRECTED" | "ACCEPTED" | string;
+  description?: string;
+  review_note?: string;
+  reviewed_by_user_id?: number | null;
+  reviewed_by_name?: string;
+  reviewed_at?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MandateSweepReport {
+  as_of: string;
+  ran_at: string;
+  portfolios: number;
+  rules_evaluated: number;
+  breaches_raised: number;
+  breaches_already_open: number;
+  results: MandateEvaluation[];
+}

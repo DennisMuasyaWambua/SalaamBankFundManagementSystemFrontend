@@ -166,15 +166,14 @@ export const NAVIGATION: NavSection[] = [
       },
       { label: "Orders & Trading", href: "/orders", icon: "↗", permission: PERMISSIONS.ordersRead },
       {
-        // Pre- and post-trade limit checks, the suitability record and the
-        // breach log. The firm-wide half of this exists today as the Board's
-        // register under GOVERNANCE; the per-portfolio engine does not.
+        // The per-portfolio rule engine: what each mandate may hold, measured
+        // against what it does hold, with a dated breach record. Distinct
+        // from the Board's own register under GOVERNANCE, which is the
+        // firm-wide half. The pre-trade check is Phase 8.
         label: "Compliance Monitoring",
         href: "/compliance-monitoring",
         icon: "⊜",
-        permission: PERMISSIONS.complianceRead,
-        planned: true,
-        phase: "P6",
+        permission: PERMISSIONS.mandateRulesRead,
       },
     ],
   },
@@ -189,7 +188,10 @@ export const NAVIGATION: NavSection[] = [
         icon: "▣",
         permission: PERMISSIONS.ledgerRead,
       },
-      { label: "Valuation", href: "/valuation", icon: "⌁", permission: PERMISSIONS.portfoliosRead },
+      // The firm's control totals and the per-portfolio NAV, on one screen:
+      // they answer different questions and are easy to mistake for each
+      // other, so the screen says which is which.
+      { label: "Valuation", href: "/valuation", icon: "⌁", permission: PERMISSIONS.valuationRead },
       {
         label: "Performance & Attribution",
         href: "/performance",
@@ -217,6 +219,22 @@ export const NAVIGATION: NavSection[] = [
         icon: "⇄",
         permission: PERMISSIONS.portfoliosRead,
       },
+      // Proving the book against the bank, which is what Conduct of Business
+      // regs 28 to 30 actually require of client money held in trust.
+      {
+        label: "Trust Reconciliation",
+        href: "/reconciliation",
+        icon: "⇌",
+        permission: PERMISSIONS.reconRead,
+      },
+      // What makes a day's figures final. After the lock a backdated write is
+      // refused by the database, not merely discouraged.
+      {
+        label: "Day Close",
+        href: "/day-close",
+        icon: "⊙",
+        permission: PERMISSIONS.dayCloseRead,
+      },
       // The guide's "Income & Corporate Actions". What exists is the income
       // and cash screen; forecast distributions matched against receipts as
       // they arrive are not built.
@@ -231,9 +249,7 @@ export const NAVIGATION: NavSection[] = [
         label: "Fees & Billing",
         href: "/fees",
         icon: "⊞",
-        permission: PERMISSIONS.accountingRead,
-        planned: true,
-        phase: "P7",
+        permission: PERMISSIONS.feesRead,
       },
       {
         label: "Accounting",

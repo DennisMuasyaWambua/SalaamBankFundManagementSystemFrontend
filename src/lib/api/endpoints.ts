@@ -455,6 +455,70 @@ export const BACKEND_ROUTES = {
     /** The figure a valuation would use on a date, with its age. */
     asAt: (securityId: string) => `/api/securities/${securityId}/price`, // prices:read
   },
+  // Per-portfolio valuation. Distinct from /api/valuation/run in
+  // operations.ts, which totals the firm's own book: this is one NAV per
+  // portfolio per date, with every input it was struck on stored beside it.
+  valuations: {
+    list: "/api/valuations", // valuation:read
+    run: "/api/valuations/run", // valuation:run
+    detail: (id: string) => `/api/valuations/${id}`, // valuation:read
+    finalise: (id: string) => `/api/valuations/${id}/finalise`, // valuation:finalise
+    /** The live valuation on or before a date — what a statement reads. */
+    forPortfolio: (portfolioId: string) =>
+      `/api/portfolios/${portfolioId}/valuation`, // valuation:read
+  },
+  fees: {
+    terms: "/api/fees/terms", // fees:read; fees:write to set
+    accruals: "/api/fees/accruals", // fees:read
+    runAccrual: "/api/fees/accruals/run", // fees:accrue
+    /** Which schedule applied on a date, after portfolio-then-fund-then-firm. */
+    inForce: (portfolioId: string) =>
+      `/api/portfolios/${portfolioId}/fee-terms`, // fees:read
+  },
+  // The day close. The preflight is the checklist of what is outstanding;
+  // the lock is what makes the day's figures final, and after it a backdated
+  // write is refused by the database itself.
+  dayClose: {
+    calendar: "/api/day-close", // dayclose:preflight
+    detail: (date: string) => `/api/day-close/${date}`, // dayclose:preflight
+    attempts: (date: string) => `/api/day-close/${date}/attempts`, // dayclose:preflight
+    preflight: (date: string) => `/api/day-close/${date}/preflight`, // dayclose:preflight
+    lock: (date: string) => `/api/day-close/${date}/lock`, // dayclose:lock
+    reopenRequests: "/api/day-close/reopen-requests", // dayclose:preflight
+    requestReopen: (date: string) => `/api/day-close/${date}/reopen-requests`, // dayclose:reopen
+    decideReopen: (id: string) =>
+      `/api/day-close/reopen-requests/${id}/decide`, // dayclose:reopen_approve
+    reopen: (date: string) => `/api/day-close/${date}/reopen`, // dayclose:reopen
+  },
+  // The trust reconciliation (Conduct of Business regs 28 to 30). The
+  // preparer and the signatory are different people, and the server refuses
+  // it otherwise.
+  reconciliation: {
+    list: "/api/reconciliation", // reconciliation:read
+    detail: (id: string) => `/api/reconciliation/${id}`, // reconciliation:read
+    signOff: (id: string) => `/api/reconciliation/${id}/sign-off`, // reconciliation:sign_off
+    statements: "/api/reconciliation/statements", // reconciliation:read; prepare to load
+    statement: (id: string) => `/api/reconciliation/statements/${id}`, // reconciliation:read
+    runCash: "/api/reconciliation/cash/run", // reconciliation:prepare
+    breaks: "/api/reconciliation/breaks", // reconciliation:read
+    assignBreak: (id: string) =>
+      `/api/reconciliation/breaks/${id}/assign`, // reconciliation:prepare
+    resolveBreak: (id: string) =>
+      `/api/reconciliation/breaks/${id}/resolve`, // reconciliation:prepare
+  },
+  // What a portfolio may hold, and the breaches when it does not. The day
+  // cannot close while a breach is unreviewed.
+  mandateRules: {
+    list: "/api/mandate-rules", // mandate_rules:read
+    create: "/api/mandate-rules", // mandate_rules:write
+    sweep: "/api/mandate-rules/sweep", // mandate_rules:write
+    breaches: "/api/mandate-rules/breaches", // mandate_rules:read
+    reviewBreach: (id: string) =>
+      `/api/mandate-rules/breaches/${id}/review`, // mandate_rules:review
+    /** Every rule in force measured against one portfolio. */
+    evaluate: (portfolioId: string) =>
+      `/api/portfolios/${portfolioId}/mandate`, // mandate_rules:read
+  },
   benchmarks: {
     list: "/api/benchmarks", // prices:read
     create: "/api/benchmarks", // prices:write
@@ -637,6 +701,42 @@ export const PERMISSIONS = {
   pricesWrite: "prices:write",
   pricesOverride: "prices:override",
   pricesOverrideApprove: "prices:override_approve",
+
+  // Valuation. Running a NAV and signing it off are separate grants, because
+  // a draft gets run repeatedly while prices are chased and only one of those
+  // runs is the figure a client statement is printed from.
+  valuationRead: "valuation:read",
+  valuationRun: "valuation:run",
+  valuationFinalise: "valuation:finalise",
+
+  // The day close. Reading the preflight is wide — it is the report of what
+  // is outstanding, and every desk with something on it needs to see it.
+  // Locking is narrow, and reopening a locked day needs both the grant and an
+  // approved request: it is the one act that lets published figures change.
+  dayCloseRead: "dayclose:preflight",
+  dayCloseLock: "dayclose:lock",
+  dayCloseReopen: "dayclose:reopen",
+  dayCloseReopenApprove: "dayclose:reopen_approve",
+
+  // The trust reconciliation (Conduct of Business regs 28 to 30). Preparing
+  // one and signing it off are separate grants, and the server refuses a
+  // sign-off by whoever prepared it.
+  reconRead: "reconciliation:read",
+  reconPrepare: "reconciliation:prepare",
+  reconSignOff: "reconciliation:sign_off",
+
+  // What a portfolio may hold. Writing a rule belongs to the mandate owner;
+  // reviewing a breach is the risk desk's judgement.
+  mandateRulesRead: "mandate_rules:read",
+  mandateRulesWrite: "mandate_rules:write",
+  mandateBreachReview: "mandate_rules:review",
+
+  // The fee schedules, and the accrual that makes a fee a liability as it is
+  // earned. Setting what a client is charged sits with finance; accruing
+  // against it is operational.
+  feesRead: "fees:read",
+  feesWrite: "fees:write",
+  feesAccrue: "fees:accrue",
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
