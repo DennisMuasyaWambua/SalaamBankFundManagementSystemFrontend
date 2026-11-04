@@ -364,6 +364,9 @@ export const BACKEND_ROUTES = {
     // Authenticated, but no permission: a central bank's published daily rate
     // is not client data, and any screen showing money may need it.
     rates: "/api/fx/rates",
+    /** The rate a valuation on a past date converts at — the figure published
+     *  on that date, not today's. */
+    rateAsAt: "/api/fx/rate",
   },
   reports: {
     portfoliosPdf: "/api/reports/portfolios/pdf", // reports:generate
@@ -432,6 +435,31 @@ export const BACKEND_ROUTES = {
     suspend: (id: string) => `/api/securities/${id}/suspend`, // securities:approve
     retire: (id: string) => `/api/securities/${id}/retire`, // securities:approve
     shariah: (id: string) => `/api/securities/${id}/shariah`, // shariah:review
+  },
+  // The price master. Three grants rather than two: loading a feed and
+  // setting a price by hand are different acts, and the second is split into
+  // asking and agreeing.
+  prices: {
+    ingest: "/api/prices", // prices:write
+    feed: "/api/prices/feed", // prices:write
+    feedLayouts: "/api/prices/feed-layouts", // prices:read
+    exceptions: "/api/prices/exceptions", // prices:read
+    stalenessRules: "/api/prices/staleness-rules", // prices:read
+    setStalenessRule: (assetClass: string) =>
+      `/api/prices/staleness-rules/${assetClass}`, // prices:override_approve
+    overrides: "/api/prices/overrides", // prices:read; prices:override to raise
+    approveOverride: (id: string) => `/api/prices/overrides/${id}/approve`, // prices:override_approve
+    rejectOverride: (id: string) => `/api/prices/overrides/${id}/reject`, // prices:override_approve
+    /** A security's own price history, superseded rows included. */
+    forSecurity: (securityId: string) => `/api/securities/${securityId}/prices`, // prices:read
+    /** The figure a valuation would use on a date, with its age. */
+    asAt: (securityId: string) => `/api/securities/${securityId}/price`, // prices:read
+  },
+  benchmarks: {
+    list: "/api/benchmarks", // prices:read
+    create: "/api/benchmarks", // prices:write
+    deactivate: (id: string) => `/api/benchmarks/${id}`, // prices:write
+    levels: (id: string) => `/api/benchmarks/${id}/levels`, // prices:read
   },
   issuers: {
     list: "/api/issuers", // securities:read
@@ -599,6 +627,16 @@ export const PERMISSIONS = {
   cashAccountsRead: "cash_accounts:read",
   cashAccountsWrite: "cash_accounts:write",
   cashAccountsReveal: "cash_accounts:reveal",
+
+  // The price master. Reading is wide, because a price is what every
+  // valuation and statement is read off. Setting one by hand is split in two
+  // so the figure a valuation turns on carries two names, and the staleness
+  // windows sit with the approving grant — widening a window is how a stale
+  // book stops looking stale.
+  pricesRead: "prices:read",
+  pricesWrite: "prices:write",
+  pricesOverride: "prices:override",
+  pricesOverrideApprove: "prices:override_approve",
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];

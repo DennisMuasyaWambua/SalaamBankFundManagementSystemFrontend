@@ -4260,3 +4260,219 @@ export interface PortfolioCashAccount {
   open: boolean;
   cash_flows: number;
 }
+
+/* ---- The price master ---------------------------------------------------
+ * What each security was worth on each date, and where that figure came
+ * from. Prices cross the wire as decimal strings for the same reason money
+ * does: a JSON number is a float the moment the browser parses it.
+ */
+
+export type PriceStatus = "ACTIVE" | "SUPERSEDED";
+
+export type PriceType = "CLOSE" | "MID" | "CLEAN" | "DIRTY" | "NAV" | "VALUATION";
+
+export type PriceSource =
+  | "FEED_NSE"
+  | "FEED_CBK"
+  | "CUSTODIAN"
+  | "COUNTERPARTY"
+  | "MANUAL_OVERRIDE"
+  | "MODEL"
+  | "INDEPENDENT_VALUER";
+
+/**
+ * One security's value on one date from one source.
+ *
+ * A price is never overwritten. Correcting one supersedes it — the old row
+ * stays, flagged, pointing at its replacement — so a valuation signed off
+ * last month can still be shown the figure it was actually struck on.
+ */
+export interface Price {
+  id: string;
+  security_id: string;
+  price_date: string;
+  price_type: PriceType | string;
+  price: string;
+  currency: string;
+  source: PriceSource | string;
+  source_reference?: string;
+  status: PriceStatus | string;
+  superseded_by_price_id?: string | null;
+  /** Set when the figure came from an approved override. */
+  override_request_id?: string | null;
+  ingested_by_user_id?: number | null;
+  ingested_at: string;
+}
+
+/** A price with how old it is and whether that is acceptable for its class. */
+export interface PriceView extends Price {
+  security_code?: string;
+  asset_class_code?: string;
+  /** Business days, not calendar days: a Friday price is one day old on Monday. */
+  age_business_days: number;
+  stale: boolean;
+  severity?: "HARD" | "SOFT" | string;
+  /** True when the figure is standing in for a date it was not struck on. */
+  carried_forward: boolean;
+}
+
+/**
+ * How old a price may be, per asset class.
+ *
+ * HARD means a valuation cannot be signed off on a price this old; SOFT means
+ * it is reported and the reader decides. Both the window and the severity are
+ * the firm's to set, which is why they are rows rather than constants.
+ */
+export interface PriceStalenessRule {
+  asset_class_code: string;
+  max_age_business_days: number;
+  severity: "HARD" | "SOFT" | string;
+  /** False where an instrument is valued on a schedule rather than a price. */
+  carry_forward_allowed: boolean;
+  notes?: string;
+  updated_at?: string;
+}
+
+export type PriceOverrideState = "PENDING" | "APPROVED" | "REJECTED";
+
+export type PriceOverrideReason =
+  | "NO_FEED"
+  | "STALE_FEED"
+  | "FEED_ERROR"
+  | "CORPORATE_ACTION_ADJUSTMENT"
+  | "ILLIQUID"
+  | "VALUER_REPORT";
+
+/**
+ * Somebody asking for a price to be set by hand.
+ *
+ * Not a ledger entry: an override changes an input, and the valuation that
+ * reads it is what moves money. The authority record is this row, and the
+ * approval is written to the audit trail as PRICE_OVERRIDE_APPROVAL. The
+ * approver is never the requester.
+ */
+export interface PriceOverrideRequest {
+  id: string;
+  security_id: string;
+  price_date: string;
+  price_type: PriceType | string;
+  previous_price?: string | null;
+  previous_price_id?: string | null;
+  proposed_price: string;
+  currency: string;
+  reason_code: PriceOverrideReason | string;
+  reason: string;
+  evidence_document_id?: string | null;
+  state: PriceOverrideState | string;
+  resulting_price_id?: string | null;
+  requested_by_user_id: number;
+  requested_by_name?: string;
+  decided_by_user_id?: number | null;
+  decided_by_name?: string;
+  decided_at?: string | null;
+  decision_note?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/** One holding the book cannot value on an acceptable price. */
+export interface PriceException {
+  portfolio_id: string;
+  security_id: string;
+  security_code: string;
+  asset_class_code: string;
+  kind: "STALE" | "MISSING" | string;
+  severity: "HARD" | "SOFT" | string;
+  age_business_days?: number;
+  last_price_date?: string;
+  detail: string;
+}
+
+/** The morning report: what a valuation run would be unable to price. */
+export interface PriceExceptionReport {
+  as_of: string;
+  ran_at: string;
+  holdings: number;
+  priced: number;
+  stale: number;
+  missing: number;
+  /** Exceptions whose class is HARD, which a day close cannot pass. */
+  hard_blocks: number;
+  exceptions: PriceException[];
+}
+
+/** One row's outcome from a load, so a bad line does not fail the file. */
+export interface PriceIngestResult {
+  security_code: string;
+  price_date: string;
+  price_type: string;
+  accepted: boolean;
+  superseded: boolean;
+  unchanged: boolean;
+  price_id?: string;
+  problem?: string;
+}
+
+export interface PriceIngestReport {
+  ran_at: string;
+  submitted: number;
+  accepted: number;
+  superseded: number;
+  unchanged: number;
+  rejected: number;
+  results: PriceIngestResult[];
+}
+
+/** A layout a delimited price file can be loaded as. */
+export interface PriceFeedLayout {
+  layout: string;
+  source: string;
+  price_type: string;
+  code_column: string;
+  price_column: string;
+  /** "true" when the file carries no date of its own. */
+  needs_price_date: string;
+}
+
+/**
+ * An index a portfolio's performance is measured against.
+ *
+ * Captured from now rather than when the performance reporting is built: a
+ * benchmark is only useful as a series, and a level nobody recorded on the
+ * day cannot be recovered later.
+ */
+export interface Benchmark {
+  id: string;
+  code: string;
+  name: string;
+  currency: string;
+  notes?: string;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BenchmarkLevel {
+  benchmark_id: string;
+  level_date: string;
+  level: string;
+  source: string;
+  ingested_at: string;
+}
+
+/**
+ * The rate a valuation on a past date must convert at.
+ *
+ * Distinct from the live rates on /fx/rates: re-running last quarter's
+ * valuation at today's rate would move a figure that has already been
+ * reported.
+ */
+export interface DatedRate {
+  currency: string;
+  rate_date: string;
+  as_of: string;
+  kes_per_unit: string;
+  source: string;
+  age_days: number;
+  stale: boolean;
+}
