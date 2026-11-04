@@ -101,13 +101,13 @@ export const NAVIGATION: NavSection[] = [
       // live here; the signed client agreement is recorded on the client file,
       // which is where finance executes it.
       { label: "Agreements & Mandates", href: "/ips", icon: "▤", permission: PERMISSIONS.ipsRead },
+      // Money in and out, with the source of funds reg 26 requires and the
+      // segregated trust account regs 28 to 30 require it to move through.
       {
         label: "Client Cash Flows",
         href: "/client-cash-flows",
         icon: "₵",
-        permission: PERMISSIONS.portfoliosRead,
-        planned: true,
-        phase: "P3",
+        permission: PERMISSIONS.ledgerRead,
       },
       // Not on the guide's list, but this is where the work actually sits:
       // the two client-risk assessments and the AML model behind them.
@@ -181,13 +181,13 @@ export const NAVIGATION: NavSection[] = [
   {
     title: "MIDDLE OFFICE",
     items: [
+      // The book of record: holdings and cash derived from posted ledger
+      // entries, on either the trade-date or the settlement-date basis.
       {
         label: "Positions & Cash",
         href: "/positions",
         icon: "▣",
-        permission: PERMISSIONS.portfoliosRead,
-        planned: true,
-        phase: "P3",
+        permission: PERMISSIONS.ledgerRead,
       },
       { label: "Valuation", href: "/valuation", icon: "⌁", permission: PERMISSIONS.portfoliosRead },
       {

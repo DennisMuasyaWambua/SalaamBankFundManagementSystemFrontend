@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Card, Grid, KpiCard } from "@/components/ui/card";
+import { Grid, KpiCard } from "@/components/ui/card";
 import { ApiErrorPanel, DataSourceNote } from "@/components/ui/feedback";
 import { PageHeader } from "@/components/ui/page-header";
 import { BACKEND_ROUTES } from "@/lib/api/endpoints";

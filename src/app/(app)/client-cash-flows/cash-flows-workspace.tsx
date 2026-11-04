@@ -94,30 +94,52 @@ function TrustAccounts({
   portfolio?: Portfolio;
 }) {
   const { can } = useAuth();
-  const [accounts, setAccounts] = useState<PortfolioCashAccount[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // Keyed by the portfolio it was read for, and derived rather than reset:
+  // what is on screen is the result if it belongs to the portfolio currently
+  // selected, and the loading state falls out of it being absent. Nothing is
+  // set synchronously in the effect — same shape as global-search.tsx.
+  const [loaded, setLoaded] = useState<{
+    portfolioID: string;
+    accounts: PortfolioCashAccount[];
+    error: string | null;
+  } | null>(null);
+  const [reloads, setReloads] = useState(0);
   const [adding, setAdding] = useState(false);
+  // Keyed by account id, so entries for a portfolio the reader has moved away
+  // from can never match a row on screen and need no clearing.
   const [revealed, setRevealed] = useState<Record<string, string>>({});
+  const [revealError, setRevealError] = useState<string | null>(null);
 
   const canWrite = can(PERMISSIONS.cashAccountsWrite);
   const canReveal = can(PERMISSIONS.cashAccountsReveal);
 
-  const load = async () => {
-    setError(null);
-    try {
-      setAccounts(await listCashAccounts(portfolioID));
-    } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : "Could not read the register");
-      setAccounts([]);
-    }
-  };
+  const current = loaded && loaded.portfolioID === portfolioID ? loaded : null;
+  const accounts = current?.accounts ?? null;
+  const error = current?.error ?? revealError;
+  const reload = () => setReloads((count) => count + 1);
 
   useEffect(() => {
-    setAccounts(null);
-    setRevealed({});
-    void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [portfolioID]);
+    if (!portfolioID) return;
+
+    let cancelled = false;
+    void (async () => {
+      try {
+        const fetched = await listCashAccounts(portfolioID);
+        if (!cancelled) setLoaded({ portfolioID, accounts: fetched, error: null });
+      } catch (cause) {
+        if (cancelled) return;
+        setLoaded({
+          portfolioID,
+          accounts: [],
+          error: cause instanceof ApiError ? cause.message : "Could not read the register",
+        });
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [portfolioID, reloads]);
 
   const columns: Column<PortfolioCashAccount>[] = [
     {
@@ -146,9 +168,12 @@ function TrustAccounts({
               onClick={async () => {
                 try {
                   const { account_number } = await revealCashAccountNumber(row.id);
-                  setRevealed((current) => ({ ...current, [row.id]: account_number }));
+                  setRevealed((shown) => ({ ...shown, [row.id]: account_number }));
+                  setRevealError(null);
                 } catch (cause) {
-                  setError(cause instanceof ApiError ? cause.message : "Could not read the number");
+                  setRevealError(
+                    cause instanceof ApiError ? cause.message : "Could not read the number",
+                  );
                 }
               }}
             >
@@ -195,9 +220,11 @@ function TrustAccounts({
                 await updateCashAccount(row.id, {
                   closed_on: new Date().toISOString().slice(0, 10),
                 });
-                await load();
+                reload();
               } catch (cause) {
-                setError(cause instanceof ApiError ? cause.message : "Could not close the account");
+                setRevealError(
+                  cause instanceof ApiError ? cause.message : "Could not close the account",
+                );
               }
             }}
           >
@@ -257,9 +284,9 @@ function TrustAccounts({
         <AddAccountForm
           portfolioID={portfolioID}
           defaultCurrency={portfolio?.currency ?? "KES"}
-          onDone={async () => {
+          onDone={() => {
             setAdding(false);
-            await load();
+            reload();
           }}
         />
       ) : null}
@@ -274,7 +301,7 @@ function AddAccountForm({
 }: {
   portfolioID: string;
   defaultCurrency: string;
-  onDone: () => void | Promise<void>;
+  onDone: () => void;
 }) {
   const [bankName, setBankName] = useState("");
   const [accountName, setAccountName] = useState("");
@@ -297,7 +324,7 @@ function AddAccountForm({
         account_kind: kind,
         opened_on: openedOn,
       });
-      await onDone();
+      onDone();
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : "Could not add the account");
     } finally {
