@@ -493,18 +493,24 @@ export const BACKEND_ROUTES = {
   // The trust reconciliation (Conduct of Business regs 28 to 30). The
   // preparer and the signatory are different people, and the server refuses
   // it otherwise.
+  // Mounted at /trust-reconciliation on the backend rather than
+  // /reconciliation: that path already serves the firm-wide control-total
+  // check under /api/accounting/reconciliation and (as a legacy alias)
+  // /api/reconciliation, and the two are genuinely different things — one
+  // totals the firm's own book, this proves one trust account's statement
+  // against the ledger.
   reconciliation: {
-    list: "/api/reconciliation", // reconciliation:read
-    detail: (id: string) => `/api/reconciliation/${id}`, // reconciliation:read
-    signOff: (id: string) => `/api/reconciliation/${id}/sign-off`, // reconciliation:sign_off
-    statements: "/api/reconciliation/statements", // reconciliation:read; prepare to load
-    statement: (id: string) => `/api/reconciliation/statements/${id}`, // reconciliation:read
-    runCash: "/api/reconciliation/cash/run", // reconciliation:prepare
-    breaks: "/api/reconciliation/breaks", // reconciliation:read
+    list: "/api/trust-reconciliation", // reconciliation:read
+    detail: (id: string) => `/api/trust-reconciliation/${id}`, // reconciliation:read
+    signOff: (id: string) => `/api/trust-reconciliation/${id}/sign-off`, // reconciliation:sign_off
+    statements: "/api/trust-reconciliation/statements", // reconciliation:read; prepare to load
+    statement: (id: string) => `/api/trust-reconciliation/statements/${id}`, // reconciliation:read
+    runCash: "/api/trust-reconciliation/cash/run", // reconciliation:prepare
+    breaks: "/api/trust-reconciliation/breaks", // reconciliation:read
     assignBreak: (id: string) =>
-      `/api/reconciliation/breaks/${id}/assign`, // reconciliation:prepare
+      `/api/trust-reconciliation/breaks/${id}/assign`, // reconciliation:prepare
     resolveBreak: (id: string) =>
-      `/api/reconciliation/breaks/${id}/resolve`, // reconciliation:prepare
+      `/api/trust-reconciliation/breaks/${id}/resolve`, // reconciliation:prepare
   },
   // What a portfolio may hold, and the breaches when it does not. The day
   // cannot close while a breach is unreviewed.
