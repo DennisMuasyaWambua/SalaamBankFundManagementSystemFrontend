@@ -1,17 +1,15 @@
 import type { Metadata } from "next";
 import { CurrencyProvider } from "@/components/currency/currency-context";
-import { Money } from "@/components/currency/currency-switcher";
-import { ProfitTrendChart } from "@/components/dashboard/profit-trend-chart";
-import { ShareTable, type ShareRow } from "@/components/dashboard/share-table";
+import { type ShareRow } from "@/components/dashboard/share-table";
 import { OrderCaptureModal } from "@/components/investments/order-capture-modal";
-import { Card, Grid, KpiCard, SplitGrid } from "@/components/ui/card";
-import { AllocationDonut, type AllocationSegment } from "@/components/ui/charts";
-import { AlertLine, ApiErrorPanel, DataSourceNote } from "@/components/ui/feedback";
+import { type AllocationSegment } from "@/components/ui/charts";
+import { ApiErrorPanel, DataSourceNote } from "@/components/ui/feedback";
 import { PageHeader } from "@/components/ui/page-header";
 import { BACKEND_ROUTES } from "@/lib/api/endpoints";
 import { getFromBackend } from "@/lib/api/server";
-import { formatNumber, formatPercent } from "@/lib/format";
+import { formatNumber } from "@/lib/format";
 import type { CustodianAUM, DashboardSummary, ExchangeRateSet, ProfitTrend } from "@/lib/types";
+import { DashboardInteractive } from "./dashboard-interactive";
 
 export const metadata: Metadata = { title: "Dashboard | Salaam Fund Management" };
 
@@ -142,10 +140,6 @@ export default async function DashboardPage() {
   }));
   const custodiansHolding = aumByCustodian.filter((line) => !unassigned(line)).length;
 
-  /* ---- Profit trend ---- */
-  const hasProfit = trend.points.some((point) => point.amount !== 0);
-  const currentMonth = trend.points[trend.points.length - 1];
-
   return (
     <CurrencyProvider rateSet={fx.data} offer={DISPLAY_CURRENCIES}>
       <PageHeader
@@ -159,124 +153,17 @@ export default async function DashboardPage() {
         }
       />
 
-      <Grid cols={6}>
-        <KpiCard
-          label="Total AUM"
-          value={<Money kes={data.total_aum} />}
-          hint="Across all portfolios"
-        />
-        <KpiCard
-          label="Invested"
-          value={<Money kes={data.invested_amount} />}
-          hint={`${formatPercent(investedShare)} of AUM`}
-        />
-        <KpiCard
-          label="Cash"
-          value={<Money kes={data.cash_balance} />}
-          hint="Uninvested balance"
-        />
-        <KpiCard
-          label="Clients"
-          value={formatNumber(data.client_count)}
-          hint={`${data.active_clients} active`}
-          tone={data.client_count > 0 ? "positive" : "neutral"}
-        />
-        <KpiCard label="Portfolios" value={formatNumber(data.portfolio_count)} hint="Under mandate" />
-        <KpiCard
-          label="Pending Approvals"
-          value={formatNumber(data.pending_approvals)}
-          hint={`${data.open_orders} open orders`}
-          tone={data.pending_approvals > 0 ? "negative" : "positive"}
-        />
-      </Grid>
-
-      <SplitGrid className="mt-3.5">
-        <Card
-          title="AUM by Asset Class"
-          action={<span className="muted">Approved orders, as a share of total AUM</span>}
-        >
-          {data.total_aum <= 0 ? (
-            <p className="muted py-10 text-center m-0">
-              No AUM on the ledger yet. Allocation builds up as portfolios are funded and orders
-              clear the approval queue.
-            </p>
-          ) : (
-            <div className="flex flex-wrap items-start gap-7">
-              <AllocationDonut segments={segments} centerLabel={<Money kes={data.total_aum} />} />
-              <div className="flex-1 min-w-[260px]">
-                <ShareTable
-                  rows={allocationRows}
-                  labelHeader="Asset class"
-                  total={{ label: "Total AUM", amount: data.total_aum }}
-                  empty="No asset class holds an approved order yet."
-                />
-                {residual < -RESIDUAL_TOLERANCE ? (
-                  <p className="muted mt-2 mb-0">
-                    Approved orders exceed the invested balance by{" "}
-                    <Money kes={-residual} />; the shares above are of the ledger AUM. See Custody
-                    &amp; Reconciliation.
-                  </p>
-                ) : null}
-              </div>
-            </div>
-          )}
-        </Card>
-
-        <Card title="Today's Control Centre">
-          <AlertLine label="Approvals awaiting a decision" value={data.pending_approvals} />
-          <AlertLine label="Orders in flight" value={data.open_orders} />
-          <AlertLine label="Clients pending KYC" value={data.pending_kyc} />
-          <AlertLine label="Active clients" value={data.active_clients} />
-          <AlertLine label="Portfolios under mandate" value={data.portfolio_count} />
-        </Card>
-      </SplitGrid>
-
-      <SplitGrid className="mt-3.5">
-        <Card title="Profit Trend" action={<span className="muted">Last 12 months</span>}>
-          <div className="flex flex-wrap gap-x-8 gap-y-2 mb-3">
-            <div>
-              <div className="label">12-month profit</div>
-              <div className="value !my-1">
-                <Money kes={trend.total} />
-              </div>
-            </div>
-            {currentMonth ? (
-              <div>
-                <div className="label">This month</div>
-                <div className="value !my-1">
-                  <Money kes={currentMonth.amount} />
-                </div>
-              </div>
-            ) : null}
-          </div>
-          {hasProfit ? (
-            <ProfitTrendChart trend={trend} />
-          ) : (
-            <p className="muted py-10 text-center m-0">
-              No profit has been posted in the last twelve months. The trend builds as profit
-              transactions are posted in the accounting hub.
-            </p>
-          )}
-          <p className="muted mt-3 mb-0" title={trend.basis}>
-            Profit earned on client assets, from posted profit transactions with reversals
-            excluded. A capture that has not been posted does not count.
-          </p>
-        </Card>
-
-        <Card title="Custodians" action={<span className="muted">Where the assets are held</span>}>
-          <div className="label">Custodians</div>
-          <div className="value !my-1">{formatNumber(custodianCount)}</div>
-          <div className="muted mb-3">
-            Active in the register · {formatNumber(custodiansHolding)} holding portfolios
-          </div>
-          <ShareTable
-            rows={custodianRows}
-            labelHeader="Custodian"
-            total={{ label: "Total AUM", amount: data.total_aum }}
-            empty="No portfolios yet, so nothing is held with a custodian."
-          />
-        </Card>
-      </SplitGrid>
+      <DashboardInteractive
+        data={data}
+        allocationRows={allocationRows}
+        custodianRows={custodianRows}
+        segments={segments}
+        trend={trend}
+        investedShare={investedShare}
+        residual={residual}
+        custodianCount={custodianCount}
+        custodiansHolding={custodiansHolding}
+      />
 
       <p className="muted mt-3.5 mb-0">
         Balances are held in US dollars. Selecting {DISPLAY_CURRENCIES.join(" or ")} converts the

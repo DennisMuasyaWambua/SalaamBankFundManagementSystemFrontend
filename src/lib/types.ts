@@ -2451,6 +2451,32 @@ export interface Drilldown {
   count: number;
 }
 
+/** One portfolio or one approved order behind a figure on the executive dashboard. */
+export interface DashboardDrilldownLine {
+  portfolio_id: string;
+  portfolio_name: string;
+  client_id?: string;
+  client_name?: string;
+  custodian?: string;
+  order_id?: string;
+  order_number?: string;
+  asset_class?: string;
+  currency: string;
+  /** In the row's own currency. */
+  amount: number;
+  /** What the row contributes to the figure, converted to USD. */
+  amount_usd: number;
+}
+
+/** GET /api/dashboard/drilldown — what made up one figure on the dashboard. */
+export interface DashboardDrilldown {
+  metric: string;
+  value?: string;
+  label: string;
+  total: number;
+  lines: DashboardDrilldownLine[];
+}
+
 /**
  * GET /api/accounting/balance-sheet — the firm's own layout: assets by type,
  * netted against what is owed outright to reach the assets under

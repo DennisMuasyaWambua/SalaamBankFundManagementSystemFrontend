@@ -1,3 +1,5 @@
+"use client";
+
 import type { ReactNode } from "react";
 import { Money } from "@/components/currency/currency-switcher";
 import { formatPercent } from "@/lib/format";
@@ -15,6 +17,8 @@ export interface ShareRow {
   percent: number;
   /** For a row that is a remainder or a gap rather than a holding. */
   muted?: boolean;
+  /** Opens what this row's amount is made up of, where there is one. */
+  onOpen?: () => void;
 }
 
 /**
@@ -31,7 +35,7 @@ export function ShareTable({
   rows: ShareRow[];
   labelHeader: string;
   /** A closing line, usually the total AUM the shares are taken against. */
-  total?: { label: string; amount: number };
+  total?: { label: string; amount: number; onOpen?: () => void };
   empty: ReactNode;
 }) {
   return (
@@ -70,7 +74,18 @@ export function ShareTable({
                   </span>
                 </td>
                 <td className="text-right tabular-nums whitespace-nowrap">
-                  <Money kes={row.amount} />
+                  {row.onOpen ? (
+                    <button
+                      type="button"
+                      className="underline decoration-dotted underline-offset-4 hover:text-[#24504a]"
+                      title="Show what this figure is made up of"
+                      onClick={row.onOpen}
+                    >
+                      <Money kes={row.amount} />
+                    </button>
+                  ) : (
+                    <Money kes={row.amount} />
+                  )}
                 </td>
                 <td className="text-right tabular-nums">{formatPercent(row.percent)}</td>
               </tr>
@@ -82,7 +97,18 @@ export function ShareTable({
             <tr className="font-semibold">
               <td className="border-b-0">{total.label}</td>
               <td className="text-right tabular-nums whitespace-nowrap border-b-0">
-                <Money kes={total.amount} />
+                {total.onOpen ? (
+                  <button
+                    type="button"
+                    className="underline decoration-dotted underline-offset-4 hover:text-[#24504a]"
+                    title="Show what this figure is made up of"
+                    onClick={total.onOpen}
+                  >
+                    <Money kes={total.amount} />
+                  </button>
+                ) : (
+                  <Money kes={total.amount} />
+                )}
               </td>
               <td className="text-right tabular-nums border-b-0">{formatPercent(100)}</td>
             </tr>

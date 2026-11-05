@@ -16,6 +16,7 @@ export const BACKEND_ROUTES = {
   },
   dashboard: {
     summary: "/api/dashboard/summary", // dashboard:read
+    drilldown: "/api/dashboard/drilldown", // dashboard:read
   },
   clients: {
     list: "/api/clients", // clients:read
