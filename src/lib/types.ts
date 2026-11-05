@@ -3329,6 +3329,33 @@ export interface AssetClass {
   amount_kes: number;
 }
 
+/**
+ * One asset class's default client/firm split from a given month onward.
+ * Never edited in place — a change is a new row, proposed by one user and
+ * approved by another, so a placement already captured keeps reading
+ * whatever split applied when it started.
+ */
+export interface AssetClassProfitShare {
+  id: string;
+  asset_class: string;
+  client_share_pct: number;
+  /** "YYYY-MM" — the first month this split applies to. */
+  effective_from: string;
+  status: "PENDING" | "APPROVED" | "REJECTED";
+  notes?: string;
+  proposed_by_user_id: number;
+  proposed_by_name: string;
+  proposed_at: string;
+  approved_by_user_id?: number | null;
+  approved_by_name?: string;
+  approved_at?: string | null;
+  rejected_by_user_id?: number | null;
+  rejected_by_name?: string;
+  rejected_at?: string | null;
+  rejection_reason?: string;
+  created_at: string;
+}
+
 /** Whether the bands admit an allocation that reaches exactly 100%. */
 export interface AssetClassFeasibility {
   sum_min: number;

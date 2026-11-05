@@ -8,6 +8,7 @@ import {
   DepositProfitScheduleButton,
 } from "@/components/investments/profit-schedule";
 import { FacilityScheduleButton } from "@/components/investments/facility-schedule";
+import { AssetClassProfitShareCard } from "@/components/investments/asset-class-profit-share";
 import { CashStatements } from "@/components/accounting/cash-statement";
 import { useCurrency } from "@/components/currency/currency-context";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
@@ -68,10 +69,31 @@ export function AssetClassDetail({ summary }: { summary: AssetClassSummary }) {
   if (summary.custodian_balances) {
     return <CashByCustodian summary={summary} balances={summary.custodian_balances} />;
   }
+
+  const normalisedClass = summary.asset_class.trim().toLowerCase();
+  // The only classes a default profit share actually feeds a schedule for —
+  // see configuredClientSharePctFor on the Go side. Proposing one for any
+  // other class is harmless but reads nowhere yet, so the card stays off
+  // classes it would otherwise mislead.
+  const hasConfigurableSplit =
+    normalisedClass === FIXED_DEPOSIT ||
+    normalisedClass === PRIVATE_CREDIT ||
+    normalisedClass === PRIVATE_FINANCING;
+
   if (summary.private_credit) {
-    return <PrivateCreditDetail summary={summary} book={summary.private_credit} />;
+    return (
+      <>
+        <PrivateCreditDetail summary={summary} book={summary.private_credit} />
+        {hasConfigurableSplit ? <AssetClassProfitShareCard assetClass={summary.asset_class} /> : null}
+      </>
+    );
   }
-  return <PlacementsDetail summary={summary} />;
+  return (
+    <>
+      <PlacementsDetail summary={summary} />
+      {hasConfigurableSplit ? <AssetClassProfitShareCard assetClass={summary.asset_class} /> : null}
+    </>
+  );
 }
 
 /**

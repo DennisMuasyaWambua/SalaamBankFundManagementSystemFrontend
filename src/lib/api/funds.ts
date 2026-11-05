@@ -5,6 +5,7 @@ import type {
   AllocationPayload,
   AssetClass,
   AssetClassPayload,
+  AssetClassProfitShare,
   AssetClassRegister,
   Fund,
   FundHoldingsReport,
@@ -58,6 +59,46 @@ export function updateAssetClass(classID: string, payload: AssetClassPayload) {
   return api.patch<AssetClass>(
     APP_ROUTES.proxy(BACKEND_ROUTES.assetClasses.update(classID)),
     payload,
+  );
+}
+
+/**
+ * One class's default client/firm split, from a given month onward — never
+ * edited in place, only ever proposed and approved. Pass an asset class name
+ * to read just its history, or omit it to read every class's at once.
+ */
+export function listAssetClassProfitShares(assetClass?: string) {
+  const suffix = assetClass ? `?asset_class=${encodeURIComponent(assetClass)}` : "";
+  return api.get<AssetClassProfitShare[]>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.assetClasses.profitShare) + suffix,
+  );
+}
+
+/** POST /api/asset-classes/profit-share */
+export function proposeAssetClassProfitShare(input: {
+  asset_class: string;
+  client_share_pct: number;
+  effective_from: string;
+  notes?: string;
+}) {
+  return api.post<AssetClassProfitShare>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.assetClasses.profitShare),
+    input,
+  );
+}
+
+/** POST /api/asset-classes/profit-share/{id}/approve */
+export function approveAssetClassProfitShare(id: string) {
+  return api.post<AssetClassProfitShare>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.assetClasses.approveProfitShare(id)),
+  );
+}
+
+/** POST /api/asset-classes/profit-share/{id}/reject */
+export function rejectAssetClassProfitShare(id: string, reason: string) {
+  return api.post<AssetClassProfitShare>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.assetClasses.rejectProfitShare(id)),
+    { reason },
   );
 }
 

@@ -100,6 +100,9 @@ export const BACKEND_ROUTES = {
     list: "/api/asset-classes", // portfolios:read
     create: "/api/asset-classes", // asset_classes:write
     update: (id: string) => `/api/asset-classes/${id}`, // asset_classes:write
+    profitShare: "/api/asset-classes/profit-share", // asset_classes:write
+    approveProfitShare: (id: string) => `/api/asset-classes/profit-share/${id}/approve`, // asset_classes:write
+    rejectProfitShare: (id: string) => `/api/asset-classes/profit-share/${id}/reject`, // asset_classes:write
   },
   /** The Board risk appetite register: the thresholds every gate reads. */
   riskAppetite: {
