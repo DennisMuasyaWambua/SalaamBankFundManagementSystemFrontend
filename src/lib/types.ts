@@ -2463,7 +2463,11 @@ export interface Drilldown {
   entries: DrilldownEntry[];
   total_debit: number;
   total_credit: number;
+  /** Debits less credits — nought whenever both legs of every transaction are listed. */
   net: number;
+  /** What the listed postings come to, and what to call it. */
+  movement: number;
+  movement_label: string;
   count: number;
 }
 

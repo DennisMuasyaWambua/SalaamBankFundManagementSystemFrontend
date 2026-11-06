@@ -230,6 +230,17 @@ function PeriodDetail({
   );
 }
 
+/** Which column of a placement's profit line was opened. */
+type ProfitFigure = "gross" | "expenses" | "firm" | "client";
+
+/** What each of those columns is called where a figure is named in prose. */
+const PROFIT_FIGURE_LABELS: Record<ProfitFigure, string> = {
+  gross: "Gross profit",
+  expenses: "Tax and custody fees",
+  firm: "SIBK's share",
+  client: "The client's share",
+};
+
 /** The placements behind a period's profit, with each share clickable. */
 function AssetProfitTable({
   assets,
@@ -241,7 +252,7 @@ function AssetProfitTable({
 }: {
   assets: AssetProfitLine[];
   showClient: boolean;
-  onOpen: (asset: AssetProfitLine, figure: "gross" | "expenses" | "firm" | "client") => void;
+  onOpen: (asset: AssetProfitLine, figure: ProfitFigure) => void;
   empty: string;
   /** Where the running balance starts. Omit to leave the column off. */
   opening?: number;
@@ -295,43 +306,173 @@ function AssetProfitTable({
         ]),
   ];
 
-  return <DataTable columns={columns} rows={rows} rowKey={(row) => row.order_id} empty={empty} />;
+  const totals = profitTotals(assets);
+
+  return (
+    <DataTable
+      columns={columns}
+      rows={rows}
+      rowKey={(row) => row.order_id}
+      empty={empty}
+      footer={
+        assets.length === 0 ? null : (
+          <tr className="font-semibold">
+            <td />
+            {showClient ? <td /> : null}
+            <td className="text-right">Total</td>
+            <td className="text-right whitespace-nowrap">{formatNumber(totals.gross)}</td>
+            <td className="text-right whitespace-nowrap">{formatNumber(totals.expenses)}</td>
+            <td className="text-right whitespace-nowrap">{formatNumber(totals.firm)}</td>
+            <td className="text-right whitespace-nowrap">{formatNumber(totals.client)}</td>
+            {opening === undefined ? null : (
+              <td className="text-right whitespace-nowrap">
+                {formatNumber(rows[rows.length - 1]?.balance ?? opening)}
+              </td>
+            )}
+          </tr>
+        )
+      }
+    />
+  );
 }
 
 /**
- * The formula every balance and every period's profit settles on, stated as
- * its own rows rather than left for the reader to re-derive: receipts less
- * investments plus profit earned less fees and withdrawals, plus or minus
- * transfers, comes to the balance. Signed so the arithmetic reads left to
- * right exactly as settleMovement computes it on the server.
+ * An arithmetic breakdown: the lines a figure is made of, each carrying the
+ * sign it takes into the sum, and the figure itself under the rule.
+ *
+ * Stating the sums is the whole point of opening a figure. A list of
+ * postings is evidence, not an explanation — the reader should not have to
+ * add up a ledger to find out where a number on a statement came from.
  */
-function MovementFormula({ movements }: { movements: PeriodMovements }) {
-  const rows: { label: string; value: number }[] = [
-    { label: "Receipts", value: movements.receipts },
-    { label: "Investments", value: -movements.investments },
-    { label: "Profit earned (client's share)", value: movements.profit_earned },
-    { label: "Fees", value: -movements.fees },
-    { label: "Withdrawals", value: -movements.withdrawals },
-    { label: "Transfers", value: movements.transfers },
-  ];
+function Arithmetic({
+  lines,
+  total,
+}: {
+  lines: { label: string; value: number; hint?: string }[];
+  total: { label: string; value: number };
+}) {
   return (
-    <table className="w-full text-sm mb-4">
+    <table className="w-full text-sm">
       <tbody>
-        {rows.map((row) => (
-          <tr key={row.label}>
-            <td className="py-1 muted">{row.label}</td>
-            <td className="py-1 text-right whitespace-nowrap">
-              {row.value < 0 ? "− " : "+ "}
-              {formatNumber(Math.abs(row.value))}
+        {lines.map((line) => (
+          <tr key={line.label}>
+            <td className="py-1">
+              {line.label}
+              {line.hint ? <span className="muted block text-[10px]">{line.hint}</span> : null}
+            </td>
+            <td className="py-1 text-right whitespace-nowrap align-top">
+              {line.value < 0 ? "− " : "+ "}
+              {formatNumber(Math.abs(line.value))}
             </td>
           </tr>
         ))}
         <tr className="font-semibold border-t border-line">
-          <td className="py-1">Balance</td>
-          <td className="py-1 text-right whitespace-nowrap">{formatNumber(movements.movement)}</td>
+          <td className="py-1">{total.label}</td>
+          <td className="py-1 text-right whitespace-nowrap">{formatNumber(total.value)}</td>
         </tr>
       </tbody>
     </table>
+  );
+}
+
+/**
+ * The control formula every balance settles on: receipts less investments,
+ * plus the profit earned, less fees and withdrawals, plus or minus
+ * transfers. The same formula settleMovement applies on the server, so the
+ * balance this adds up to is the one the statement states.
+ *
+ * A column that moved nothing still earns its line — a breakdown that
+ * silently dropped the quiet ones would leave the reader unable to tell
+ * that nothing else contributed.
+ */
+function MovementFormula({ movements }: { movements: PeriodMovements }) {
+  return (
+    <Arithmetic
+      lines={[
+        { label: "Receipts", value: movements.receipts },
+        { label: "Invested", value: -movements.investments },
+        {
+          label: "Profit earned (the client's share)",
+          value: movements.profit_earned,
+          hint: "Gross profit less tax, custody fees and SIBK's share — opened out below",
+        },
+        { label: "Fees", value: -movements.fees },
+        { label: "Withdrawals", value: -movements.withdrawals },
+        { label: "Transfers", value: movements.transfers },
+      ]}
+      total={{ label: "Balance", value: movements.movement }}
+    />
+  );
+}
+
+/** What a run of placements earned, and how it divided. */
+function profitTotals(assets: AssetProfitLine[]) {
+  return assets.reduce(
+    (sum, asset) => ({
+      gross: round2(sum.gross + asset.gross_profit),
+      expenses: round2(sum.expenses + asset.expenses),
+      firm: round2(sum.firm + asset.firm_share),
+      client: round2(sum.client + asset.client_share),
+    }),
+    { gross: 0, expenses: 0, firm: 0, client: 0 },
+  );
+}
+
+/**
+ * How a profit-share figure was arrived at: what the placements earned
+ * gross, each deduction that came off it, and what was left for whoever
+ * the statement belongs to.
+ *
+ * Read off the accrual legs themselves (see AssetProfitLine), so the
+ * deductions are the postings the income statement carries rather than a
+ * percentage applied after the fact — gross less tax and custody fees less
+ * one side's share is the other side's share by construction.
+ */
+function ProfitWaterfall({
+  assets,
+  perspective,
+}: {
+  assets: AssetProfitLine[];
+  perspective: "client" | "firm";
+}) {
+  // Nothing earned is not an arithmetic breakdown of nought — the tables
+  // below say so in words instead.
+  if (assets.length === 0) return null;
+
+  const totals = profitTotals(assets);
+  return (
+    <Arithmetic
+      lines={[
+        {
+          label: "Gross profit earned on the placements",
+          value: totals.gross,
+          hint: `Income credited against ${assets.length} placement${
+            assets.length === 1 ? "" : "s"
+          }, including any withholding tax the payer deducted at source`,
+        },
+        {
+          label: "Less tax and custody fees",
+          value: -totals.expenses,
+          hint: "Withholding tax, the custodian's own fee, excise duty and VAT",
+        },
+        perspective === "client"
+          ? {
+              label: "Less SIBK's profit-share",
+              value: -totals.firm,
+              hint: "The manager's share, credited to Fund Management Fee Payable — SIBK (2320)",
+            }
+          : {
+              label: "Less the client's share",
+              value: -totals.client,
+              hint: "What the same placements left for their owners",
+            },
+      ]}
+      total={
+        perspective === "client"
+          ? { label: "The client's share", value: totals.client }
+          : { label: "SIBK's share", value: totals.firm }
+      }
+    />
   );
 }
 
@@ -346,18 +487,22 @@ function ProfitDetail({
   assetClasses,
   assets,
   showClient,
+  perspective = "client",
   onOpenAsset,
 }: {
   assetClasses: AssetClassProfit[];
   assets: AssetProfitLine[];
   showClient: boolean;
-  onOpenAsset: (asset: AssetProfitLine) => void;
+  /** Whose share the arithmetic lands on. The client's, unless this is SIBK's own statement. */
+  perspective?: "client" | "firm";
+  onOpenAsset: (asset: AssetProfitLine, figure: ProfitFigure) => void;
 }) {
   if (assetClasses.length === 0 && assets.length === 0) {
     return <p className="muted mt-0">No placement earned anything over this span.</p>;
   }
   return (
     <>
+      <ProfitWaterfall assets={assets} perspective={perspective} />
       <p className="label mt-4 mb-2">By asset class</p>
       <AssetClassTable classes={assetClasses} empty="No asset class earned anything over this span." />
       <p className="label mt-4 mb-2">By placement</p>
@@ -401,7 +546,7 @@ function BalanceBreakdownModal({
 }: {
   request: BalanceBreakdownRequest | null;
   onClose: () => void;
-  onOpenAsset: (asset: AssetProfitLine, asOf: string, title: string) => void;
+  onOpenAsset: (asset: AssetProfitLine, figure: ProfitFigure, asOf: string) => void;
 }) {
   return (
     <Modal
@@ -418,7 +563,7 @@ function BalanceBreakdownModal({
       {request ? (
         <BalanceBreakdownBody
           request={request}
-          onOpenAsset={(asset) => onOpenAsset(asset, request.asOf, request.title)}
+          onOpenAsset={(asset, figure) => onOpenAsset(asset, figure, request.asOf)}
         />
       ) : null}
     </Modal>
@@ -430,7 +575,7 @@ function BalanceBreakdownBody({
   onOpenAsset,
 }: {
   request: BalanceBreakdownRequest;
-  onOpenAsset: (asset: AssetProfitLine) => void;
+  onOpenAsset: (asset: AssetProfitLine, figure: ProfitFigure) => void;
 }) {
   const key = `${request.clientId ?? ""}|${request.portfolioId ?? ""}|${request.asOf}`;
   const load = useCallback(
@@ -454,13 +599,22 @@ function BalanceBreakdownBody({
         <p className="muted text-center py-10 m-0">Loading…</p>
       ) : state.data ? (
         <>
+          <p className="label mt-0 mb-2">How the balance is made up</p>
           <MovementFormula movements={state.data} />
-          <ProfitDetail
-            assetClasses={state.data.asset_classes}
-            assets={state.data.assets}
-            showClient={!request.clientId}
-            onOpenAsset={onOpenAsset}
-          />
+
+          {state.data.profit_earned !== 0 || state.data.assets.length > 0 ? (
+            <>
+              <p className="label mt-4 mb-2">
+                How the {formatNumber(state.data.profit_earned)} of profit in it was arrived at
+              </p>
+              <ProfitDetail
+                assetClasses={state.data.asset_classes}
+                assets={state.data.assets}
+                showClient={!request.clientId}
+                onOpenAsset={onOpenAsset}
+              />
+            </>
+          ) : null}
         </>
       ) : null}
     </>
@@ -534,13 +688,26 @@ export function ClientPeriodStatementPanel({ portfolios }: { portfolios: Portfol
     });
   };
 
-  /** A placement's raw postings — the detail behind one line of a breakdown. */
-  const openAsset = (asset: AssetProfitLine, from: string, to: string, periodLabel: string) =>
+  /**
+   * One placement's own arithmetic, and the postings it is read off. The
+   * breakdown is what was clicked explained; the legs beneath it are the
+   * evidence, which on their own net to nought and explain nothing.
+   */
+  const openAsset = (
+    asset: AssetProfitLine,
+    figure: ProfitFigure,
+    from: string,
+    to: string,
+    periodLabel: string,
+  ) =>
     drilldown.open({
-      title: `${asset.order_number || asset.counterparty} — ${periodLabel}`,
-      caption: `Every leg posted against this placement${
+      title: `${PROFIT_FIGURE_LABELS[figure]} on ${
+        asset.order_number || asset.counterparty
+      }${periodLabel ? ` — ${periodLabel}` : ""}`,
+      caption: `What this placement earned${
         from ? ` between ${formatDate(from)} and ${formatDate(to)}` : ` up to ${formatDate(to)}`
-      }. Income credited less every expense debited is what was left for the client; what SIBK kept is the leg credited to the firm's fee payable.`,
+      }, and how it divided.`,
+      breakdown: <ProfitWaterfall assets={[asset]} perspective="client" />,
       params: from ? { order_id: asset.order_id, from, to } : { order_id: asset.order_id, to },
     });
 
@@ -779,11 +946,13 @@ export function ClientPeriodStatementPanel({ portfolios }: { portfolios: Portfol
                       empty="Nothing was earned in this period."
                       hasContent={row.asset_classes.length > 0}
                     >
+                      <ProfitWaterfall assets={row.assets} perspective="client" />
                       {/*
                         The balance runs from what the period opened on, so
                         every line shows where the client stood once that
                         asset class's profit had been taken in.
                       */}
+                      <p className="label mt-4 mb-2">By asset class</p>
                       <AssetClassTable
                         classes={row.asset_classes}
                         opening={row.opening}
@@ -794,7 +963,9 @@ export function ClientPeriodStatementPanel({ portfolios }: { portfolios: Portfol
                         assets={row.assets}
                         showClient={wholeBook}
                         opening={row.opening}
-                        onOpen={(asset) => openAsset(asset, row.start, row.end, row.label)}
+                        onOpen={(asset, figure) =>
+                          openAsset(asset, figure, row.start, row.end, row.label)
+                        }
                         empty="No placement earned anything in this period."
                       />
                     </PeriodDetail>
@@ -804,9 +975,12 @@ export function ClientPeriodStatementPanel({ portfolios }: { portfolios: Portfol
 
               <Card className="mt-3.5" title="Profit by asset class — whole range">
                 <p className="muted mt-0">
-                  What each asset class in this client&apos;s portfolio earned over the whole
-                  range. Expand a period above to see it month by month.
+                  How the {formatNumber(statement.profit_earned)} earned over the whole range was
+                  arrived at, then what each asset class in it contributed. Expand a period above
+                  to see it month by month.
                 </p>
+                <ProfitWaterfall assets={statement.assets} perspective="client" />
+                <p className="label mt-4 mb-2">By asset class</p>
                 <AssetClassTable
                   classes={statement.asset_classes}
                   empty="No asset class earned anything in this range."
@@ -821,7 +995,7 @@ export function ClientPeriodStatementPanel({ portfolios }: { portfolios: Portfol
       <BalanceBreakdownModal
         request={balanceBreakdown.request}
         onClose={balanceBreakdown.close}
-        onOpenAsset={(asset, asOf, title) => openAsset(asset, "", asOf, title)}
+        onOpenAsset={(asset, figure, asOf) => openAsset(asset, figure, "", asOf, "")}
       />
       <Modal
         open={profitDetail !== null}
@@ -841,8 +1015,8 @@ export function ClientPeriodStatementPanel({ portfolios }: { portfolios: Portfol
               assetClasses={profitDetail.assetClasses}
               assets={profitDetail.assets}
               showClient={wholeBook}
-              onOpenAsset={(asset) =>
-                openAsset(asset, profitDetail.from, profitDetail.to, profitDetail.title)
+              onOpenAsset={(asset, figure) =>
+                openAsset(asset, figure, profitDetail.from, profitDetail.to, "")
               }
             />
           </>
@@ -913,6 +1087,10 @@ export function FirmStatementPanel() {
       caption: `Every profit-share credited to the firm between ${formatDate(
         row.start,
       )} and ${formatDate(row.end)}, coming to ${formatNumber(row.earned)}.`,
+      // The firm's share is what is left of the gross once tax, custody
+      // fees and the client's own share have come off it — so the credit
+      // legs below are the figure, and this is where it came from.
+      breakdown: <ProfitWaterfall assets={row.assets} perspective="firm" />,
       params: { account, side: "CREDIT", from: row.start, to: row.end },
     });
 
@@ -950,6 +1128,25 @@ export function FirmStatementPanel() {
         to,
       )}, coming to ${formatNumber(client.earned)}.`,
       params: { account, side: "CREDIT", client_id: client.client_id, from, to },
+    });
+
+  /** One placement's arithmetic from the firm's side, and the legs behind it. */
+  const openAsset = (
+    asset: AssetProfitLine,
+    figure: ProfitFigure,
+    from: string,
+    to: string,
+    label: string,
+  ) =>
+    drilldown.open({
+      title: `${PROFIT_FIGURE_LABELS[figure]} on ${
+        asset.order_number || asset.counterparty
+      } — ${label}`,
+      caption: `What this placement earned between ${formatDate(from)} and ${formatDate(
+        to,
+      )}, and how it divided.`,
+      breakdown: <ProfitWaterfall assets={[asset]} perspective="firm" />,
+      params: { order_id: asset.order_id, from, to },
     });
 
   const periodColumns: Column<FirmPeriodRow>[] = [
@@ -1092,6 +1289,10 @@ export function FirmStatementPanel() {
                       empty="The firm earned nothing in this period."
                       hasContent={row.clients.length > 0 || row.asset_classes.length > 0}
                     >
+                      {/* What the firm's own share is left of, before the
+                          lines that make it up are set out below. */}
+                      <ProfitWaterfall assets={row.assets} perspective="firm" />
+                      <p className="label mt-4 mb-2">By client</p>
                       {/*
                         On the firm's own statement the balance runs on what
                         the firm earned, not on the client's share — it is
@@ -1116,14 +1317,8 @@ export function FirmStatementPanel() {
                         showClient
                         opening={row.opening}
                         balanceOn={(asset) => asset.firm_share}
-                        onOpen={(asset) =>
-                          drilldown.open({
-                            title: `${asset.order_number || asset.counterparty} — ${row.label}`,
-                            caption: `Every leg posted against this placement between ${formatDate(
-                              row.start,
-                            )} and ${formatDate(row.end)}.`,
-                            params: { order_id: asset.order_id, from: row.start, to: row.end },
-                          })
+                        onOpen={(asset, figure) =>
+                          openAsset(asset, figure, row.start, row.end, row.label)
                         }
                         empty="No placement earned the firm anything in this period."
                       />
@@ -1158,24 +1353,17 @@ export function FirmStatementPanel() {
 
               <Card className="mt-3.5" title="Profit by placement — whole range">
                 <p className="muted mt-0">
-                  Every placement behind the firm&apos;s profit-share, largest first. The client
-                  share beside it is what the same placement left for its owner.
+                  How the firm&apos;s profit-share over the whole range was arrived at, then every
+                  placement behind it, largest first. The client share beside each one is what the
+                  same placement left for its owner.
                 </p>
+                <ProfitWaterfall assets={statement.assets} perspective="firm" />
+                <p className="label mt-4 mb-2">By placement</p>
                 <AssetProfitTable
                   assets={statement.assets}
                   showClient
-                  onOpen={(asset) =>
-                    drilldown.open({
-                      title: `${asset.order_number || asset.counterparty} — whole range`,
-                      caption: `Every leg posted against this placement between ${formatDate(
-                        statement.from,
-                      )} and ${formatDate(statement.to)}.`,
-                      params: {
-                        order_id: asset.order_id,
-                        from: statement.from,
-                        to: statement.to,
-                      },
-                    })
+                  onOpen={(asset, figure) =>
+                    openAsset(asset, figure, statement.from, statement.to, "whole range")
                   }
                   empty="No placement earned the firm anything in this range."
                 />

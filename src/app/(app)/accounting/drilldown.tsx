@@ -40,6 +40,13 @@ export interface DrilldownRequest {
   title: string;
   /** The figure drilled into, restated above the entries that make it up. */
   caption?: ReactNode;
+  /**
+   * The arithmetic behind the figure, where the figure is one the ledger
+   * does not hold outright — a profit share after its deductions, say.
+   * Shown above the postings, which are then the evidence for it rather
+   * than a list the reader has to do the sums on themselves.
+   */
+  breakdown?: ReactNode;
   params: DrilldownParams;
 }
 
@@ -193,10 +200,13 @@ function DrilldownBody({ request }: { request: DrilldownRequest }) {
 
       {request.caption ? <p className="muted mt-0">{request.caption}</p> : null}
 
+      {request.breakdown ? <div className="mb-3.5">{request.breakdown}</div> : null}
+
       {state.pending && !state.data ? (
         <p className="muted text-center py-10 m-0">Loading…</p>
       ) : state.data ? (
         <>
+          {request.breakdown ? <p className="label mt-0 mb-2">The postings behind it</p> : null}
           <DataTable
             columns={columns}
             rows={withBalances(state.data.entries)}
@@ -208,6 +218,15 @@ function DrilldownBody({ request }: { request: DrilldownRequest }) {
             The totals sit against the columns they total, on the right, and
             the count stays on the left where it reads as a caption rather
             than as another figure.
+
+            The last of them is the one that answers "and so what do these
+            come to" — which of the two sides that is depends on how the
+            list was narrowed, so the server says both which figure and what
+            to call it (see movementOf). Debits less credits is deliberately
+            not shown: both legs of every transaction are listed unless an
+            account or a side was named, and netting them is then always
+            nought, which is what made this footer read as though the figure
+            above it had nothing to do with the postings below.
           */}
           <div className="flex flex-wrap items-end justify-between gap-3 mt-3.5 pt-3 border-t border-line">
             <span className="muted">
@@ -224,8 +243,8 @@ function DrilldownBody({ request }: { request: DrilldownRequest }) {
                 <b className="block">{formatNumber(state.data.total_credit)}</b>
               </span>
               <span>
-                <span className="label block">Net</span>
-                <b className="block">{formatNumber(state.data.net)}</b>
+                <span className="label block">{state.data.movement_label}</span>
+                <b className="block">{formatNumber(state.data.movement)}</b>
               </span>
             </div>
           </div>
