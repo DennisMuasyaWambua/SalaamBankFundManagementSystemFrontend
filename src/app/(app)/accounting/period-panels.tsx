@@ -1,10 +1,13 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import { ApiErrorPanel } from "@/components/ui/feedback";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
+import { Modal } from "@/components/ui/modal";
 import { DataTable, type Column } from "@/components/ui/table";
 import { FilterSelect, Toolbar } from "@/components/ui/toolbar";
 import {
+  getBalanceBreakdown,
   getClientPeriodStatement,
   getFirmStatement,
   getPeriodComparison,
@@ -14,6 +17,7 @@ import { formatDate, formatKsh, formatNumber } from "@/lib/format";
 import type {
   AssetClassProfit,
   AssetProfitLine,
+  BalanceBreakdown,
   ClientPeriodRow,
   ClientPeriodStatement,
   ComparisonLine,
@@ -21,6 +25,7 @@ import type {
   FirmPeriodRow,
   FirmStatement,
   PeriodComparison,
+  PeriodMovements,
   StatementPeriod,
 } from "@/lib/types";
 import { DrilldownModal, Figure, useDrilldown, type DrilldownParams } from "./drilldown";
@@ -293,6 +298,175 @@ function AssetProfitTable({
   return <DataTable columns={columns} rows={rows} rowKey={(row) => row.order_id} empty={empty} />;
 }
 
+/**
+ * The formula every balance and every period's profit settles on, stated as
+ * its own rows rather than left for the reader to re-derive: receipts less
+ * investments plus profit earned less fees and withdrawals, plus or minus
+ * transfers, comes to the balance. Signed so the arithmetic reads left to
+ * right exactly as settleMovement computes it on the server.
+ */
+function MovementFormula({ movements }: { movements: PeriodMovements }) {
+  const rows: { label: string; value: number }[] = [
+    { label: "Receipts", value: movements.receipts },
+    { label: "Investments", value: -movements.investments },
+    { label: "Profit earned (client's share)", value: movements.profit_earned },
+    { label: "Fees", value: -movements.fees },
+    { label: "Withdrawals", value: -movements.withdrawals },
+    { label: "Transfers", value: movements.transfers },
+  ];
+  return (
+    <table className="w-full text-sm mb-4">
+      <tbody>
+        {rows.map((row) => (
+          <tr key={row.label}>
+            <td className="py-1 muted">{row.label}</td>
+            <td className="py-1 text-right whitespace-nowrap">
+              {row.value < 0 ? "− " : "+ "}
+              {formatNumber(Math.abs(row.value))}
+            </td>
+          </tr>
+        ))}
+        <tr className="font-semibold border-t border-line">
+          <td className="py-1">Balance</td>
+          <td className="py-1 text-right whitespace-nowrap">{formatNumber(movements.movement)}</td>
+        </tr>
+      </tbody>
+    </table>
+  );
+}
+
+/**
+ * What a run of placements earned, opened out from the single "Profit
+ * earned" figure: by asset class, then by the placement itself. Shared by
+ * the balance breakdown (profit folded into a balance as of a date) and the
+ * period's own profit-earned figure (already loaded on the row, so no
+ * separate fetch is needed there).
+ */
+function ProfitDetail({
+  assetClasses,
+  assets,
+  showClient,
+  onOpenAsset,
+}: {
+  assetClasses: AssetClassProfit[];
+  assets: AssetProfitLine[];
+  showClient: boolean;
+  onOpenAsset: (asset: AssetProfitLine) => void;
+}) {
+  if (assetClasses.length === 0 && assets.length === 0) {
+    return <p className="muted mt-0">No placement earned anything over this span.</p>;
+  }
+  return (
+    <>
+      <p className="label mt-4 mb-2">By asset class</p>
+      <AssetClassTable classes={assetClasses} empty="No asset class earned anything over this span." />
+      <p className="label mt-4 mb-2">By placement</p>
+      <AssetProfitTable
+        assets={assets}
+        showClient={showClient}
+        onOpen={onOpenAsset}
+        empty="No placement earned anything over this span."
+      />
+    </>
+  );
+}
+
+/** Holds whichever balance-as-of-a-date figure is currently open. */
+function useBalanceBreakdown() {
+  const [request, setRequest] = useState<BalanceBreakdownRequest | null>(null);
+  return { request, open: setRequest, close: () => setRequest(null) };
+}
+
+interface BalanceBreakdownRequest {
+  title: string;
+  caption?: string;
+  clientId?: string;
+  portfolioId?: string;
+  asOf: string;
+}
+
+/**
+ * How a balance as of one date was arrived at: there is no single ledger
+ * account to read this off (a client's trust funds, the receipts and
+ * investments against it, and the profit recognised long before any of it
+ * is swept into trust funds, are all different accounts) — so the server
+ * works the same control formula every period row settles on back to
+ * inception, and this is that answer rather than a flat list of postings
+ * that would only net to zero.
+ */
+function BalanceBreakdownModal({
+  request,
+  onClose,
+  onOpenAsset,
+}: {
+  request: BalanceBreakdownRequest | null;
+  onClose: () => void;
+  onOpenAsset: (asset: AssetProfitLine, asOf: string, title: string) => void;
+}) {
+  return (
+    <Modal
+      open={request !== null}
+      onClose={onClose}
+      size="full"
+      title={request?.title ?? "How this balance was arrived at"}
+      footer={
+        <button type="button" className="btn-secondary" onClick={onClose}>
+          Close
+        </button>
+      }
+    >
+      {request ? (
+        <BalanceBreakdownBody
+          request={request}
+          onOpenAsset={(asset) => onOpenAsset(asset, request.asOf, request.title)}
+        />
+      ) : null}
+    </Modal>
+  );
+}
+
+function BalanceBreakdownBody({
+  request,
+  onOpenAsset,
+}: {
+  request: BalanceBreakdownRequest;
+  onOpenAsset: (asset: AssetProfitLine) => void;
+}) {
+  const key = `${request.clientId ?? ""}|${request.portfolioId ?? ""}|${request.asOf}`;
+  const load = useCallback(
+    () =>
+      getBalanceBreakdown({
+        client_id: request.clientId,
+        portfolio_id: request.portfolioId,
+        as_of: request.asOf,
+      }),
+    [key], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const state = usePanelData<BalanceBreakdown>(load);
+
+  if (state.forbidden) return <ApiErrorPanel error={state.error} forbidden />;
+
+  return (
+    <>
+      <ApiErrorPanel error={state.error} />
+      {request.caption ? <p className="muted mt-0">{request.caption}</p> : null}
+      {state.pending && !state.data ? (
+        <p className="muted text-center py-10 m-0">Loading…</p>
+      ) : state.data ? (
+        <>
+          <MovementFormula movements={state.data} />
+          <ProfitDetail
+            assetClasses={state.data.asset_classes}
+            assets={state.data.assets}
+            showClient={!request.clientId}
+            onOpenAsset={onOpenAsset}
+          />
+        </>
+      ) : null}
+    </>
+  );
+}
+
 /* ---- Client statement, period by period ---- */
 
 export function ClientPeriodStatementPanel({ portfolios }: { portfolios: PortfolioOption[] }) {
@@ -301,6 +475,15 @@ export function ClientPeriodStatementPanel({ portfolios }: { portfolios: Portfol
   const range = usePeriodRange();
   const [openPeriod, setOpenPeriod] = useState<string | null>(null);
   const drilldown = useDrilldown();
+  const balanceBreakdown = useBalanceBreakdown();
+  const [profitDetail, setProfitDetail] = useState<{
+    title: string;
+    caption: string;
+    from: string;
+    to: string;
+    assetClasses: AssetClassProfit[];
+    assets: AssetProfitLine[];
+  } | null>(null);
 
   const load = useCallback(
     () =>
@@ -330,31 +513,35 @@ export function ClientPeriodStatementPanel({ portfolios }: { portfolios: Portfol
     });
 
   /**
-   * A balance is everything posted up to a date, not a movement of its own.
-   * An opening balance is the position the day before the period starts, so
-   * it is read up to the day before — which is exactly what the period before
-   * it closed on.
+   * A balance is everything settled up to a date, not a movement of its
+   * own — there is no single ledger account it reads off, so it is worked
+   * out the same way the statement works it out, not read off the raw
+   * journal (see BalanceBreakdownModal). An opening balance is the position
+   * the day before the period starts, so it is read up to the day before —
+   * which is exactly what the period before it closed on.
    */
   const openBalance = (boundary: string, label: string, value: number, isOpening: boolean) => {
     const upTo = isOpening ? dayBefore(boundary) : boundary;
-    drilldown.open({
+    balanceBreakdown.open({
       title: `Balance ${label}`,
-      caption: `Everything posted on this client's funds up to ${formatDate(
+      caption: `Everything settled on this client's funds up to ${formatDate(
         upTo,
-      )}, which is the ${formatNumber(value)} balance${
+      )}, which comes to the ${formatNumber(value)} balance${
         isOpening ? " the period opens on — the balance the period before it closed on." : "."
       }`,
-      params: scoped({ to: upTo }),
+      clientId: wholeBook ? undefined : clientId,
+      asOf: upTo,
     });
   };
 
+  /** A placement's raw postings — the detail behind one line of a breakdown. */
   const openAsset = (asset: AssetProfitLine, from: string, to: string, periodLabel: string) =>
     drilldown.open({
       title: `${asset.order_number || asset.counterparty} — ${periodLabel}`,
-      caption: `Every leg posted against this placement between ${formatDate(from)} and ${formatDate(
-        to,
-      )}. Income credited less every expense debited is what was left for the client; what SIBK kept is the leg credited to the firm's fee payable.`,
-      params: { order_id: asset.order_id, from, to },
+      caption: `Every leg posted against this placement${
+        from ? ` between ${formatDate(from)} and ${formatDate(to)}` : ` up to ${formatDate(to)}`
+      }. Income credited less every expense debited is what was left for the client; what SIBK kept is the leg credited to the firm's fee payable.`,
+      params: from ? { order_id: asset.order_id, from, to } : { order_id: asset.order_id, to },
     });
 
   const columns: Column<ClientPeriodRow>[] = [
@@ -400,20 +587,23 @@ export function ClientPeriodStatementPanel({ portfolios }: { portfolios: Portfol
     {
       header: "Profit earned",
       cell: (row) => (
-          <Figure
-            value={row.profit_earned}
-            onOpen={() =>
-              drilldown.open({
-                title: `Profit earned — ${row.label}`,
-                caption: `Every leg posted against this client's placements between ${formatDate(
-                  row.start,
-                )} and ${formatDate(row.end)}. Income credited less every expense debited is the ${formatNumber(
-                  row.profit_earned,
-                )} left for the client.`,
-                params: scoped({ from: row.start, to: row.end }),
-              })
-            }
-          />
+        <Figure
+          value={row.profit_earned}
+          onOpen={() =>
+            setProfitDetail({
+              title: `Profit earned — ${row.label}`,
+              caption: `What this client's placements earned between ${formatDate(
+                row.start,
+              )} and ${formatDate(row.end)}, by asset class and by placement — gross profit less tax, custody fee and SIBK's own share comes to the ${formatNumber(
+                row.profit_earned,
+              )} left for the client.`,
+              from: row.start,
+              to: row.end,
+              assetClasses: row.asset_classes,
+              assets: row.assets,
+            })
+          }
+        />
       ),
       align: "right",
     },
@@ -518,10 +708,38 @@ export function ClientPeriodStatementPanel({ portfolios }: { portfolios: Portfol
           return (
             <>
               <Grid cols={4}>
-                <KpiCard label="Opening balance" value={formatKsh(statement.opening)} />
+                <KpiCard
+                  label="Opening balance"
+                  value={
+                    <Figure
+                      value={statement.opening}
+                      format={formatKsh}
+                      onOpen={() =>
+                        openBalance(statement.from, "opening the range", statement.opening, true)
+                      }
+                    />
+                  }
+                />
                 <KpiCard
                   label="Profit earned"
-                  value={formatKsh(statement.profit_earned)}
+                  value={
+                    <Figure
+                      value={statement.profit_earned}
+                      format={formatKsh}
+                      onOpen={() =>
+                        setProfitDetail({
+                          title: "Profit earned — whole range",
+                          caption: `What this client's placements earned over the whole range, by asset class and by placement — gross profit less tax, custody fee and SIBK's own share comes to the ${formatNumber(
+                            statement.profit_earned,
+                          )} left for the client.`,
+                          from: statement.from,
+                          to: statement.to,
+                          assetClasses: statement.asset_classes,
+                          assets: statement.assets,
+                        })
+                      }
+                    />
+                  }
                   tone="positive"
                   hint={`Across ${statement.asset_classes.length} asset class(es)`}
                 />
@@ -530,7 +748,18 @@ export function ClientPeriodStatementPanel({ portfolios }: { portfolios: Portfol
                   value={formatKsh(-statement.withdrawals)}
                   tone="negative"
                 />
-                <KpiCard label="Closing balance" value={formatKsh(statement.closing)} />
+                <KpiCard
+                  label="Closing balance"
+                  value={
+                    <Figure
+                      value={statement.closing}
+                      format={formatKsh}
+                      onOpen={() =>
+                        openBalance(statement.to, "closing the range", statement.closing, false)
+                      }
+                    />
+                  }
+                />
               </Grid>
 
               <div className="mt-3.5">
@@ -589,6 +818,36 @@ export function ClientPeriodStatementPanel({ portfolios }: { portfolios: Portfol
       </Panel>
 
       <DrilldownModal request={drilldown.request} onClose={drilldown.close} />
+      <BalanceBreakdownModal
+        request={balanceBreakdown.request}
+        onClose={balanceBreakdown.close}
+        onOpenAsset={(asset, asOf, title) => openAsset(asset, "", asOf, title)}
+      />
+      <Modal
+        open={profitDetail !== null}
+        onClose={() => setProfitDetail(null)}
+        size="full"
+        title={profitDetail?.title ?? "Profit earned"}
+        footer={
+          <button type="button" className="btn-secondary" onClick={() => setProfitDetail(null)}>
+            Close
+          </button>
+        }
+      >
+        {profitDetail ? (
+          <>
+            <p className="muted mt-0">{profitDetail.caption}</p>
+            <ProfitDetail
+              assetClasses={profitDetail.assetClasses}
+              assets={profitDetail.assets}
+              showClient={wholeBook}
+              onOpenAsset={(asset) =>
+                openAsset(asset, profitDetail.from, profitDetail.to, profitDetail.title)
+              }
+            />
+          </>
+        ) : null}
+      </Modal>
     </>
   );
 }

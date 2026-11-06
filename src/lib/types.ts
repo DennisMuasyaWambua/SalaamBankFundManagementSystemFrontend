@@ -2353,6 +2353,22 @@ export interface ClientPeriodStatement extends PeriodMovements {
   assets: AssetProfitLine[];
 }
 
+/**
+ * How a client-funds balance as of one date was arrived at — the same
+ * control formula a statement's Opening and Closing settle on
+ * (PeriodMovements), with the profit line opened out to the placements that
+ * earned it. GET /api/accounting/balance-breakdown
+ */
+export interface BalanceBreakdown extends PeriodMovements {
+  as_of: string;
+  client_id: string;
+  client_name: string;
+  portfolio_id: string;
+  currency: string;
+  asset_classes: AssetClassProfit[];
+  assets: AssetProfitLine[];
+}
+
 /** What one client's holdings earned the firm over a period. */
 export interface FirmClientProfit {
   client_id: string;

@@ -3,6 +3,7 @@ import { APP_ROUTES, BACKEND_ROUTES } from "./endpoints";
 import type {
   AccountingReconciliation,
   AccountingSummary,
+  BalanceBreakdown,
   BalanceSheet,
   BankMovement,
   Bill,
@@ -214,6 +215,21 @@ export function getClientPeriodStatement(params: {
 }) {
   return api.get<ClientPeriodStatement>(
     withQuery(BACKEND_ROUTES.accounting.statementPeriods, params),
+  );
+}
+
+/**
+ * How a client-funds balance as of one date was arrived at: the same
+ * control formula the period statement's Opening and Closing settle on,
+ * with the profit line opened out to the placements that earned it.
+ */
+export function getBalanceBreakdown(params: {
+  client_id?: string;
+  portfolio_id?: string;
+  as_of: string;
+}) {
+  return api.get<BalanceBreakdown>(
+    withQuery(BACKEND_ROUTES.accounting.balanceBreakdown, params),
   );
 }
 

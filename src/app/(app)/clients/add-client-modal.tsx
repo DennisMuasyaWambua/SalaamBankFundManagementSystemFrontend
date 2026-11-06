@@ -98,7 +98,7 @@ const OBJECTIVES: Array<{ value: InvestmentObjectiveName; label: string }> = [
     value: "Income Generation",
     label: "Income generation (dividends, profit)",
   },
-  { value: "Capital Preservation", label: "Capital preservation" },
+  { value: "Capital Preservation", label: "Capital preservation" },                                                                 
   { value: "Diversification", label: "Diversification" },
   { value: "Short-term Speculation", label: "Short-term speculation" },
   { value: "Other", label: "Other (please specify)" },

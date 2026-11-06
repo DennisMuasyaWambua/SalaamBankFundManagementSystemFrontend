@@ -350,6 +350,8 @@ export const BACKEND_ROUTES = {
     reconciliation: "/api/accounting/reconciliation", // accounting:read
     /** The client statement read as a run of periods, not one flat list. */
     statementPeriods: "/api/accounting/statement/periods", // accounting:read
+    /** How a client-funds balance as of one date was arrived at. */
+    balanceBreakdown: "/api/accounting/balance-breakdown", // accounting:read
     /** SIBK's own profit-share account, period by period. */
     firmStatement: "/api/accounting/firm-statement", // accounting:read
     /** The income statement read period by period, for comparison. */
