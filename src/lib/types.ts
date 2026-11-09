@@ -1916,6 +1916,12 @@ export interface ValuationResult {
 /** GET /api/dashboard/summary */
 export interface DashboardSummary {
   total_aum: number;
+  /*
+   * What clients have actually placed — total_aum before property is
+   * folded in. Optional for the same reason as the fields below: an older
+   * service may not send it yet.
+   */
+  placement_amount?: number;
   cash_balance: number;
   invested_amount: number;
   client_count: number;
