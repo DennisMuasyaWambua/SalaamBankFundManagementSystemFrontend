@@ -6,21 +6,33 @@ import { PERMISSIONS } from "@/lib/api/endpoints";
  * navigation reflects what the signed-in role can actually reach — the Go
  * routes enforce the same permission regardless.
  *
- * The sections and their order follow the Discretionary PMS Developer Guide
- * §3: client-facing work first, then investment decisions, then the middle
- * office that keeps positions and values, then the back office that settles,
+ * The sections, their order and the rows inside them are the Discretionary
+ * PMS Developer Guide's own navigation, as the business signed it off:
+ * client-facing work first, then investment decisions, then the middle office
+ * that keeps positions and values, then the back office that settles,
  * reconciles and accounts, then market data, reporting, governance and
- * administration. That front-to-back order is the one established investment
- * management platforms use and the one the business signed off.
+ * administration.
  *
- * Two deliberate departures from the guide's own list:
+ * Each of the guide's rows carries two badges, which is how the signed-off
+ * design reads them:
+ *
+ *   - `phase` — where the guide's build order delivers it (P1 to P8). It is
+ *     shown on delivered rows too, not only on the ones still to come, so the
+ *     menu doubles as the build plan the business tracks against.
+ *   - `cma` — a regulation drives the screen, so it cannot be dropped or
+ *     deferred on convenience alone.
+ *
+ * Two deliberate departures from the guide's list, both long-standing:
  *
  *   - Screens the guide does not name but this system actually has — funds,
- *     the Shariah desk, the Board's risk appetite register, property, private
- *     financing, the client-risk assessments — are placed in the section they
- *     belong to rather than dropped. The guide was written without them in
- *     view (docs/GAP_ANALYSIS.md §5); taking them out of the menu would take
- *     away access to working features.
+ *     the investment universe, the Shariah desk, the Board's risk appetite
+ *     register, property, private financing, the client-risk assessments, the
+ *     trust reconciliation and the day close — are kept, placed after the
+ *     guide's own rows in the section they belong to. The guide was written
+ *     without them in view (docs/GAP_ANALYSIS.md §5); taking them out of the
+ *     menu would take away access to working features. They carry no phase
+ *     badge, because the guide's build order never scheduled them — the
+ *     absence of a phase pill is what marks a row as the firm's own.
  *   - Screens the guide names that are not built yet carry `planned`, and
  *     render as dim, unclickable rows naming the phase that delivers them. A
  *     menu entry that 404s is worse than one that says plainly it is coming,
@@ -36,12 +48,18 @@ export interface NavItem {
   /** A sub-dropdown under this item — the investment universe's own classes. */
   children?: { label: string; href: string }[];
   /**
-   * Named in the guide, not built yet: shown but inert. The phase comes from
-   * the guide's own build order, so the tooltip can say when rather than only
-   * that it is missing.
+   * Which phase of the guide's build order delivers this screen, shown as a
+   * pill on the row. Only the guide's own rows carry one; the firm's extra
+   * screens were never in that build order and so have none.
+   */
+  phase?: string;
+  /** A regulation drives this screen, flagged on the row as "CMA". */
+  cma?: boolean;
+  /**
+   * Named in the guide, not built yet: shown but inert, with `phase` saying
+   * when rather than only that it is missing.
    */
   planned?: boolean;
-  phase?: string;
 }
 
 export interface NavSection {
@@ -79,12 +97,19 @@ export const NAVIGATION: NavSection[] = [
     // Top of the menu: where the day starts, and what is waiting on whoever
     // is signed in.
     items: [
-      { label: "Dashboard", href: "/dashboard", icon: "▦", permission: PERMISSIONS.dashboardRead },
+      {
+        label: "Dashboard",
+        href: "/dashboard",
+        icon: "▦",
+        permission: PERMISSIONS.dashboardRead,
+        phase: "P8",
+      },
       {
         label: "My Tasks & Approvals",
         href: "/approvals",
         icon: "☑",
         permission: PERMISSIONS.approvalsRead,
+        phase: "P1",
       },
     ],
   },
@@ -96,11 +121,20 @@ export const NAVIGATION: NavSection[] = [
         href: "/clients",
         icon: "♙",
         permission: PERMISSIONS.clientsRead,
+        phase: "P2",
+        cma: true,
       },
       // The guide's "Agreements & Mandates". The mandate and its versions
       // live here; the signed client agreement is recorded on the client file,
       // which is where finance executes it.
-      { label: "Agreements & Mandates", href: "/ips", icon: "▤", permission: PERMISSIONS.ipsRead },
+      {
+        label: "Agreements & Mandates",
+        href: "/ips",
+        icon: "▤",
+        permission: PERMISSIONS.ipsRead,
+        phase: "P2",
+        cma: true,
+      },
       // Money in and out, with the source of funds reg 26 requires and the
       // segregated trust account regs 28 to 30 require it to move through.
       {
@@ -108,6 +142,7 @@ export const NAVIGATION: NavSection[] = [
         href: "/client-cash-flows",
         icon: "₵",
         permission: PERMISSIONS.ledgerRead,
+        phase: "P3",
       },
       // Not on the guide's list, but this is where the work actually sits:
       // the two client-risk assessments and the AML model behind them.
@@ -144,6 +179,33 @@ export const NAVIGATION: NavSection[] = [
         href: "/portfolios",
         icon: "◉",
         permission: PERMISSIONS.portfoliosRead,
+        phase: "P2",
+      },
+      {
+        label: "Models & Rebalancing",
+        href: "/models",
+        icon: "⇶",
+        permission: PERMISSIONS.portfoliosRead,
+        phase: "P6",
+        planned: true,
+      },
+      {
+        label: "Orders & Trading",
+        href: "/orders",
+        icon: "↗",
+        permission: PERMISSIONS.ordersRead,
+        phase: "P6",
+      },
+      {
+        // The per-portfolio rule engine: what each mandate may hold, measured
+        // against what it does hold, with a dated breach record. Distinct
+        // from the Board's own register under GOVERNANCE, which is the
+        // firm-wide half. The pre-trade check is Phase 8.
+        label: "Compliance Monitoring",
+        href: "/compliance-monitoring",
+        icon: "⊜",
+        permission: PERMISSIONS.mandateRulesRead,
+        phase: "P6",
       },
       // Funds are absent from the guide, yet most of this book is held
       // through one — docs/GAP_ANALYSIS.md §5.
@@ -155,25 +217,6 @@ export const NAVIGATION: NavSection[] = [
         permission: PERMISSIONS.portfoliosRead,
         // Filled in by buildNavigation with the live register's own classes.
         children: [],
-      },
-      {
-        label: "Models & Rebalancing",
-        href: "/models",
-        icon: "⇶",
-        permission: PERMISSIONS.portfoliosRead,
-        planned: true,
-        phase: "P6",
-      },
-      { label: "Orders & Trading", href: "/orders", icon: "↗", permission: PERMISSIONS.ordersRead },
-      {
-        // The per-portfolio rule engine: what each mandate may hold, measured
-        // against what it does hold, with a dated breach record. Distinct
-        // from the Board's own register under GOVERNANCE, which is the
-        // firm-wide half. The pre-trade check is Phase 8.
-        label: "Compliance Monitoring",
-        href: "/compliance-monitoring",
-        icon: "⊜",
-        permission: PERMISSIONS.mandateRulesRead,
       },
     ],
   },
@@ -187,18 +230,25 @@ export const NAVIGATION: NavSection[] = [
         href: "/positions",
         icon: "▣",
         permission: PERMISSIONS.ledgerRead,
+        phase: "P3",
       },
       // The firm's control totals and the per-portfolio NAV, on one screen:
       // they answer different questions and are easy to mistake for each
       // other, so the screen says which is which.
-      { label: "Valuation", href: "/valuation", icon: "⌁", permission: PERMISSIONS.valuationRead },
+      {
+        label: "Valuation",
+        href: "/valuation",
+        icon: "⌁",
+        permission: PERMISSIONS.valuationRead,
+        phase: "P4",
+      },
       {
         label: "Performance & Attribution",
         href: "/performance",
         icon: "◭",
         permission: PERMISSIONS.reportsGenerate,
-        planned: true,
         phase: "P7",
+        planned: true,
       },
     ],
   },
@@ -210,14 +260,41 @@ export const NAVIGATION: NavSection[] = [
         href: "/settlements",
         icon: "⇆",
         permission: PERMISSIONS.ordersRead,
-        planned: true,
         phase: "P6",
+        cma: true,
+        planned: true,
       },
       {
         label: "Custody & Reconciliation",
         href: "/custody",
         icon: "⇄",
         permission: PERMISSIONS.portfoliosRead,
+        phase: "P5",
+        cma: true,
+      },
+      // The guide's "Income & Corporate Actions", under the guide's own name.
+      // What the screen actually does today is income and cash; forecast
+      // distributions matched against receipts as they arrive are not built.
+      {
+        label: "Income & Corporate Actions",
+        href: "/cash",
+        icon: "₵",
+        permission: PERMISSIONS.portfoliosRead,
+        phase: "P3",
+      },
+      {
+        label: "Fees & Billing",
+        href: "/fees",
+        icon: "⊞",
+        permission: PERMISSIONS.feesRead,
+        phase: "P7",
+      },
+      {
+        label: "Accounting",
+        href: "/accounting",
+        icon: "▦",
+        permission: PERMISSIONS.accountingRead,
+        phase: "P7",
       },
       // Proving the book against the bank, which is what Conduct of Business
       // regs 28 to 30 actually require of client money held in trust.
@@ -226,36 +303,22 @@ export const NAVIGATION: NavSection[] = [
         href: "/reconciliation",
         icon: "⇌",
         permission: PERMISSIONS.reconRead,
+        cma: true,
       },
       // What makes a day's figures final. After the lock a backdated write is
-      // refused by the database, not merely discouraged.
+      // refused by the database, not merely discouraged (reg 33).
       {
         label: "Day Close",
         href: "/day-close",
         icon: "⊙",
         permission: PERMISSIONS.dayCloseRead,
+        cma: true,
       },
-      // The guide's "Income & Corporate Actions". What exists is the income
-      // and cash screen; forecast distributions matched against receipts as
-      // they arrive are not built.
-      { label: "Income & Cash", href: "/cash", icon: "₵", permission: PERMISSIONS.portfoliosRead },
       {
         label: "Maturity & Liquidity",
         href: "/maturity",
         icon: "◷",
         permission: PERMISSIONS.portfoliosRead,
-      },
-      {
-        label: "Fees & Billing",
-        href: "/fees",
-        icon: "⊞",
-        permission: PERMISSIONS.feesRead,
-      },
-      {
-        label: "Accounting",
-        href: "/accounting",
-        icon: "▦",
-        permission: PERMISSIONS.accountingRead,
       },
       // Property and private financing are held directly rather than through
       // a custodian, and the guide covers neither.
@@ -276,12 +339,14 @@ export const NAVIGATION: NavSection[] = [
         href: "/securities",
         icon: "⌗",
         permission: PERMISSIONS.securitiesRead,
+        phase: "P1",
       },
       {
         label: "Prices & Benchmarks",
         href: "/prices",
         icon: "⌇",
         permission: PERMISSIONS.pricesRead,
+        phase: "P4",
       },
     ],
   },
@@ -293,12 +358,15 @@ export const NAVIGATION: NavSection[] = [
         href: "/reports",
         icon: "▥",
         permission: PERMISSIONS.reportsGenerate,
+        phase: "P7",
       },
       {
         label: "CMA Returns",
         href: "/reports/cma",
         icon: "✓",
         permission: PERMISSIONS.cmaReportsRead,
+        phase: "P7",
+        cma: true,
       },
     ],
   },
@@ -310,12 +378,24 @@ export const NAVIGATION: NavSection[] = [
         href: "/complaints",
         icon: "✉",
         permission: PERMISSIONS.complaintsRead,
+        phase: "P2",
+        cma: true,
       },
       {
         label: "Conflicts of Interest",
         href: "/conflicts",
         icon: "⚯",
         permission: PERMISSIONS.conflictsRead,
+        phase: "P2",
+        cma: true,
+      },
+      {
+        label: "Audit Trail",
+        href: "/audit",
+        icon: "⌕",
+        permission: PERMISSIONS.auditRead,
+        phase: "P1",
+        cma: true,
       },
       { label: "Shariah", href: "/shariah", icon: "☪", permission: PERMISSIONS.shariahReview },
       // The Board's own register of limits, rather than any one client's
@@ -327,20 +407,33 @@ export const NAVIGATION: NavSection[] = [
         icon: "⛉",
         permission: PERMISSIONS.complianceRead,
       },
-      { label: "Audit Trail", href: "/audit", icon: "⌕", permission: PERMISSIONS.auditRead },
     ],
   },
   {
     title: "ADMINISTRATION",
     items: [
-      { label: "Users & Roles", href: "/admin", icon: "⚙", permission: PERMISSIONS.adminUsers },
+      {
+        label: "Users & Roles",
+        href: "/admin",
+        icon: "⚙",
+        permission: PERMISSIONS.adminUsers,
+        phase: "P1",
+      },
       {
         label: "Reference Data & Calendars",
         href: "/reference-data",
         icon: "▦",
         permission: PERMISSIONS.adminUsers,
-        planned: true,
         phase: "P1",
+        planned: true,
+      },
+      {
+        label: "Rules & Configuration",
+        href: "/rules",
+        icon: "⚒",
+        permission: PERMISSIONS.adminUsers,
+        phase: "P2",
+        planned: true,
       },
     ],
   },

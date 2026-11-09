@@ -61,6 +61,55 @@ export function Sidebar({
   );
 }
 
+/**
+ * The phase pill's colour, grouping the guide's build order into bands the
+ * eye can scan: the foundations blue, the core build green, the operating
+ * cycle rose, reporting purple, and the dashboard that reads off all of it
+ * neutral. The pill itself names the phase — the colour only bands it.
+ */
+const PHASE_TONE: Record<string, string> = {
+  P1: "bg-[#2f6fd0]",
+  P2: "bg-[#1f8c5c]",
+  P3: "bg-[#1f8c5c]",
+  P4: "bg-[#1f8c5c]",
+  P5: "bg-[#c2407a]",
+  P6: "bg-[#c2407a]",
+  P7: "bg-[#6d55c4]",
+  P8: "bg-[#3c4a63]",
+};
+
+/**
+ * What a row is answerable to, at a glance: the regulation that drives it,
+ * and the phase of the guide's build order that delivers it. A row with
+ * neither is one of the firm's own screens, which the guide never listed —
+ * see config/navigation.ts.
+ */
+function NavBadges({ item }: { item: NavItem }) {
+  if (!item.cma && !item.phase) return null;
+  return (
+    <span className="ml-auto flex shrink-0 items-center gap-1">
+      {item.cma ? (
+        <span
+          className="rounded bg-[#b23a63] px-1 py-px text-[8px] font-semibold tracking-wide text-white"
+          title="Driven by a Capital Markets Authority regulation"
+        >
+          CMA
+        </span>
+      ) : null}
+      {item.phase ? (
+        <span
+          className={`rounded px-1 py-px text-[8px] font-semibold tracking-wide text-white ${
+            PHASE_TONE[item.phase] ?? "bg-white/20"
+          }`}
+          title={`Phase ${item.phase.replace(/^P/, "")} of the guide's build order`}
+        >
+          {item.phase}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
 /** A nav row, with its own sub-dropdown when it has one — expanded by
  *  default whenever the current page is the item itself or one of its
  *  children, collapsed otherwise, and toggleable either way. */
@@ -83,10 +132,8 @@ function NavLink({ item, pathname }: { item: NavItem; pathname: string }) {
         <span className="w-5 inline-block" aria-hidden>
           {item.icon}
         </span>
-        {item.label}
-        {item.phase ? (
-          <span className="ml-auto text-[9px] tracking-wide opacity-80">{item.phase}</span>
-        ) : null}
+        <span className="min-w-0 flex-1">{item.label}</span>
+        <NavBadges item={item} />
       </span>
     );
   }
@@ -97,7 +144,8 @@ function NavLink({ item, pathname }: { item: NavItem; pathname: string }) {
         <span className="w-5 inline-block" aria-hidden>
           {item.icon}
         </span>
-        {item.label}
+        <span className="min-w-0 flex-1">{item.label}</span>
+        <NavBadges item={item} />
       </Link>
     );
   }
@@ -113,7 +161,8 @@ function NavLink({ item, pathname }: { item: NavItem; pathname: string }) {
           <span className="w-5 inline-block" aria-hidden>
             {item.icon}
           </span>
-          {item.label}
+          <span className="min-w-0 flex-1">{item.label}</span>
+          <NavBadges item={item} />
         </Link>
         <button
           type="button"
