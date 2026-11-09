@@ -8,6 +8,7 @@ import {
   DepositProfitScheduleButton,
 } from "@/components/investments/profit-schedule";
 import { FacilityScheduleButton } from "@/components/investments/facility-schedule";
+import { SpecialFundDistributionButton } from "@/components/investments/special-fund-distribution";
 import { AssetClassProfitShareCard } from "@/components/investments/asset-class-profit-share";
 import { CashStatements } from "@/components/accounting/cash-statement";
 import { useCurrency } from "@/components/currency/currency-context";
@@ -54,6 +55,12 @@ const SUKUK = "sukuk";
  */
 const PRIVATE_CREDIT = "private credit";
 const PRIVATE_FINANCING = "private financing";
+/**
+ * The one class whose placements earn over terms this firm does not set —
+ * so there is no schedule to push against, only the fund manager's own
+ * advice when a distribution lands. See SpecialFundDistributionButton.
+ */
+const SPECIAL_FUND = "special fund";
 
 
 /**
@@ -182,6 +189,7 @@ function PlacementsDetail({ summary }: { summary: AssetClassSummary }) {
   // arrives without the facility book, which leaves a facility's schedule
   // reachable from the generic row rather than not at all.
   const facility = normalisedClass === PRIVATE_CREDIT || normalisedClass === PRIVATE_FINANCING;
+  const specialFund = normalisedClass === SPECIAL_FUND;
 
   const universe = useMemo(
     () => placementUniverse(summary.placements, summary.rolled_over_placements),
@@ -346,7 +354,15 @@ function PlacementsDetail({ summary }: { summary: AssetClassSummary }) {
           </span>
         </Toolbar>
         <DataTable
-          columns={placementColumns(currency, schedulable, sukuk, facility, rolledOverCount > 0)}
+          columns={placementColumns(
+            currency,
+            schedulable,
+            sukuk,
+            facility,
+            specialFund,
+            rolledOverCount > 0,
+            () => router.refresh(),
+          )}
           rows={filtered}
           rowKey={(row) => row.order_id}
           onRowClick={sukuk ? (row) => router.push(`/sukuk/${row.order_id}`) : undefined}
@@ -387,8 +403,10 @@ const placementColumns = (
   schedulable: boolean,
   isSukuk: boolean,
   isFacility: boolean,
+  isSpecialFund: boolean,
   /** Only worth a column of its own once something in the class has rolled. */
   showState: boolean,
+  onDistributionRecorded?: () => void,
 ): Column<AssetClassPlacement>[] => [
   { header: "Order", cell: (row) => row.order_number },
   { header: "Portfolio", cell: (row) => row.portfolio_name || shortId(row.portfolio_id) },
@@ -485,6 +503,25 @@ const placementColumns = (
             <FacilityScheduleButton
               orderID={row.order_id}
               name={row.counterparty || row.instrument_id}
+            />
+          ),
+        } satisfies Column<AssetClassPlacement>,
+      ]
+    : []),
+  // A special fund's own equivalent: there is no schedule to open, since it
+  // earns on terms this firm does not set — only the fund manager's own
+  // advice, recorded as it lands. See SpecialFundDistributionButton.
+  ...(isSpecialFund
+    ? [
+        {
+          header: "",
+          align: "right",
+          cell: (row: AssetClassPlacement) => (
+            <SpecialFundDistributionButton
+              orderID={row.order_id}
+              name={row.counterparty || row.instrument_id}
+              currency={row.currency || "USD"}
+              onRecorded={onDistributionRecorded}
             />
           ),
         } satisfies Column<AssetClassPlacement>,

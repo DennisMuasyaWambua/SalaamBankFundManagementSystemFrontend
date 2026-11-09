@@ -1184,6 +1184,18 @@ export interface ProfitScheduleFigures {
   firm_share: number;
 }
 
+/**
+ * What one special fund distribution came to, divided the same way every
+ * other asset class's profit is — see RecordSpecialFundDistribution on the
+ * Go side. There is no schedule behind it, only the amount the fund manager
+ * actually advised.
+ */
+export interface SpecialFundDistributionResult {
+  order_id: string;
+  date: string;
+  figures: ProfitScheduleFigures;
+}
+
 /* ---- Customer AML/CFT/CPF risk assessment ---------------------------- */
 
 /** The four dimensions the assessment groups its factors under. */

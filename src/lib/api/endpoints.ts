@@ -262,6 +262,8 @@ export const BACKEND_ROUTES = {
     rollover: (id: string) => `/api/orders/${id}/rollover`, // orders:create
     liquidate: (id: string) => `/api/orders/${id}/liquidate`, // orders:create
     pushProfit: (id: string) => `/api/orders/${id}/push-profit`, // orders:create
+    /** Records what a special fund's manager actually distributed — there is no schedule to push against, only the advice. */
+    specialFundDistribution: (id: string) => `/api/orders/${id}/special-fund-distribution`, // orders:create
     /** One financing facility's repayment schedule, on a reducing balance. */
     repaymentSchedule: (id: string, asOf?: string) =>
       `/api/orders/${id}/repayment-schedule${asOf ? `?as_of=${encodeURIComponent(asOf)}` : ""}`, // orders:read

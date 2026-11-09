@@ -16,6 +16,7 @@ import type {
   OrderDocument,
   ReconciliationResult,
   Role,
+  SpecialFundDistributionResult,
   User,
   ValuationResult,
 } from "@/lib/types";
@@ -165,6 +166,23 @@ export function pushFixedDepositProfit(orderID: string) {
 export function fetchProfitSchedule(orderID: string, asOf?: string) {
   return api.get<FixedDepositProfitSchedule>(
     APP_ROUTES.proxy(BACKEND_ROUTES.orders.profitSchedule(orderID, asOf)),
+  );
+}
+
+/**
+ * Records what a special fund's manager actually distributed: the income
+ * it recognises, the tax and custody fee carved off it, and the firm's own
+ * share, posted to the ledger the same way every other asset class's
+ * profit is. There is no schedule to push against — the amount comes from
+ * the fund manager's own advice.
+ */
+export function recordSpecialFundDistribution(
+  orderID: string,
+  input: { amount: number; date: string; notes?: string },
+) {
+  return api.post<SpecialFundDistributionResult>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.orders.specialFundDistribution(orderID)),
+    input,
   );
 }
 
