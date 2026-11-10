@@ -4,7 +4,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { ReferenceDataWorkspace } from "@/components/market-data/reference-data-workspace";
 import { BACKEND_ROUTES } from "@/lib/api/endpoints";
 import { getFromBackend } from "@/lib/api/server";
-import type { AssetClass, BusinessCalendar } from "@/lib/types";
+import type { AssetClassRegister, BusinessCalendar } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Reference Data & Calendars | Salaam Fund Management" };
 
@@ -21,9 +21,14 @@ export const metadata: Metadata = { title: "Reference Data & Calendars | Salaam 
  * nothing to show for them here.
  */
 export default async function ReferenceDataPage() {
-  const [calendar, assetClasses] = await Promise.all([
+  // The register endpoint answers with an object — { asset_classes,
+  // feasibility } — not a bare array. Typing it as an array type-checks
+  // (getFromBackend's generic is an unchecked `as T` over JSON.parse) and
+  // then throws at runtime on the first array method, which in a server
+  // component is a bare 500 with no error boundary to catch it.
+  const [calendar, register] = await Promise.all([
     getFromBackend<BusinessCalendar>(BACKEND_ROUTES.calendars.detail("KE")),
-    getFromBackend<AssetClass[]>(BACKEND_ROUTES.assetClasses.list),
+    getFromBackend<AssetClassRegister>(BACKEND_ROUTES.assetClasses.list),
   ]);
 
   if (calendar.forbidden) {
@@ -47,12 +52,14 @@ export default async function ReferenceDataPage() {
       />
 
       <ApiErrorPanel error={calendar.error} />
-      <ApiErrorPanel error={assetClasses.error} />
+      <ApiErrorPanel error={register.error} />
 
       {calendar.data ? (
         <ReferenceDataWorkspace
           calendar={calendar.data}
-          assetClasses={(assetClasses.data ?? []).filter((assetClass) => assetClass.active)}
+          assetClasses={(register.data?.asset_classes ?? []).filter(
+            (assetClass) => assetClass.active,
+          )}
         />
       ) : null}
     </>

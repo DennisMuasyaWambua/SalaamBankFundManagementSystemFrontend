@@ -6,7 +6,7 @@ import { AddIssuerModal } from "@/components/market-data/add-issuer-modal";
 import { AddSecurityModal } from "@/components/market-data/add-security-modal";
 import { BACKEND_ROUTES } from "@/lib/api/endpoints";
 import { getFromBackend } from "@/lib/api/server";
-import type { AssetClass, BusinessCalendar, Issuer, Security } from "@/lib/types";
+import type { AssetClassRegister, BusinessCalendar, Issuer, Security } from "@/lib/types";
 import { IssuersTable } from "./issuers-table";
 import { SecuritiesTable } from "./securities-table";
 
@@ -28,7 +28,10 @@ export default async function SecuritiesPage() {
   const [securities, issuers, assetClasses, calendar] = await Promise.all([
     getFromBackend<Security[]>(BACKEND_ROUTES.securities.list),
     getFromBackend<Issuer[]>(BACKEND_ROUTES.issuers.list),
-    getFromBackend<AssetClass[]>(BACKEND_ROUTES.assetClasses.list),
+    // An object — { asset_classes, feasibility } — not a bare array. Typed
+    // as an array this type-checks and then throws on .filter at runtime,
+    // which in a server component is a bare 500 with nothing to catch it.
+    getFromBackend<AssetClassRegister>(BACKEND_ROUTES.assetClasses.list),
     getFromBackend<BusinessCalendar>(BACKEND_ROUTES.calendars.detail("KE")),
   ]);
 
@@ -46,7 +49,9 @@ export default async function SecuritiesPage() {
 
   const rows = securities.data ?? [];
   const issuerRows = issuers.data ?? [];
-  const classes = (assetClasses.data ?? []).filter((assetClass) => assetClass.active);
+  const classes = (assetClasses.data?.asset_classes ?? []).filter(
+    (assetClass) => assetClass.active,
+  );
 
   const pending = rows.filter((row) => row.universe_status === "PENDING").length;
   const tradeable = rows.filter((row) => row.tradeable).length;
