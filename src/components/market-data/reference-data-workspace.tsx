@@ -36,11 +36,17 @@ export function ReferenceDataWorkspace({
   const router = useRouter();
   const canWrite = can(PERMISSIONS.calendarWrite);
 
+  // Defensive against a Go nil slice, which marshals to JSON `null` rather
+  // than `[]` wherever the field has no `omitempty` tag — `settlement_rules`
+  // is declared non-optional, but an empty calendar this screen is the
+  // first thing to open against should degrade to an empty list, not crash
+  // the page.
   const holidays = [...(calendar.holidays ?? [])].sort((a, b) =>
     a.holiday_date.localeCompare(b.holiday_date),
   );
-  const current = calendar.settlement_rules.filter((rule) => !rule.effective_to);
-  const superseded = calendar.settlement_rules.filter((rule) => rule.effective_to);
+  const settlementRules = calendar.settlement_rules ?? [];
+  const current = settlementRules.filter((rule) => !rule.effective_to);
+  const superseded = settlementRules.filter((rule) => rule.effective_to);
 
   const upcoming = holidays.filter(
     (holiday) => holiday.holiday_date >= new Date().toISOString().slice(0, 10),
