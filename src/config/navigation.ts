@@ -22,22 +22,31 @@ import { PERMISSIONS } from "@/lib/api/endpoints";
  *   - `cma` — a regulation drives the screen, so it cannot be dropped or
  *     deferred on convenience alone.
  *
- * Two deliberate departures from the guide's list, both long-standing:
+ * Three deliberate departures from the guide's list:
  *
  *   - Screens the guide does not name but this system actually has — funds,
  *     the investment universe, the Shariah desk, the Board's risk appetite
- *     register, property, private financing, the client-risk assessments, the
- *     trust reconciliation and the day close — are kept, placed after the
- *     guide's own rows in the section they belong to. The guide was written
- *     without them in view (docs/GAP_ANALYSIS.md §5); taking them out of the
- *     menu would take away access to working features. They carry no phase
- *     badge, because the guide's build order never scheduled them — the
- *     absence of a phase pill is what marks a row as the firm's own.
+ *     register, property, private financing, the client-risk assessments and
+ *     the day close — are kept, placed after the guide's own rows in the
+ *     section they belong to. The guide was written without them in view
+ *     (docs/GAP_ANALYSIS.md §5); taking them out of the menu would take away
+ *     access to working features. They carry no phase badge, because the
+ *     guide's build order never scheduled them — the absence of a phase pill
+ *     is what marks a row as the firm's own.
  *   - Screens the guide names that are not built yet carry `planned`, and
  *     render as dim, unclickable rows naming the phase that delivers them. A
  *     menu entry that 404s is worse than one that says plainly it is coming,
  *     and the business asked to see the whole structure rather than only the
  *     parts that are finished.
+ *   - Positions & Cash and Trust Reconciliation are off the menu entirely,
+ *     though both still exist and both are still read by other screens
+ *     (Valuation, Compliance Monitoring, pre-trade checks, and Day Close's
+ *     own gates). Each duplicates an older screen that already shows the
+ *     same thing from the old stored-balance book — Portfolios, and Custody
+ *     & Reconciliation — and the two books are not kept in step with each
+ *     other today, so showing both risked a desk reading the wrong one. See
+ *     the notes on the two routes below for exactly what still depends on
+ *     them before removing the routes themselves.
  */
 
 export interface NavItem {
@@ -223,15 +232,15 @@ export const NAVIGATION: NavSection[] = [
   {
     title: "MIDDLE OFFICE",
     items: [
-      // The book of record: holdings and cash derived from posted ledger
-      // entries, on either the trade-date or the settlement-date basis.
-      {
-        label: "Positions & Cash",
-        href: "/positions",
-        icon: "▣",
-        permission: PERMISSIONS.ledgerRead,
-        phase: "P3",
-      },
+      // Positions & Cash (/positions, the ledger-derived book of record) is
+      // deliberately off this menu: it duplicates what Portfolios already
+      // shows for the same portfolio, from the old stored-balance model.
+      // The route and its API are untouched — Valuation, Compliance
+      // Monitoring and pre-trade checks all call DerivePositions/DeriveCash
+      // directly and do not go through this screen, so removing the nav row
+      // does not touch them. Only a person browsing the raw ledger read loses
+      // a menu entry.
+      //
       // The firm's control totals and the per-portfolio NAV, on one screen:
       // they answer different questions and are easy to mistake for each
       // other, so the screen says which is which.
@@ -296,15 +305,16 @@ export const NAVIGATION: NavSection[] = [
         permission: PERMISSIONS.accountingRead,
         phase: "P7",
       },
-      // Proving the book against the bank, which is what Conduct of Business
-      // regs 28 to 30 actually require of client money held in trust.
-      {
-        label: "Trust Reconciliation",
-        href: "/reconciliation",
-        icon: "⇌",
-        permission: PERMISSIONS.reconRead,
-        cma: true,
-      },
+      // Trust Reconciliation (/reconciliation) is deliberately off this
+      // menu: it duplicates Custody & Reconciliation above, reconciling the
+      // same custody cash against a bank statement rather than Custody &
+      // Reconciliation's own custodian extract. The route, its API and the
+      // reconciliation-break record it writes are untouched — Day Close's
+      // open-breaks gate (reg 28-30) still reads that table — so a break
+      // can still be raised by calling the API directly; only the menu
+      // entry to do it from is gone. If trust reconciliation needs to keep
+      // running day to day, it needs a nav row back, not a deletion.
+      //
       // What makes a day's figures final. After the lock a backdated write is
       // refused by the database, not merely discouraged (reg 33).
       {
