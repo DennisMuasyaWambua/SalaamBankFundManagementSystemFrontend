@@ -429,13 +429,16 @@ export const NAVIGATION: NavSection[] = [
         permission: PERMISSIONS.adminUsers,
         phase: "P1",
       },
+      // Holidays and settlement cycles — gated on calendar:read like the
+      // page itself, not admin:users: an operations or compliance user who
+      // can read the calendar should see this without also being an
+      // administrator.
       {
         label: "Reference Data & Calendars",
         href: "/reference-data",
         icon: "▦",
-        permission: PERMISSIONS.adminUsers,
+        permission: PERMISSIONS.calendarRead,
         phase: "P1",
-        planned: true,
       },
       {
         label: "Rules & Configuration",
