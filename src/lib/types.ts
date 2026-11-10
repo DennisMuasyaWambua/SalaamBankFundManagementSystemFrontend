@@ -3987,6 +3987,86 @@ export interface CMAReportView extends CMAReport {
   prior_figures?: CMAReportFigures | null;
 }
 
+/* ---- Contract notes and settlements -------------------------------------
+   Conduct of Business reg 14: a contract note confirms an executed trade to
+   the client and must not be issued later than the end of the next trading
+   day. Both dates on a note come off the business calendar — the deadline
+   from the next trading day, the settlement date from the asset class's own
+   cycle — so neither is a date this screen works out for itself. */
+
+export type ContractNoteStatus = "DRAFT" | "ISSUED" | "DELIVERED" | "FAILED";
+export type ContractNoteDeliveryMethod = "EMAIL" | "PORTAL" | "POST" | "HAND";
+
+export interface ContractNote {
+  id: string;
+  reference: string;
+  order_id: string;
+  order_number: string;
+  portfolio_id: string;
+  client_id: string;
+
+  instrument_id: string;
+  asset_class: string;
+  side: string;
+  amount: number;
+  currency: string;
+  price_rate: number;
+  counterparty: string;
+
+  trade_date: string;
+  /** Reg 14's deadline: the end of the next trading day after the trade. */
+  due_date: string;
+  settlement_date: string;
+  /** No settlement rule was on file, so the trade was treated as same-day. */
+  settlement_assumed: boolean;
+
+  status: ContractNoteStatus;
+
+  issued_at?: string | null;
+  issued_by_user_id?: number | null;
+
+  delivered_at?: string | null;
+  delivered_by_user_id?: number | null;
+  delivery_method?: ContractNoteDeliveryMethod | string;
+  delivery_to?: string;
+  delivery_reference?: string;
+  delivery_note?: string;
+}
+
+export interface ContractNoteLine extends ContractNote {
+  portfolio_name?: string;
+  client_name?: string;
+  issued_by_name?: string;
+  /** Issued after the deadline, or not issued and the deadline already past. */
+  late: boolean;
+  /** Still to be issued, with the deadline falling today. */
+  due_today: boolean;
+}
+
+export interface SettlementsView {
+  from: string;
+  to: string;
+  total: number;
+  awaiting_issue: number;
+  awaiting_delivery: number;
+  late: number;
+  pending_settlement: number;
+  lines: ContractNoteLine[];
+}
+
+export interface ContractNoteUnraisable {
+  order_id: string;
+  order_number: string;
+  reason: string;
+}
+
+export interface ContractNoteGenerationResult {
+  as_of: string;
+  raised: number;
+  skipped: number;
+  unraisable?: ContractNoteUnraisable[];
+}
+
 /* ---- The CMA returns calendar -------------------------------------------
    Licensing Regulations 2025 reg 40: when each of the six returns it lists
    is due, who owns it, and whether it has gone. Capital Adequacy is the one

@@ -271,7 +271,6 @@ export const NAVIGATION: NavSection[] = [
         permission: PERMISSIONS.ordersRead,
         phase: "P6",
         cma: true,
-        planned: true,
       },
       {
         label: "Custody & Reconciliation",

@@ -225,6 +225,14 @@ export const BACKEND_ROUTES = {
     /** The fund divided among the people who own it. */
     unitHolders: (id: string) => `/api/funds/${id}/unit-holders`, // funds:read
   },
+  // Contract notes and the settlements they carry — Conduct of Business
+  // reg 14, whose deadline is the end of the next trading day.
+  settlements: {
+    list: (query?: string) => `/api/settlements${query ? `?${query}` : ""}`, // orders:read
+    generate: "/api/settlements/generate", // orders:create
+    issue: (id: string) => `/api/settlements/${id}/issue`, // orders:create
+    delivery: (id: string) => `/api/settlements/${id}/delivery`, // orders:create
+  },
   custodians: {
     list: "/api/custodians", // portfolios:read
     create: "/api/custodians", // portfolios:write
