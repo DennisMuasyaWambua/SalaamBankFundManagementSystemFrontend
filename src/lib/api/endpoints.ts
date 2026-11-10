@@ -398,6 +398,16 @@ export const BACKEND_ROUTES = {
     approve: (id: string) => `/api/reports/cma/${id}/approve`, // cma_reports:approve
     reopen: (id: string) => `/api/reports/cma/${id}/reopen`, // cma_reports:approve
     export: (id: string) => `/api/reports/cma/${id}/export`, // cma_reports:read
+    // The returns calendar, reg 40: when each of the six returns it lists
+    // is due, who owns it, and whether it has gone.
+    returnTypes: "/api/reports/cma/calendar/return-types", // cma_reports:read
+    calendar: (query?: string) =>
+      `/api/reports/cma/calendar${query ? `?${query}` : ""}`, // cma_reports:read
+    rebuildCalendar: "/api/reports/cma/calendar/rebuild", // cma_reports:write
+    setReturnOwner: (id: string) => `/api/reports/cma/calendar/${id}/owner`, // cma_reports:write
+    startReturn: (id: string) => `/api/reports/cma/calendar/${id}/start`, // cma_reports:write
+    submitReturn: (id: string) => `/api/reports/cma/calendar/${id}/submit`, // cma_reports:approve
+    signOffReturn: (id: string) => `/api/reports/cma/calendar/${id}/sign-off`, // cma_reports:approve
   },
   // The client-portfolio ledger: positions and cash derived from posted
   // entries, and the register of trust accounts client money moves through.

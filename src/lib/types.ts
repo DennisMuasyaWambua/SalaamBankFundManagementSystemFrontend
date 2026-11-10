@@ -3987,6 +3987,68 @@ export interface CMAReportView extends CMAReport {
   prior_figures?: CMAReportFigures | null;
 }
 
+/* ---- The CMA returns calendar -------------------------------------------
+   Licensing Regulations 2025 reg 40: when each of the six returns it lists
+   is due, who owns it, and whether it has gone. Capital Adequacy is the one
+   return type this system files in full — see CMAReport above, which an
+   obligation of this type links to by cma_report_id. The other five are
+   tracked as an obligation only: owed, by when, by whom. */
+
+export type CMAReturnFrequency = "MONTHLY" | "QUARTERLY" | "HALF_YEARLY" | "ANNUAL";
+
+export interface CMAReturnType {
+  code: string;
+  name: string;
+  frequency: CMAReturnFrequency;
+  due_days?: number;
+  due_months?: number;
+  linked_report?: string;
+  active: boolean;
+  sort_order: number;
+}
+
+export type CMAReturnStatus = "NOT_STARTED" | "IN_PROGRESS" | "PREPARED" | "SUBMITTED";
+
+export interface CMAReturnLine {
+  id: string;
+  return_type_code: string;
+  return_type_name: string;
+  frequency: CMAReturnFrequency;
+  period_label: string;
+  period_end: string;
+  due_date: string;
+  status: CMAReturnStatus;
+
+  owner_user_id?: number;
+  owner_name?: string;
+
+  cma_report_id?: string;
+
+  submitted_at?: string;
+  submitted_by_name?: string;
+  submission_reference?: string;
+
+  signed_off_at?: string;
+  signed_off_by_name?: string;
+
+  /** Past its due date with no SUBMITTED status. */
+  overdue: boolean;
+}
+
+export interface CMAReturnsCalendar {
+  from: string;
+  to: string;
+  total: number;
+  overdue: number;
+  upcoming: number;
+  lines: CMAReturnLine[];
+}
+
+export interface CMACalendarRebuildResult {
+  created: number;
+  linked: number;
+}
+
 /* ---- Governance registers ---------------------------------------------
    Complaints (Conduct of Business reg 16) and conflicts of interest
    (reg 12). Both carry fields the server works out on every read — how long
