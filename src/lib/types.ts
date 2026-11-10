@@ -1196,6 +1196,80 @@ export interface SpecialFundDistributionResult {
   figures: ProfitScheduleFigures;
 }
 
+/* ---- Expected income: when the book's profit is next due -------------- */
+
+/** What a payment is: profit falling due, a dividend, or capital coming back. */
+export type IncomeEventType = "PROFIT_DISTRIBUTION" | "DIVIDEND" | "MATURITY";
+
+/** One expected payment, with enough of the placement behind it to read. */
+export interface ExpectedIncomeLine {
+  id: string;
+  event_type: IncomeEventType;
+  status: string;
+  pay_date: string;
+  /** YYYY-MM, so a calendar groups without re-parsing the date. */
+  period: string;
+  period_start?: string;
+  period_end?: string;
+
+  asset_class: string;
+  order_id?: string;
+  order_number?: string;
+  instrument?: string;
+  counterparty?: string;
+  portfolio_id: string;
+  portfolio_name?: string;
+  client_id?: string;
+  client_name?: string;
+
+  currency: string;
+  gross_expected: number;
+  withholding_expected: number;
+  net_expected: number;
+  /** The net converted to the book's currency, so classes can be summed. */
+  net_expected_base: number;
+  /** Past its pay date with nothing matched against it. */
+  overdue: boolean;
+}
+
+/** One slice of the calendar — an asset class, or a month. */
+export interface ExpectedIncomeTotal {
+  key: string;
+  label: string;
+  amount: number;
+  count: number;
+  overdue?: number;
+}
+
+/** A placement whose profit cannot be forecast at all, and why. */
+export interface ExpectedIncomeUnforecastable {
+  order_id: string;
+  order_number: string;
+  asset_class: string;
+  reason: string;
+}
+
+export interface ExpectedIncomeCalendar {
+  from: string;
+  to: string;
+  currency: string;
+  total: number;
+  overdue_total: number;
+  by_asset_class: ExpectedIncomeTotal[];
+  by_month: ExpectedIncomeTotal[];
+  lines: ExpectedIncomeLine[];
+  unforecastable?: ExpectedIncomeUnforecastable[];
+}
+
+/** What one rebuild of the forecast came to. */
+export interface ExpectedIncomeForecastResult {
+  as_of: string;
+  placements: number;
+  written: number;
+  removed: number;
+  unforecastable?: ExpectedIncomeUnforecastable[];
+}
+
 /* ---- Customer AML/CFT/CPF risk assessment ---------------------------- */
 
 /** The four dimensions the assessment groups its factors under. */

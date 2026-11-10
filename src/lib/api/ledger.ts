@@ -3,6 +3,9 @@ import { APP_ROUTES, BACKEND_ROUTES } from "./endpoints";
 import type {
   ClientCashFlow,
   DerivedPosition,
+  ExpectedIncomeCalendar,
+  ExpectedIncomeForecastResult,
+  IncomeEventType,
   LedgerCashPosition,
   LedgerTrialBalance,
   PortfolioCashAccount,
@@ -180,5 +183,43 @@ export function updateCashAccount(
 export function revealCashAccountNumber(id: string) {
   return api.get<{ account_number: string }>(
     APP_ROUTES.proxy(BACKEND_ROUTES.cashAccounts.revealNumber(id)),
+  );
+}
+
+/* ---- Expected income ---------------------------------------------------
+   When the book's profit is next due. Derived from each placement's own
+   schedule by the backend, so this calendar and a placement's own schedule
+   cannot disagree — see services/expected_income.go. */
+
+/** GET /api/ledger/expected-income */
+export function fetchExpectedIncome(filters: {
+  from?: string;
+  to?: string;
+  eventType?: IncomeEventType;
+  assetClass?: string;
+  portfolioID?: string;
+  includeSettled?: boolean;
+} = {}) {
+  const query = new URLSearchParams();
+  if (filters.from) query.set("from", filters.from);
+  if (filters.to) query.set("to", filters.to);
+  if (filters.eventType) query.set("event_type", filters.eventType);
+  if (filters.assetClass) query.set("asset_class", filters.assetClass);
+  if (filters.portfolioID) query.set("portfolio_id", filters.portfolioID);
+  if (filters.includeSettled) query.set("include_settled", "true");
+  return api.get<ExpectedIncomeCalendar>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.ledger.expectedIncome(query.toString())),
+  );
+}
+
+/** POST /api/ledger/expected-income/rebuild
+ *
+ *  Re-derives the forecast from every open placement. Writes a forecast and
+ *  nothing else — no money moves — and a row anyone has already confirmed or
+ *  matched is left alone, so this is safe to run as often as it is useful. */
+export function rebuildExpectedIncome(asOf?: string) {
+  return api.post<ExpectedIncomeForecastResult>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.ledger.rebuildExpectedIncome),
+    asOf ? { as_of: asOf } : {},
   );
 }

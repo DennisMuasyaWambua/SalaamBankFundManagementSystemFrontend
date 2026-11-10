@@ -417,6 +417,10 @@ export const BACKEND_ROUTES = {
     rejectDraft: (id: string) => `/api/ledger/drafts/${id}/reject`, // ledger:post
     parity: "/api/ledger/parity", // ledger:read
     divergences: "/api/ledger/positions/divergences", // ledger:read
+    // When the book's profit is next due, by asset class and by month.
+    expectedIncome: (query?: string) =>
+      `/api/ledger/expected-income${query ? `?${query}` : ""}`, // ledger:read
+    rebuildExpectedIncome: "/api/ledger/expected-income/rebuild", // ledger:write
   },
   cashFlows: {
     list: "/api/client-cash-flows", // ledger:read

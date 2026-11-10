@@ -1,46 +1,61 @@
 import type { Metadata } from "next";
-import { Card, Grid, KpiCard } from "@/components/ui/card";
-import { DataSourceNote } from "@/components/ui/feedback";
+import { ExpectedIncomeCalendar } from "@/components/accounting/expected-income-calendar";
+import { ApiErrorPanel, DataSourceNote } from "@/components/ui/feedback";
 import { ReportLink } from "@/components/ui/gated";
 import { PageHeader } from "@/components/ui/page-header";
-import { StatusPill } from "@/components/ui/pill";
-import { DataTable, type Column } from "@/components/ui/table";
-import { INCOME, type DemoIncome } from "@/lib/demo/operations";
+import { BACKEND_ROUTES } from "@/lib/api/endpoints";
+import { getFromBackend } from "@/lib/api/server";
+import type { ExpectedIncomeCalendar as Calendar } from "@/lib/types";
 
-export const metadata: Metadata = { title: "Income & Cash | Salaam Fund Management" };
+export const metadata: Metadata = { title: "Income & Corporate Actions | Salaam Fund Management" };
 
-const columns: Column<DemoIncome>[] = [
-  { header: "Income Source", cell: (row) => row.source },
-  { header: "Expected", cell: (row) => row.expected, align: "right" },
-  { header: "Accrued", cell: (row) => row.accrued, align: "right" },
-  { header: "Received", cell: (row) => row.received, align: "right" },
-  { header: "Outstanding", cell: (row) => row.outstanding, align: "right" },
-  { header: "Status", cell: (row) => <StatusPill status={row.status} /> },
-];
+/**
+ * When the book's profit is next due, across every asset class that earns on
+ * a schedule.
+ *
+ * The guide's rule is that income is forecast and then matched as the cash
+ * arrives, rather than waiting for somebody to notice a receipt: a
+ * distribution that never turns up is only visible if it was expected. This
+ * is that forecast — the profit half of it. The capital coming back at the
+ * end of a placement is the same register read the other way round, and sits
+ * on Maturity & Liquidity.
+ */
+export default async function CashPage() {
+  const { data, error, forbidden } = await getFromBackend<Calendar>(
+    BACKEND_ROUTES.ledger.expectedIncome("event_type=PROFIT_DISTRIBUTION"),
+  );
 
-export default function CashPage() {
   return (
     <>
       <PageHeader
-        title="Income & Cash Flow"
-        description="Track expected, accrued and received income across all asset classes."
+        title="Income & Corporate Actions"
+        description="Profit expected across every asset class, when it falls due, and what is already late."
         actions={
           <>
-            <DataSourceNote endpoint="GET /api/income" />
+            <DataSourceNote live endpoint="GET /api/ledger/expected-income" />
             <ReportLink kind="cash" label="Export Cash Report" />
           </>
         }
       />
 
-      <Grid cols={3}>
-        <KpiCard label="Cash Available" value="KSh 278.2M" />
-        <KpiCard label="Income YTD" value="KSh 276.4M" />
-        <KpiCard label="Expected 30 Days" value="KSh 42.8M" />
-      </Grid>
+      {data ? (
+        <ExpectedIncomeCalendar
+          calendar={data}
+          noun="distribution"
+          empty="No profit is scheduled. Rebuild the forecast if placements have been raised since it last ran."
+        />
+      ) : (
+        <ApiErrorPanel error={error ?? "No expected income"} forbidden={forbidden} />
+      )}
 
-      <Card className="mt-3.5">
-        <DataTable columns={columns} rows={INCOME} rowKey={(row) => row.source} />
-      </Card>
+      <p className="muted mt-3.5 mb-0">
+        Worked out from each placement&rsquo;s own schedule — a Wakala deposit month by month, a
+        sukuk coupon by coupon, a financing facility repayment by repayment — so a figure here and
+        the same placement&rsquo;s own schedule cannot disagree. A special fund is absent on
+        purpose: it pays what its manager declares, on terms the firm does not set, so there is
+        nothing to forecast from. Investment property is billed through the rent invoice register
+        instead, which is already a record of money expected.
+      </p>
     </>
   );
 }
