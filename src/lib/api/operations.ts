@@ -2,6 +2,7 @@ import { api } from "./http";
 import { APP_ROUTES, BACKEND_ROUTES } from "./endpoints";
 import type {
   ApprovalRequest,
+  AuditLogEntry,
   ClientFixedDepositSchedule,
   Custodian,
   FacilityOutcome,
@@ -51,6 +52,13 @@ export function updateCustodian(
 
 export function listOrderDocuments(orderID: string) {
   return api.get<OrderDocument[]>(APP_ROUTES.proxy(BACKEND_ROUTES.orders.documents(orderID)));
+}
+
+/** Activity recorded against one fixed deposit and its rollover lineage. */
+export function fetchFixedDepositActivity(orderID: string) {
+  return api.get<AuditLogEntry[]>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.orders.activity(orderID)),
+  );
 }
 
 export function uploadOrderDocument(

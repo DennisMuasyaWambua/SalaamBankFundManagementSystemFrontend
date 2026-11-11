@@ -1,14 +1,17 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useCurrency } from "@/components/currency/currency-context";
 import { Money } from "@/components/currency/currency-switcher";
-import { DepositProfitScheduleButton } from "@/components/investments/profit-schedule";
+import { DepositProfitSchedule } from "@/components/investments/profit-schedule";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
-import { Field, FormGrid, Select } from "@/components/ui/form";
+import { Field, FormError, FormGrid, Select } from "@/components/ui/form";
+import { Modal } from "@/components/ui/modal";
 import { Pill, StatusPill } from "@/components/ui/pill";
 import { DataTable, type Column } from "@/components/ui/table";
 import { formatDate, formatMoney, formatPercent, shortId } from "@/lib/format";
+import { ApiError } from "@/lib/api/http";
+import { fetchFixedDepositActivity, fetchProfitSchedule } from "@/lib/api/operations";
 import {
   ALL_STATES,
   OPEN_ONLY,
@@ -18,7 +21,12 @@ import {
   placementUniverse,
   type PlacementState,
 } from "@/lib/rollover";
-import type { AssetClassPlacement, AssetClassSummary } from "@/lib/types";
+import type {
+  AssetClassPlacement,
+  AssetClassSummary,
+  AuditLogEntry,
+  FixedDepositProfitSchedule,
+} from "@/lib/types";
 
 const ALL = "";
 
@@ -33,6 +41,7 @@ export function FixedDepositRegister({ summary }: { summary: AssetClassSummary }
   const [clientID, setClientID] = useState(ALL);
   const [custodianID, setCustodianID] = useState(ALL);
   const [state, setState] = useState<PlacementState>(ALL_STATES);
+  const [selectedPlacement, setSelectedPlacement] = useState<AssetClassPlacement | null>(null);
 
   // Every deposit this class placed, including the ones since rolled over —
   // a rollover matures a placement, it does not undo it, so the row stays on
@@ -128,7 +137,7 @@ export function FixedDepositRegister({ summary }: { summary: AssetClassSummary }
       <Card
         className="mt-3.5"
         title="Placements"
-        action={<span className="muted">Open a placement for its month-by-month profit</span>}
+        action={<span className="muted">Select a placement to open its rollover chain and schedules</span>}
       >
         {rolledOverCount > 0 ? (
           <p className="muted mt-0">
@@ -142,11 +151,228 @@ export function FixedDepositRegister({ summary }: { summary: AssetClassSummary }
           columns={columns(currency, rolledOverCount > 0)}
           rows={rows}
           rowKey={(row) => row.order_id}
+          selectedKey={selectedPlacement?.order_id}
+          onRowClick={setSelectedPlacement}
           empty="No placement matches this filter. Raise one with ＋ New Placement."
         />
       </Card>
+      {selectedPlacement ? (
+        <FixedDepositPlacementActivityModal
+          placement={selectedPlacement}
+          universe={universe}
+          onClose={() => setSelectedPlacement(null)}
+        />
+      ) : null}
     </>
   );
+}
+
+function FixedDepositPlacementActivityModal({
+  placement,
+  universe,
+  onClose,
+}: {
+  placement: AssetClassPlacement;
+  universe: AssetClassPlacement[];
+  onClose: () => void;
+}) {
+  const [events, setEvents] = useState<AuditLogEntry[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchFixedDepositActivity(placement.order_id)
+      .then((result) => {
+        if (!cancelled) setEvents(result);
+      })
+      .catch((cause) => {
+        if (!cancelled) {
+          setError(
+            cause instanceof ApiError
+              ? cause.message
+              : "The placement activity could not be loaded",
+          );
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [placement.order_id]);
+
+  const journey = rolloverJourney(placement, universe);
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+    size="full"
+    title={`Fixed deposit history — ${placement.order_number}`}
+      description={`${placement.client_name || shortId(placement.client_id)} · ${placement.portfolio_name || shortId(placement.portfolio_id)} · ${placement.counterparty || placement.instrument_id}`}
+    >
+      <FormError message={error} />
+
+      <Card
+        title="Placement and rollover history"
+        action={<span className="muted">{journey.length} placement leg(s)</span>}
+      >
+        <p className="muted mt-0">
+          Each placement keeps its own principal and profit schedule. A rollover is shown nested
+          inside the placement it followed.
+        </p>
+        {journey.length > 0 ? (
+          <ol className="m-0 list-none space-y-3 p-0">
+            <PlacementJourneyLeg leg={journey[0]} index={0} next={journey.slice(1)} />
+          </ol>
+        ) : null}
+      </Card>
+
+      <Card className="mt-3.5" title="Recorded activity">
+        {events === null && !error ? <p className="muted">Loading activity…</p> : null}
+        {events?.length ? (
+          <ol className="m-0 grid gap-3 pl-5">
+            {events.map((event) => (
+              <li key={event.id} className="pl-1">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <strong>{event.action}</strong>
+                  <time className="muted text-[11px]" dateTime={event.created_at}>
+                    {formatTimestamp(event.created_at)}
+                  </time>
+                </div>
+                {event.detail ? <p className="mb-1 mt-1 text-[12px]">{event.detail}</p> : null}
+                <span className="muted text-[11px]">
+                  {event.user_name || "System"} · {event.source}
+                </span>
+              </li>
+            ))}
+          </ol>
+        ) : null}
+        {events && events.length === 0 ? (
+          <p className="muted m-0">
+            No exact-id activity is recorded yet. The placement journey above shows available
+            start dates and rollover links. Some older audit entries use counterparty or
+            instrument labels and cannot be assigned reliably to one placement; new actions
+            will appear here.
+          </p>
+        ) : null}
+        {events?.length ? (
+          <p className="muted mb-0 mt-3 text-[11px]">
+            Some earlier audit entries use counterparty or instrument labels and cannot be
+            assigned reliably to one placement.
+          </p>
+        ) : null}
+      </Card>
+    </Modal>
+  );
+}
+
+function PlacementJourneyLeg({
+  leg,
+  index,
+  next,
+}: {
+  leg: AssetClassPlacement;
+  index: number;
+  next: AssetClassPlacement[];
+}) {
+  return (
+    <li className="border-l-2 border-line pl-3">
+      <Card
+        title={`${index === 0 ? "Original placement" : `Rollover ${index}`} — ${leg.counterparty || leg.instrument_id}`}
+        action={
+          <span className="flex items-center gap-2">
+            {isRolledOver(leg) ? (
+              <Pill tone="blue">Rolled over</Pill>
+            ) : (
+              <StatusPill status={leg.status} />
+            )}
+            <span className="muted">{leg.order_number}</span>
+          </span>
+        }
+      >
+        <div className="mb-3 grid gap-x-4 gap-y-1 text-[12px] sm:grid-cols-2 lg:grid-cols-3">
+          <span>Started: {formatDate(leg.placement_date)}</span>
+          <span>Maturity: {formatDate(leg.maturity_date)}</span>
+          <span>
+            Principal: <strong>{formatMoney(leg.amount, leg.currency || "KES")}</strong>
+          </span>
+          <span>Profit rate: {formatPercent(leg.price_rate, 2)}</span>
+          <span>Custodian: {leg.custodian || "Unassigned"}</span>
+          {leg.rollover_of_order_number ? (
+            <span>Rolled over from: {leg.rollover_of_order_number}</span>
+          ) : null}
+          {leg.rolled_into_order_number ? (
+            <span>Rolled over into: {leg.rolled_into_order_number}</span>
+          ) : null}
+        </div>
+        <PlacementProfitSchedule orderID={leg.order_id} />
+        {next.length > 0 ? (
+          <ol className="mb-0 mt-4 list-none space-y-3 border-l-2 border-dashed border-line pl-3">
+            <PlacementJourneyLeg leg={next[0]} index={index + 1} next={next.slice(1)} />
+          </ol>
+        ) : null}
+      </Card>
+    </li>
+  );
+}
+
+function PlacementProfitSchedule({ orderID }: { orderID: string }) {
+  const [schedule, setSchedule] = useState<FixedDepositProfitSchedule | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchProfitSchedule(orderID)
+      .then((result) => {
+        if (!cancelled) setSchedule(result);
+      })
+      .catch((cause) => {
+        if (!cancelled) {
+          setError(
+            cause instanceof ApiError
+              ? cause.message
+              : "The placement profit schedule could not be loaded",
+          );
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [orderID]);
+
+  if (error) return <FormError message={error} />;
+  if (!schedule) return <p className="muted">Loading this placement’s profit schedule…</p>;
+  return <DepositProfitSchedule schedule={schedule} />;
+}
+
+function rolloverJourney(
+  placement: AssetClassPlacement,
+  universe: AssetClassPlacement[],
+): AssetClassPlacement[] {
+  const byOrderNumber = new Map(universe.map((row) => [row.order_number, row]));
+  let first = placement;
+  const visited = new Set([first.order_id]);
+  while (first.rollover_of_order_number) {
+    const predecessor = byOrderNumber.get(first.rollover_of_order_number);
+    if (!predecessor || visited.has(predecessor.order_id)) break;
+    first = predecessor;
+    visited.add(first.order_id);
+  }
+
+  const journey = [first];
+  while (true) {
+    const current = journey[journey.length - 1];
+    if (!current.rolled_into_order_number) break;
+    const successor = byOrderNumber.get(current.rolled_into_order_number);
+    if (!successor || visited.has(successor.order_id)) break;
+    journey.push(successor);
+    visited.add(successor.order_id);
+  }
+  return journey;
+}
+
+function formatTimestamp(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
 }
 
 const columns = (
@@ -220,12 +446,7 @@ const columns = (
   {
     header: "",
     align: "right",
-    cell: (row) => (
-      <DepositProfitScheduleButton
-        orderID={row.order_id}
-        name={row.counterparty || row.instrument_id}
-      />
-    ),
+    cell: () => <span className="muted text-[11px]">View history</span>,
   },
 ];
 

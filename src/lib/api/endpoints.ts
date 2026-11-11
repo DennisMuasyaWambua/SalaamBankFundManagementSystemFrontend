@@ -246,6 +246,8 @@ export const BACKEND_ROUTES = {
     /** Every approved placement in one asset class, with its total. */
     assetClassSummary: (assetClass: string) =>
       `/api/orders/asset-class-summary?class=${encodeURIComponent(assetClass)}`, // orders:read
+    /** Exact audit trail for one fixed deposit and its rollover lineage. */
+    activity: (id: string) => `/api/orders/${id}/activity`, // orders:read
     /** One fixed deposit's month-by-month profit schedule. */
     profitSchedule: (id: string, asOf?: string) =>
       `/api/orders/${id}/profit-schedule${asOf ? `?as_of=${encodeURIComponent(asOf)}` : ""}`, // orders:read

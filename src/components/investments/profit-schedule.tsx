@@ -11,13 +11,17 @@ import { ApiError } from "@/lib/api/http";
 import {
   addFixedDepositRateChange,
   fetchClientFixedDepositSchedule,
+  fetchFixedDepositActivity,
   fetchProfitSchedule,
   pushFixedDepositProfit,
   removeFixedDepositRateChange,
 } from "@/lib/api/operations";
 import { useAuth } from "@/lib/auth/auth-context";
 import { formatDate, formatMoney, formatPercent } from "@/lib/format";
+import { isRolledOver } from "@/lib/rollover";
 import type {
+  AssetClassPlacement,
+  AuditLogEntry,
   ClientFixedDepositSchedule,
   FixedDepositProfitSchedule,
   ProfitScheduleFigures,
@@ -367,11 +371,19 @@ function TermsNote({ terms, currency }: { terms: ProfitScheduleTerms; currency?:
 
 export function DepositProfitSchedule({
   schedule,
+  chain,
   onPush,
   pushingPeriod,
   onChanged,
 }: {
   schedule: FixedDepositProfitSchedule;
+  /**
+   * Every leg this placement has ever gone through, oldest first — see
+   * lib/rollover's placementChain. Omit on a placement that was never
+   * rolled over; the cumulative rollover table then has nothing to add
+   * over the figures above and does not render.
+   */
+  chain?: AssetClassPlacement[];
   /** Omit on a read-only view — the client's combined schedule, say. */
   onPush?: (period: string) => void;
   pushingPeriod?: string | null;
@@ -414,6 +426,7 @@ export function DepositProfitSchedule({
 
       <Card className="mt-3.5" title="How the profit is worked out">
         <TermsNote terms={schedule.terms} currency={schedule.currency} />
+        {chain && chain.length > 1 ? <ChainProfitTable chain={chain} /> : null}
         {canRenegotiate ? (
           <RateChangeEditor
             orderID={schedule.order_id}
@@ -432,6 +445,137 @@ export function DepositProfitSchedule({
         />
       </Card>
     </>
+  );
+}
+
+/**
+ * Every rollover this placement went through, one row each, oldest first —
+ * what that leg alone earned over its own term, and the running total
+ * culminating in what the whole chain comes to. A leg that has matured
+ * already ran its full term, so its own figure is realised; the chain's
+ * last leg, if still open, has not — so the final row says the running
+ * total up to it is still a projection, not booked yet in full.
+ */
+function ChainProfitTable({ chain }: { chain: AssetClassPlacement[] }) {
+  const [legs, setLegs] = useState<FixedDepositProfitSchedule[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  // A stable fingerprint of which legs to fetch — the chain array itself is
+  // rebuilt fresh on every render of the caller, which would otherwise
+  // refetch on every keystroke elsewhere on the page while this is open.
+  const chainKey = chain.map((leg) => leg.order_id).join(",");
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all(chain.map((leg) => fetchProfitSchedule(leg.order_id)))
+      .then((results) => {
+        if (!cancelled) {
+          setLegs(results);
+          setError(null);
+        }
+      })
+      .catch((cause) => {
+        if (!cancelled) {
+          setError(
+            cause instanceof ApiError ? cause.message : "The chain's profit could not be worked out",
+          );
+          setLegs(null);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+    // chainKey is what actually decides whether to refetch; chain is read
+    // fresh from the closure each time it fires.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chainKey]);
+
+  if (error) return <FormError message={error} />;
+  if (!legs) return <p className="muted">Working out the chain&rsquo;s profit…</p>;
+
+  const lastOpen = !isRolledOver(chain[chain.length - 1]);
+  // The running total after each leg, folded rather than accumulated into a
+  // mutated counter while the rows themselves render.
+  const rows = legs.reduce<Array<{ leg: FixedDepositProfitSchedule; cumulativeGross: number; cumulativeClient: number }>>(
+    (acc, leg) => {
+      const previous = acc[acc.length - 1];
+      acc.push({
+        leg,
+        cumulativeGross: (previous?.cumulativeGross ?? 0) + leg.total.gross_profit,
+        cumulativeClient: (previous?.cumulativeClient ?? 0) + leg.total.client_share,
+      });
+      return acc;
+    },
+    [],
+  );
+  const grandTotalGross = rows[rows.length - 1]?.cumulativeGross ?? 0;
+  const grandTotalClient = rows[rows.length - 1]?.cumulativeClient ?? 0;
+
+  return (
+    <div className="mb-4">
+      <p className="muted mt-0">
+        This placement has been rolled over {legs.length - 1} time{legs.length - 1 === 1 ? "" : "s"}.
+        Each leg earns on its own term; the running total is what the whole chain comes to.
+      </p>
+      <div className="overflow-x-auto">
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Leg</th>
+              <th>Period</th>
+              <th>State</th>
+              <th className="text-right">Gross profit (own term)</th>
+              <th className="text-right">Running gross profit</th>
+              <th className="text-right">Client share (own term)</th>
+              <th className="text-right">Running client share</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(({ leg, cumulativeGross, cumulativeClient }, index) => {
+              const isLast = index === rows.length - 1;
+              const money = (value: number) => formatMoney(value, leg.currency || "USD");
+              return (
+                <tr key={leg.order_id} className={isLast ? "font-semibold" : undefined}>
+                  <td className="whitespace-nowrap">
+                    {index === 0 ? "Original" : `Rollover ${index}`}
+                    <div className="muted font-normal">{chain[index]?.order_number}</div>
+                  </td>
+                  <td className="whitespace-nowrap">
+                    {formatDate(leg.placement_date)} → {formatDate(leg.maturity_date)}
+                  </td>
+                  <td>
+                    {isLast && lastOpen ? (
+                      <Pill tone="green">Open</Pill>
+                    ) : (
+                      <Pill tone="blue">Rolled over</Pill>
+                    )}
+                  </td>
+                  <td className="text-right whitespace-nowrap">{money(leg.total.gross_profit)}</td>
+                  <td className="text-right whitespace-nowrap">{money(cumulativeGross)}</td>
+                  <td className="text-right whitespace-nowrap">{money(leg.total.client_share)}</td>
+                  <td className="text-right whitespace-nowrap">{money(cumulativeClient)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="muted mb-0 mt-2">
+        {lastOpen ? (
+          <>
+            <b>Projected total to the current leg&rsquo;s maturity:</b>{" "}
+            {formatMoney(grandTotalGross, legs[legs.length - 1]?.currency || "USD")} gross,{" "}
+            {formatMoney(grandTotalClient, legs[legs.length - 1]?.currency || "USD")} to the client —
+            assuming the open leg runs its full term without a further rollover.
+          </>
+        ) : (
+          <>
+            <b>Realised total over every leg:</b>{" "}
+            {formatMoney(grandTotalGross, legs[legs.length - 1]?.currency || "USD")} gross,{" "}
+            {formatMoney(grandTotalClient, legs[legs.length - 1]?.currency || "USD")} to the client.
+          </>
+        )}
+      </p>
+    </div>
   );
 }
 
@@ -794,12 +938,20 @@ function useLoaded<T>(load: () => Promise<T>, open: boolean, reloadKey: unknown 
 export function DepositProfitScheduleButton({
   orderID,
   name,
+  chain,
   label = "Profit schedule",
   className = "btn-secondary !py-1 !px-2",
 }: {
   orderID: string;
   /** What the placement is called, for the dialog's heading. */
   name: string;
+  /**
+   * Every leg this placement has ever gone through, oldest first, orderID's
+   * own row included — see lib/rollover's placementChain. Omit on a
+   * placement that was never rolled over, or where the caller has no
+   * universe to walk; the dialog then shows just this one leg, as before.
+   */
+  chain?: AssetClassPlacement[];
   label?: string;
   className?: string;
 }) {
@@ -809,7 +961,13 @@ export function DepositProfitScheduleButton({
   const [pushingPeriod, setPushingPeriod] = useState<string | null>(null);
   const [pushMessage, setPushMessage] = useState<string | null>(null);
   const [pushError, setPushError] = useState<string | null>(null);
-  const { data, error } = useLoaded(() => fetchProfitSchedule(orderID), open, reloadKey);
+  // Which leg's own schedule is on screen — defaults to the one the button
+  // was opened from, and snaps back to it each time the dialog reopens (set
+  // from the button's own click, not an effect, so opening never renders
+  // one leg's schedule and then another in the same tick).
+  const [legID, setLegID] = useState(orderID);
+
+  const { data, error } = useLoaded(() => fetchProfitSchedule(legID), open, `${legID}:${reloadKey}`);
 
   const canPush = can(PERMISSIONS.ordersCreate) && data?.status === "APPROVED";
 
@@ -821,7 +979,7 @@ export function DepositProfitScheduleButton({
     setPushingPeriod(period);
     setPushError(null);
     try {
-      const result = await pushFixedDepositProfit(orderID);
+      const result = await pushFixedDepositProfit(legID);
       setPushMessage(
         result.pushed > 0
           ? `${formatMoney(result.pushed, data?.currency || "USD")} for ${period} pushed into the portfolio's cash balance.`
@@ -845,6 +1003,7 @@ export function DepositProfitScheduleButton({
           event.stopPropagation();
           setPushMessage(null);
           setPushError(null);
+          setLegID(orderID);
           setOpen(true);
         }}
       >
@@ -861,21 +1020,145 @@ export function DepositProfitScheduleButton({
             : "Month by month over the placement's own term."
         }
       >
-        <FormError message={error || pushError} />
-        <FormSuccess message={pushMessage} />
-        {data ? (
-          <DepositProfitSchedule
-            schedule={data}
-            onPush={canPush ? onPush : undefined}
-            pushingPeriod={pushingPeriod}
-            onChanged={() => setReloadKey((key) => key + 1)}
-          />
-        ) : error ? null : (
-          <p className="muted">Working out the schedule…</p>
-        )}
+        {chain && chain.length > 1 ? (
+          <Card title="Rollover chain" action={<span className="muted">{chain.length} legs</span>}>
+            <p className="muted mt-0">
+              Every leg this placement has gone through, oldest first. Pick one to see its own
+              schedule below — the activity further down covers the whole chain.
+            </p>
+            <ChainStepper chain={chain} selectedID={legID} onSelect={setLegID} />
+          </Card>
+        ) : null}
+
+        <Card className={chain && chain.length > 1 ? "mt-3.5" : undefined} title="Schedule">
+          <FormError message={error || pushError} />
+          <FormSuccess message={pushMessage} />
+          {data ? (
+            <DepositProfitSchedule
+              schedule={data}
+              chain={chain}
+              onPush={canPush ? onPush : undefined}
+              pushingPeriod={pushingPeriod}
+              onChanged={() => setReloadKey((key) => key + 1)}
+            />
+          ) : error ? null : (
+            <p className="muted">Working out the schedule…</p>
+          )}
+        </Card>
+
+        <RecordedActivity orderID={orderID} open={open} />
       </Modal>
     </>
   );
+}
+
+/**
+ * The chain a rolled-over placement went through, each leg a button of its
+ * own — clicking one swaps the schedule below to that leg's, without
+ * closing the dialog or losing the activity feed underneath it.
+ */
+function ChainStepper({
+  chain,
+  selectedID,
+  onSelect,
+}: {
+  chain: AssetClassPlacement[];
+  selectedID: string;
+  onSelect: (orderID: string) => void;
+}) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {chain.map((leg, index) => {
+        const selected = leg.order_id === selectedID;
+        return (
+          <button
+            key={leg.order_id}
+            type="button"
+            onClick={() => onSelect(leg.order_id)}
+            className={`rounded-lg border px-3 py-2 text-left text-[12px] ${
+              selected ? "border-[var(--color-info)] bg-[#eef6fb]" : "border-line bg-transparent"
+            }`}
+          >
+            <div className="mb-1 flex items-center gap-2">
+              <span className="muted">{index === 0 ? "Original" : `Rollover ${index}`}</span>
+              {isRolledOver(leg) ? <Pill tone="blue">Rolled over</Pill> : <Pill tone="green">Open</Pill>}
+            </div>
+            <div className="font-semibold">{leg.order_number}</div>
+            <div className="muted whitespace-nowrap">
+              {formatDate(leg.placement_date)} → {formatDate(leg.maturity_date)}
+            </div>
+            <div>{formatMoney(leg.amount, leg.currency || "USD")}</div>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * The exact audit trail behind this placement and every leg it is chained
+ * to — every rollover, rate change, profit push, liquidation and reversal —
+ * so the one dialog answers both "what does it earn" and "what was done to
+ * it" without a second place to look. Fetched once per open against
+ * whichever leg the button itself was raised for: the server already
+ * resolves the whole chain from any one leg's id, so it never needs to
+ * change as a different leg is picked above.
+ */
+function RecordedActivity({ orderID, open }: { orderID: string; open: boolean }) {
+  const [events, setEvents] = useState<AuditLogEntry[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    fetchFixedDepositActivity(orderID)
+      .then((result) => {
+        if (!cancelled) {
+          setEvents(result);
+          setError(null);
+        }
+      })
+      .catch((cause) => {
+        if (!cancelled) {
+          setError(cause instanceof ApiError ? cause.message : "The placement activity could not be loaded");
+          setEvents(null);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, orderID]);
+
+  return (
+    <Card className="mt-3.5" title="Recorded activity">
+      <FormError message={error} />
+      {events === null && !error ? <p className="muted">Loading activity…</p> : null}
+      {events?.length ? (
+        <ol className="m-0 flex flex-col gap-3 pl-5">
+          {events.map((event) => (
+            <li key={event.id}>
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <strong>{event.action}</strong>
+                <time className="muted text-[11px]" dateTime={event.created_at}>
+                  {formatTimestamp(event.created_at)}
+                </time>
+              </div>
+              {event.detail ? <p className="mb-1 mt-1 text-[12px]">{event.detail}</p> : null}
+              <span className="muted text-[11px]">{event.user_name || "System"}</span>
+            </li>
+          ))}
+        </ol>
+      ) : null}
+      {events && events.length === 0 ? (
+        <p className="muted m-0">No activity has been recorded against this placement yet.</p>
+      ) : null}
+    </Card>
+  );
+}
+
+function formatTimestamp(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
 }
 
 export function ClientProfitScheduleButton({

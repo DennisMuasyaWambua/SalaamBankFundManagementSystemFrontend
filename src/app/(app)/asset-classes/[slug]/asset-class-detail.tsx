@@ -25,6 +25,7 @@ import {
   ROLLED_ONLY,
   isRolledOver,
   matchesState,
+  placementChain,
   placementUniverse,
   type PlacementState,
 } from "@/lib/rollover";
@@ -197,6 +198,14 @@ function PlacementsDetail({ summary }: { summary: AssetClassSummary }) {
   );
   const rolledOverCount = universe.filter(isRolledOver).length;
 
+  // On fixed deposits, a rollover's own leg never gets a row of its own: the
+  // register shows the chain once, under the placement it started as, and
+  // every subsequent rollover (and what each one earned) is read from the
+  // rollover chain and activity its own Profit schedule button opens. Every
+  // other class still lists every leg, unchanged.
+  const chainHeads = useMemo(() => universe.filter((row) => !row.rollover_of_order_number), [universe]);
+  const rolledOverChainCount = chainHeads.filter(isRolledOver).length;
+
   const clients = useMemo(() => {
     const seen = new Map<string, string>();
     for (const row of universe) {
@@ -260,6 +269,12 @@ function PlacementsDetail({ summary }: { summary: AssetClassSummary }) {
   const filtering =
     clientID !== ALL || custodianID !== ALL || state !== ALL_STATES || query.trim() !== "";
 
+  // What the table actually renders: every leg for every other class, but
+  // on fixed deposits only each chain's own starting placement — a rollover
+  // leg is reached by clicking it, not listed beside it.
+  const tableRows = schedulable ? filtered.filter((row) => !row.rollover_of_order_number) : filtered;
+  const tableUniverseCount = schedulable ? chainHeads.length : universe.length;
+
   return (
     <>
       <Grid cols={3}>
@@ -270,9 +285,13 @@ function PlacementsDetail({ summary }: { summary: AssetClassSummary }) {
           hint={
             filtering
               ? `${filtered.length} placement(s) shown, open money only`
-              : rolledOverCount > 0
-                ? `open, plus ${rolledOverCount} rolled over`
-                : undefined
+              : schedulable
+                ? rolledOverChainCount > 0
+                  ? `plus ${rolledOverChainCount} since rolled over at least once`
+                  : undefined
+                : rolledOverCount > 0
+                  ? `open, plus ${rolledOverCount} rolled over`
+                  : undefined
           }
         />
         <KpiCard label="Clients holding this class" value={clients.length} />
@@ -332,9 +351,23 @@ function PlacementsDetail({ summary }: { summary: AssetClassSummary }) {
       <Card
         className="mt-3.5"
         title="Placements"
-        action={sukuk ? <span className="muted">Open a sukuk to see its pricing sheet</span> : null}
+        action={
+          sukuk ? (
+            <span className="muted">Open a sukuk to see its pricing sheet</span>
+          ) : schedulable ? (
+            <span className="muted">Open a placement&rsquo;s profit schedule to see its rollover chain and activity too</span>
+          ) : null
+        }
       >
-        {rolledOverCount > 0 ? (
+        {schedulable && rolledOverChainCount > 0 ? (
+          <p className="muted mt-0">
+            A placement that has since been rolled over keeps the one row it started with, marked{" "}
+            <Pill tone="blue">Rolled over</Pill> — its Profit schedule button opens every rollover
+            it went through since, each one&rsquo;s own schedule, and the activity recorded against
+            the whole chain. The rollover legs themselves are not listed here, to avoid listing the
+            same money twice.
+          </p>
+        ) : !schedulable && rolledOverCount > 0 ? (
           <p className="muted mt-0">
             A placement that has been rolled over stays on this list, marked{" "}
             <Pill tone="blue">Rolled over</Pill> and naming what it became. It carries no amount
@@ -349,8 +382,8 @@ function PlacementsDetail({ summary }: { summary: AssetClassSummary }) {
             onChange={setQuery}
           />
           <span className="muted ml-auto">
-            {filtered.length} of {universe.length} placement
-            {universe.length === 1 ? "" : "s"}
+            {tableRows.length} of {tableUniverseCount} placement
+            {tableUniverseCount === 1 ? "" : "s"}
           </span>
         </Toolbar>
         <DataTable
@@ -360,10 +393,11 @@ function PlacementsDetail({ summary }: { summary: AssetClassSummary }) {
             sukuk,
             facility,
             specialFund,
-            rolledOverCount > 0,
+            schedulable ? rolledOverChainCount > 0 : rolledOverCount > 0,
             () => router.refresh(),
+            universe,
           )}
-          rows={filtered}
+          rows={tableRows}
           rowKey={(row) => row.order_id}
           onRowClick={sukuk ? (row) => router.push(`/sukuk/${row.order_id}`) : undefined}
           empty="No placement matches this filter."
@@ -407,6 +441,9 @@ const placementColumns = (
   /** Only worth a column of its own once something in the class has rolled. */
   showState: boolean,
   onDistributionRecorded?: () => void,
+  /** Every leg of every chain in the class — walked per row to find the
+   *  rollover chain its own Profit schedule button opens. */
+  universe?: AssetClassPlacement[],
 ): Column<AssetClassPlacement>[] => [
   { header: "Order", cell: (row) => row.order_number },
   { header: "Portfolio", cell: (row) => row.portfolio_name || shortId(row.portfolio_id) },
@@ -485,6 +522,7 @@ const placementColumns = (
             <DepositProfitScheduleButton
               orderID={row.order_id}
               name={row.counterparty || row.instrument_id}
+              chain={universe ? placementChain(row, universe) : undefined}
             />
           ),
         } satisfies Column<AssetClassPlacement>,

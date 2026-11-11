@@ -25,6 +25,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const raw = await response.text();
 
   if (!response.ok) {
+    const env = process.env.NODE_ENV ?? "development";
+    console.log(`environment running in: ${env}`);
+    console.log(`Backend URL: ${process.env.BACKEND_URL}`);
     throw new ApiError(extractMessage(raw) ?? response.statusText, response.status);
   }
 

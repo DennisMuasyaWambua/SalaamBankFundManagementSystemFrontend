@@ -1,8 +1,11 @@
 import "server-only";
 
 /** Server-side caller for the Go service. Never imported by client components. */
+const env = process.env.NODE_ENV ?? "development";
+console.log(`environment running in: ${env}`);
 
 export const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:8080";
+
 
 export interface BackendResponse {
   status: number;

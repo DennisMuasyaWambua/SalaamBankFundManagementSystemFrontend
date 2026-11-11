@@ -41,3 +41,38 @@ export function placementUniverse(
     (b.placement_date ?? "").localeCompare(a.placement_date ?? ""),
   );
 }
+
+/**
+ * Every leg a placement has ever gone through, oldest first — the original
+ * deposit and every rollover it became, ending at whichever leg is still
+ * open (or the last matured one, if none is). `rollover_of_order_number`
+ * and `rolled_into_order_number` are the only links between legs; the
+ * universe already carries both the open and the matured rows, so the
+ * whole chain is walked from what the page already has — no extra fetch.
+ */
+export function placementChain(
+  row: AssetClassPlacement,
+  universe: AssetClassPlacement[],
+): AssetClassPlacement[] {
+  const byNumber = new Map(universe.map((placement) => [placement.order_number, placement]));
+
+  const chain: AssetClassPlacement[] = [row];
+
+  let cursor = row;
+  while (cursor.rollover_of_order_number) {
+    const prior = byNumber.get(cursor.rollover_of_order_number);
+    if (!prior || chain.includes(prior)) break;
+    chain.unshift(prior);
+    cursor = prior;
+  }
+
+  cursor = row;
+  while (cursor.rolled_into_order_number) {
+    const next = byNumber.get(cursor.rolled_into_order_number);
+    if (!next || chain.includes(next)) break;
+    chain.push(next);
+    cursor = next;
+  }
+
+  return chain;
+}

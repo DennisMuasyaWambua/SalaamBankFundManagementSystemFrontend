@@ -2936,6 +2936,7 @@ export interface PropertyDocumentRow extends OrderDocument {
 /** GET /api/audit */
 export interface AuditLogEntry {
   id: string;
+  entity_id?: string;
   user_id?: number | null;
   user_name: string;
   module: string;
