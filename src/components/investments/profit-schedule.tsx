@@ -426,7 +426,9 @@ export function DepositProfitSchedule({
 
       <Card className="mt-3.5" title="How the profit is worked out">
         <TermsNote terms={schedule.terms} currency={schedule.currency} />
-        {chain && chain.length > 1 ? <ChainProfitTable chain={chain} /> : null}
+        {chain && chain.length > 1 ? (
+          <ChainProfitTable chain={chain} onPushed={onChanged} />
+        ) : null}
         {canRenegotiate ? (
           <RateChangeEditor
             orderID={schedule.order_id}
@@ -456,9 +458,24 @@ export function DepositProfitSchedule({
  * last leg, if still open, has not — so the final row says the running
  * total up to it is still a projection, not booked yet in full.
  */
-function ChainProfitTable({ chain }: { chain: AssetClassPlacement[] }) {
+function ChainProfitTable({
+  chain,
+  onPushed,
+}: {
+  chain: AssetClassPlacement[];
+  /** Called once a push from this table lands, so the caller can reload
+   *  whichever leg's own schedule it has open below. */
+  onPushed?: () => void;
+}) {
+  const { can } = useAuth();
   const [legs, setLegs] = useState<FixedDepositProfitSchedule[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [pushingLegID, setPushingLegID] = useState<string | null>(null);
+  const [pushError, setPushError] = useState<string | null>(null);
+  // Bumped after a push, so the chain's own figures (and whether a leg still
+  // reads pending) reload without waiting for whatever caused the chain
+  // prop itself to change.
+  const [reloadToken, setReloadToken] = useState(0);
   // A stable fingerprint of which legs to fetch — the chain array itself is
   // rebuilt fresh on every render of the caller, which would otherwise
   // refetch on every keystroke elsewhere on the page while this is open.
@@ -487,26 +504,57 @@ function ChainProfitTable({ chain }: { chain: AssetClassPlacement[] }) {
     // chainKey is what actually decides whether to refetch; chain is read
     // fresh from the closure each time it fires.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chainKey]);
+  }, [chainKey, reloadToken]);
+
+  // Only the chain's own open leg can ever be pushed — a matured leg is no
+  // longer Approved, and the server refuses a push against one outright.
+  // See PushFixedDepositProfit on the Go side.
+  async function push(legOrderID: string) {
+    setPushingLegID(legOrderID);
+    setPushError(null);
+    try {
+      await pushFixedDepositProfit(legOrderID);
+      setReloadToken((token) => token + 1);
+      onPushed?.();
+    } catch (cause) {
+      setPushError(cause instanceof ApiError ? cause.message : "The profit could not be pushed");
+    } finally {
+      setPushingLegID(null);
+    }
+  }
 
   if (error) return <FormError message={error} />;
   if (!legs) return <p className="muted">Working out the chain&rsquo;s profit…</p>;
 
   const lastOpen = !isRolledOver(chain[chain.length - 1]);
   // The running total after each leg, folded rather than accumulated into a
-  // mutated counter while the rows themselves render.
-  const rows = legs.reduce<Array<{ leg: FixedDepositProfitSchedule; cumulativeGross: number; cumulativeClient: number }>>(
-    (acc, leg) => {
-      const previous = acc[acc.length - 1];
-      acc.push({
-        leg,
-        cumulativeGross: (previous?.cumulativeGross ?? 0) + leg.total.gross_profit,
-        cumulativeClient: (previous?.cumulativeClient ?? 0) + leg.total.client_share,
-      });
-      return acc;
-    },
-    [],
-  );
+  // mutated counter while the rows themselves render. A matured leg is
+  // always pushed in full the moment it is rolled over — see
+  // postFixedDepositProfitReceived on the Go side — so its own target is
+  // its whole-term receivable; the chain's still-open leg has only ever
+  // been pushed up to whatever has actually elapsed, so its target is what
+  // is receivable to date, not its full projected term.
+  const rows = legs.reduce<
+    Array<{
+      leg: FixedDepositProfitSchedule;
+      cumulativeGross: number;
+      cumulativeClient: number;
+      pendingPush: number;
+    }>
+  >((acc, leg, index) => {
+    const previous = acc[acc.length - 1];
+    const isOpenLeg = index === legs.length - 1 && lastOpen;
+    const targetReceivable = isOpenLeg
+      ? leg.earned_to_date.amount_receivable
+      : leg.total.amount_receivable;
+    acc.push({
+      leg,
+      cumulativeGross: (previous?.cumulativeGross ?? 0) + leg.total.gross_profit,
+      cumulativeClient: (previous?.cumulativeClient ?? 0) + leg.total.client_share,
+      pendingPush: Math.max(0, Math.round((targetReceivable - leg.profit_received_to_date) * 100) / 100),
+    });
+    return acc;
+  }, []);
   const grandTotalGross = rows[rows.length - 1]?.cumulativeGross ?? 0;
   const grandTotalClient = rows[rows.length - 1]?.cumulativeClient ?? 0;
 
@@ -515,7 +563,13 @@ function ChainProfitTable({ chain }: { chain: AssetClassPlacement[] }) {
       <p className="muted mt-0">
         This placement has been rolled over {legs.length - 1} time{legs.length - 1 === 1 ? "" : "s"}.
         Each leg earns on its own term; the running total is what the whole chain comes to.
+        &ldquo;Posted&rdquo; is whether that leg&rsquo;s profit has actually reached the portfolio&rsquo;s
+        cash balance — a matured leg is pushed in full the moment it is rolled over, so it should
+        always read posted; the chain&rsquo;s open leg only shows posted once every month that has
+        elapsed so far has been pushed. Push it here, or from the month it is due in the schedule
+        below.
       </p>
+      <FormError message={pushError} />
       <div className="overflow-x-auto">
         <table className="table">
           <thead>
@@ -523,6 +577,7 @@ function ChainProfitTable({ chain }: { chain: AssetClassPlacement[] }) {
               <th>Leg</th>
               <th>Period</th>
               <th>State</th>
+              <th>Posted</th>
               <th className="text-right">Gross profit (own term)</th>
               <th className="text-right">Running gross profit</th>
               <th className="text-right">Client share (own term)</th>
@@ -530,7 +585,7 @@ function ChainProfitTable({ chain }: { chain: AssetClassPlacement[] }) {
             </tr>
           </thead>
           <tbody>
-            {rows.map(({ leg, cumulativeGross, cumulativeClient }, index) => {
+            {rows.map(({ leg, cumulativeGross, cumulativeClient, pendingPush }, index) => {
               const isLast = index === rows.length - 1;
               const money = (value: number) => formatMoney(value, leg.currency || "USD");
               return (
@@ -547,6 +602,37 @@ function ChainProfitTable({ chain }: { chain: AssetClassPlacement[] }) {
                       <Pill tone="green">Open</Pill>
                     ) : (
                       <Pill tone="blue">Rolled over</Pill>
+                    )}
+                  </td>
+                  <td className="whitespace-nowrap">
+                    {pendingPush <= 0 ? (
+                      <Pill tone="green">Posted in full</Pill>
+                    ) : (
+                      <span className="inline-flex flex-col gap-0.5">
+                        <span className="flex items-center gap-1.5">
+                          <Pill tone="amber">Pending push</Pill>
+                          {isLast && lastOpen && can(PERMISSIONS.ordersCreate) ? (
+                            <button
+                              type="button"
+                              className="btn-secondary !py-0.5 !px-1.5 !text-[10px]"
+                              disabled={pushingLegID === leg.order_id}
+                              onClick={() => void push(leg.order_id)}
+                            >
+                              {pushingLegID === leg.order_id ? "Pushing…" : "Push"}
+                            </button>
+                          ) : null}
+                        </span>
+                        <span
+                          className="muted text-[10px]"
+                          title={
+                            isLast && lastOpen
+                              ? "Not yet credited to cash for every month that has elapsed so far"
+                              : "This leg matured without its full profit reaching cash — check the push history"
+                          }
+                        >
+                          {money(pendingPush)} unpushed
+                        </span>
+                      </span>
                     )}
                   </td>
                   <td className="text-right whitespace-nowrap">{money(leg.total.gross_profit)}</td>
