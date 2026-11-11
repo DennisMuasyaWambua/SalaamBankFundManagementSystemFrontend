@@ -3987,6 +3987,202 @@ export interface CMAReportView extends CMAReport {
   prior_figures?: CMAReportFigures | null;
 }
 
+/* ---- Model portfolios, drift and rebalancing -----------------------------
+   The guide's §3: "Model portfolios, drift per client, rebalancing across
+   many portfolios", and its glossary: rebalancing is "trading a portfolio
+   back to its target allocation or model".
+
+   A model is a target allocation many mandates follow. A mandate following
+   none is measured against its own approved allocation version instead —
+   `target_source` says which, since a list mixes the two. */
+
+export type ModelPortfolioStatus = "DRAFT" | "ACTIVE" | "RETIRED";
+
+export interface ModelAllocationLine {
+  id: string;
+  model_id: string;
+  asset_class_id: string;
+  asset_class?: AssetClass;
+  target_pct: number;
+  min_pct: number;
+  max_pct: number;
+}
+
+export interface ModelPortfolio {
+  id: string;
+  code: string;
+  name: string;
+  description: string;
+  risk_tolerance: string;
+  /** How far a holding may sit from target before the model asks for it back. */
+  drift_tolerance_pct: number;
+  status: ModelPortfolioStatus;
+  created_by_user_id: number;
+  approved_by_user_id?: number | null;
+  approved_at?: string | null;
+  lines?: ModelAllocationLine[];
+}
+
+export type DriftTargetSource = "MODEL" | "ALLOCATION" | "NONE";
+
+export interface DriftLine {
+  asset_class_id?: string;
+  asset_class_name: string;
+  target_pct: number;
+  actual_pct: number;
+  /** Actual less target. Negative is underweight. */
+  drift_pct: number;
+  min_pct: number;
+  max_pct: number;
+  outside_band: boolean;
+  /** Held, but the target names this class nowhere — so the target is none. */
+  off_model: boolean;
+  actual_value: number;
+  target_value: number;
+  /** What would close the gap: positive is a buy. */
+  trade_value: number;
+}
+
+export interface PortfolioDrift {
+  portfolio_id: string;
+  portfolio_name: string;
+  client_id?: string;
+  client_name?: string;
+  target_source: DriftTargetSource;
+  model_id?: string;
+  model_code?: string;
+  currency: string;
+  total_value: number;
+  lines: DriftLine[];
+  max_drift_pct: number;
+  lines_outside_band: number;
+  needs_rebalancing: boolean;
+  note?: string;
+}
+
+export interface RebalanceLine {
+  portfolio_id: string;
+  portfolio_name: string;
+  client_name?: string;
+  asset_class_id?: string;
+  asset_class_name: string;
+  side: "BUY" | "SELL";
+  amount: number;
+  currency: string;
+  actual_pct: number;
+  target_pct: number;
+  drift_pct: number;
+}
+
+export interface RebalanceSkip {
+  portfolio_id: string;
+  portfolio_name: string;
+  reason: string;
+}
+
+export interface RebalanceProposal {
+  model_id?: string;
+  model_code?: string;
+  portfolios_considered: number;
+  portfolios_proposed: number;
+  currency: string;
+  /** These net to nothing when every line is included — rebalancing
+   *  reallocates a fixed pot rather than adding to it. */
+  total_buy: number;
+  total_sell: number;
+  lines: RebalanceLine[];
+  skipped?: RebalanceSkip[];
+}
+
+/* ---- Performance ---------------------------------------------------------
+   The guide (§6) requires two returns and says why: time-weighted compares
+   the manager against the benchmark because it removes the effect of client
+   deposits and withdrawals, money-weighted shows the client's own
+   experience. It also requires both formulas be confirmed with the business
+   before they are built — which is why every result carries the convention
+   it was computed on, for the screen to show rather than hide.
+
+   The three return fields are nullable on purpose: a window that cannot
+   carry a return says so, with a reason in `warnings`, rather than
+   reporting zero. */
+
+export interface PerformanceSubPeriod {
+  from: string;
+  to: string;
+  opening_value: number;
+  closing_value: number;
+  net_flow: number;
+  return_pct: number;
+}
+
+export interface BenchmarkComparison {
+  benchmark_id: string;
+  benchmark_code: string;
+  benchmark_name: string;
+  opening_level: number;
+  closing_level: number;
+  return_pct: number;
+  /** Time-weighted return less the benchmark's — measured against TWR, since
+   *  the benchmark has no client money in it to remove. */
+  excess_pct: number;
+}
+
+export interface PortfolioPerformance {
+  portfolio_id: string;
+  portfolio_name?: string;
+  client_id?: string;
+  client_name?: string;
+
+  from: string;
+  to: string;
+  currency: string;
+
+  opening_value: number;
+  closing_value: number;
+  deposits: number;
+  withdrawals: number;
+  net_flows: number;
+  gain_loss: number;
+
+  /** Null where the window cannot carry the figure — never silently zero. */
+  twr_pct: number | null;
+  twr_annualised_pct: number | null;
+  mwr_pct: number | null;
+
+  benchmark?: BenchmarkComparison;
+  sub_periods: PerformanceSubPeriod[];
+
+  valuation_points: number;
+  draft_points: number;
+
+  twr_basis: string;
+  mwr_basis: string;
+  warnings: string[];
+}
+
+/* ---- The suitability matrix ---------------------------------------------
+   Conduct of Business reg 4 asks that suitability be checked and documented
+   for each discretionary transaction, and the guide (§6) asks that the rules
+   behind it be held as data rather than code. This is that data: one cell
+   per risk tolerance and instrument type, saying whether a client of that
+   tolerance may be sold that kind of instrument at all.
+
+   Read by every pre-trade check — see services/pre_trade.go, which is what
+   actually enforces a cell. */
+
+export type SuitabilityOutcome = "PASS" | "WARN" | "BLOCK";
+
+export interface SuitabilityRule {
+  /** "Conservative", "Moderate", "Aggressive" — as the client file spells it. */
+  risk_tolerance: string;
+  /** CA/FD/UT/SK/EQ/PR, the same abbreviations the security master uses. */
+  instrument_type: string;
+  outcome: SuitabilityOutcome;
+  notes: string;
+  updated_by_name: string;
+  updated_at: string;
+}
+
 /* ---- Contract notes and settlements -------------------------------------
    Conduct of Business reg 14: a contract note confirms an executed trade to
    the client and must not be issued later than the end of the next trading

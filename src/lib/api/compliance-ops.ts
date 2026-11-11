@@ -12,6 +12,8 @@ import type {
   MandateSweepReport,
   Reconciliation,
   ReconciliationBreak,
+  SuitabilityOutcome,
+  SuitabilityRule,
 } from "@/lib/types";
 
 /**
@@ -302,5 +304,31 @@ export function reviewMandateBreach(id: string, status: string, note: string) {
   return api.post<MandateBreach>(
     APP_ROUTES.proxy(BACKEND_ROUTES.mandateRules.reviewBreach(id)),
     { status, note },
+  );
+}
+
+/* ---- The suitability matrix --------------------------------------------
+   What a client of a given risk tolerance may be sold at all. Read by every
+   pre-trade check (services/pre_trade.go), which is what actually enforces
+   a cell — this is only where the rules are kept. */
+
+/** GET /api/compliance/suitability-matrix */
+export function listSuitabilityMatrix() {
+  return api.get<SuitabilityRule[]>(APP_ROUTES.proxy(BACKEND_ROUTES.suitability.matrix));
+}
+
+/** PUT /api/compliance/suitability-matrix/{riskTolerance}/{instrumentType}
+ *
+ *  Audited with the old and new outcome: widening a cell from BLOCK to PASS
+ *  is how an unsuitable instrument starts reaching clients it should not, so
+ *  the change is recorded as a decision rather than a setting. */
+export function setSuitabilityCell(
+  riskTolerance: string,
+  instrumentType: string,
+  payload: { outcome: SuitabilityOutcome; notes?: string },
+) {
+  return api.put<SuitabilityRule>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.suitability.cell(riskTolerance, instrumentType)),
+    payload,
   );
 }

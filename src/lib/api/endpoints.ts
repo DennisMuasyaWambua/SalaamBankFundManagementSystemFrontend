@@ -555,11 +555,39 @@ export const BACKEND_ROUTES = {
     evaluate: (portfolioId: string) =>
       `/api/portfolios/${portfolioId}/mandate`, // mandate_rules:read
   },
+  // What a client of a given risk tolerance may be sold at all — the rules
+  // behind reg 4's suitability check, held as data rather than code.
+  suitability: {
+    matrix: "/api/compliance/suitability-matrix", // suitability_matrix:read
+    cell: (riskTolerance: string, instrumentType: string) =>
+      `/api/compliance/suitability-matrix/${encodeURIComponent(riskTolerance)}/${encodeURIComponent(instrumentType)}`, // suitability_matrix:write
+  },
   benchmarks: {
     list: "/api/benchmarks", // prices:read
     create: "/api/benchmarks", // prices:write
     deactivate: (id: string) => `/api/benchmarks/${id}`, // prices:write
     levels: (id: string) => `/api/benchmarks/${id}/levels`, // prices:read
+  },
+  // Model portfolios, drift and rebalancing. Nothing here places an order:
+  // a model is stated at asset-class level, and which instrument to trade
+  // is a dealer's decision taken on the orders screen.
+  models: {
+    list: (query?: string) => `/api/models${query ? `?${query}` : ""}`, // portfolios:read
+    create: "/api/models", // portfolios:write
+    detail: (id: string) => `/api/models/${id}`, // portfolios:read
+    allocation: (id: string) => `/api/models/${id}/allocation`, // portfolios:write
+    approve: (id: string) => `/api/models/${id}/approve`, // portfolios:partial_approve
+    retire: (id: string) => `/api/models/${id}/retire`, // portfolios:partial_approve
+    drift: (query?: string) => `/api/models/drift${query ? `?${query}` : ""}`, // portfolios:read
+    rebalance: (query?: string) =>
+      `/api/models/rebalance${query ? `?${query}` : ""}`, // portfolios:read
+    assign: (portfolioID: string) =>
+      `/api/portfolios/${portfolioID}/model`, // portfolios:allocate
+  },
+  // What a mandate actually returned, against the index it is measured on.
+  performance: {
+    portfolio: (portfolioID: string, query?: string) =>
+      `/api/performance/portfolios/${portfolioID}${query ? `?${query}` : ""}`, // reports:generate
   },
   issuers: {
     list: "/api/issuers", // securities:read
@@ -765,6 +793,10 @@ export const PERMISSIONS = {
   // reviewing a breach is the risk desk's judgement.
   mandateRulesRead: "mandate_rules:read",
   mandateRulesWrite: "mandate_rules:write",
+  // What a client of a given risk tolerance may be sold at all — read by
+  // every pre-trade check, so widening a cell is its own grant.
+  suitabilityMatrixRead: "suitability_matrix:read",
+  suitabilityMatrixWrite: "suitability_matrix:write",
   mandateBreachReview: "mandate_rules:review",
 
   // The fee schedules, and the accrual that makes a fee a liability as it is

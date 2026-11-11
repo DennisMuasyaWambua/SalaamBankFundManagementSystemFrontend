@@ -190,13 +190,16 @@ export const NAVIGATION: NavSection[] = [
         permission: PERMISSIONS.portfoliosRead,
         phase: "P2",
       },
+      // Model portfolios, drift per mandate, and what it would take to
+      // trade them back. The proposal is arithmetic, not an instruction:
+      // no order is raised here, because which instrument to trade is a
+      // dealer's decision taken on Orders & Trading.
       {
         label: "Models & Rebalancing",
         href: "/models",
         icon: "⇶",
         permission: PERMISSIONS.portfoliosRead,
         phase: "P6",
-        planned: true,
       },
       {
         label: "Orders & Trading",
@@ -251,13 +254,16 @@ export const NAVIGATION: NavSection[] = [
         permission: PERMISSIONS.valuationRead,
         phase: "P4",
       },
+      // Time-weighted and money-weighted returns against the benchmark.
+      // Attribution proper — allocation against selection — is not built:
+      // the guide names the screen for it but specifies no formula, and §6
+      // is explicit that these are agreed with a worked example first.
       {
         label: "Performance & Attribution",
         href: "/performance",
         icon: "◭",
         permission: PERMISSIONS.reportsGenerate,
         phase: "P7",
-        planned: true,
       },
     ],
   },
@@ -439,13 +445,16 @@ export const NAVIGATION: NavSection[] = [
         permission: PERMISSIONS.calendarRead,
         phase: "P1",
       },
+      // Gated on suitability_matrix:read, which is what the screen's own
+      // content needs — not admin:users. A compliance officer who may read
+      // the suitability rules should reach this without being an
+      // administrator, the same reasoning Reference Data & Calendars runs on.
       {
         label: "Rules & Configuration",
         href: "/rules",
         icon: "⚒",
-        permission: PERMISSIONS.adminUsers,
+        permission: PERMISSIONS.suitabilityMatrixRead,
         phase: "P2",
-        planned: true,
       },
     ],
   },
