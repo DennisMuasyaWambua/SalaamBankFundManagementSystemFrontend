@@ -84,31 +84,31 @@ const PHASE_TONE: Record<string, string> = {
  * neither is one of the firm's own screens, which the guide never listed —
  * see config/navigation.ts.
  */
-function NavBadges({ item }: { item: NavItem }) {
-  if (!item.cma && !item.phase) return null;
-  return (
-    <span className="ml-auto flex shrink-0 items-center gap-1">
-      {item.cma ? (
-        <span
-          className="rounded bg-[#b23a63] px-1 py-px text-[8px] font-semibold tracking-wide text-white"
-          title="Driven by a Capital Markets Authority regulation"
-        >
-          CMA
-        </span>
-      ) : null}
-      {item.phase ? (
-        <span
-          className={`rounded px-1 py-px text-[8px] font-semibold tracking-wide text-white ${
-            PHASE_TONE[item.phase] ?? "bg-white/20"
-          }`}
-          title={`Phase ${item.phase.replace(/^P/, "")} of the guide's build order`}
-        >
-          {item.phase}
-        </span>
-      ) : null}
-    </span>
-  );
-}
+  // function NavBadges({ item }: { item: NavItem }) {
+  //   if (!item.cma && !item.phase) return null;
+  //   return (
+  //     <span className="ml-auto flex shrink-0 items-center gap-1">
+  //       {item.cma ? (
+  //         <span
+  //           className="rounded bg-[#b23a63] px-1 py-px text-[8px] font-semibold tracking-wide text-white"
+  //           title="Driven by a Capital Markets Authority regulation"                                      
+  //         >
+  //           CMA
+  //         </span>
+  //       ) : null}
+  //       {item.phase ? (
+  //         <span
+  //           className={`rounded px-1 py-px text-[8px] font-semibold tracking-wide text-white ${
+  //             PHASE_TONE[item.phase] ?? "bg-white/20"
+  //           }`}
+  //           title={`Phase ${item.phase.replace(/^P/, "")} of the guide's build order`}
+  //         >
+  //           {item.phase}
+  //         </span>
+  //       ) : null}
+  //     </span>
+  //   );
+  // }
 
 /** A nav row, with its own sub-dropdown when it has one — expanded by
  *  default whenever the current page is the item itself or one of its
@@ -133,7 +133,7 @@ function NavLink({ item, pathname }: { item: NavItem; pathname: string }) {
           {item.icon}
         </span>
         <span className="min-w-0 flex-1">{item.label}</span>
-        <NavBadges item={item} />
+        {/* <NavBadges item={item} /> */}
       </span>
     );
   }
@@ -145,7 +145,7 @@ function NavLink({ item, pathname }: { item: NavItem; pathname: string }) {
           {item.icon}
         </span>
         <span className="min-w-0 flex-1">{item.label}</span>
-        <NavBadges item={item} />
+        {/* <NavBadges item={item} /> */}
       </Link>
     );
   }
@@ -162,7 +162,7 @@ function NavLink({ item, pathname }: { item: NavItem; pathname: string }) {
             {item.icon}
           </span>
           <span className="min-w-0 flex-1">{item.label}</span>
-          <NavBadges item={item} />
+          {/* <NavBadges item={item} /> */}
         </Link>
         <button
           type="button"
