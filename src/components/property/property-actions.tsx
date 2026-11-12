@@ -17,6 +17,7 @@ import {
   createTenant,
   receiveRentPayment,
   recordValuation,
+  updateProperty,
   uploadPropertyDocument,
 } from "@/lib/api/property";
 import { useAuth } from "@/lib/auth/auth-context";
@@ -287,12 +288,15 @@ export function AddPropertyAction({
 
   const acquisitionValue = toAmount(acquisition) ?? 0;
   const otherExpensesValue = toAmount(otherExpenses) ?? 0;
-  // What the asset is actually carried at: the price paid plus whatever it
-  // cost to get it onto the register (legal fees, stamp duty, agency fees…).
+  // Other costs are capital spent getting the asset onto the register
+  // (legal fees, stamp duty, agency fees) — tracked for the AUM a reader
+  // sees, but the valuation comparison below is struck against the
+  // acquisition value alone, net of those costs.
   const totalAum = round2(acquisitionValue + otherExpensesValue);
   const currentValue = toAmount(current) ?? 0;
   const areaValue = toAmount(lettableArea) ?? 0;
-  const movement = totalAum > 0 ? ((currentValue - totalAum) / totalAum) * 100 : 0;
+  const movement =
+    acquisitionValue > 0 ? ((currentValue - acquisitionValue) / acquisitionValue) * 100 : 0;
   const cm = (value: number) => formatMoney(value, currency);
 
   // Only properties held in the same currency are added up: a total struck
@@ -304,12 +308,12 @@ export function AddPropertyAction({
   const checks: Array<[boolean, string]> = [
     [
       Boolean(name.trim() && location.trim() && acquisitionDate) &&
-        totalAum > 0 &&
+        acquisitionValue > 0 &&
         currentValue > 0,
       "Required details are complete",
     ],
     [
-      totalAum === 0 || Math.abs(movement) < 20,
+      acquisitionValue === 0 || Math.abs(movement) < 20,
       Math.abs(movement) < 20
         ? "Market value is within 20% of the acquisition value"
         : `Market value differs from the acquisition value by ${Math.abs(movement).toFixed(0)}%. Confirm it against the valuation report`,
@@ -362,7 +366,7 @@ export function AddPropertyAction({
         lettable_area_sqft: areaValue,
         acquisition_date: acquisitionDate,
         currency,
-        acquisition_value: totalAum,
+        acquisition_value: acquisitionValue,
         held_by: heldBy,
         portfolio_id: portfolioID || undefined,
         current_value: currentValue,
@@ -628,6 +632,10 @@ export function AddPropertyAction({
                 </div>
               </div>
               <div className="flex justify-between gap-2 mt-3 text-[11px]">
+                <span className="muted">Acquisition value</span>
+                <b>{cm(acquisitionValue)}</b>
+              </div>
+              <div className="flex justify-between gap-2 text-[11px]">
                 <span className="muted">Total AUM</span>
                 <b>{cm(totalAum)}</b>
               </div>
@@ -643,7 +651,7 @@ export function AddPropertyAction({
                 <span className="muted">Next valuation</span>
                 <b>{nextValuation || "Not set"}</b>
               </div>
-              {currentValue > 0 && totalAum > 0 && Math.abs(movement) >= 20 ? (
+              {currentValue > 0 && acquisitionValue > 0 && Math.abs(movement) >= 20 ? (
                 <p className="muted mt-2">
                   Movement above 20%: confirm it against the valuation report.
                 </p>
@@ -656,7 +664,7 @@ export function AddPropertyAction({
           <div className="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
             <div>
               <Grid cols={3}>
-                <KpiCard label="Total AUM" value={cm(totalAum)} />
+                <KpiCard label="Acquisition value" value={cm(acquisitionValue)} />
                 <KpiCard label="Market value" value={cm(currentValue)} />
                 <KpiCard
                   label="Value vs acquisition"
@@ -715,7 +723,7 @@ export function AddPropertyAction({
                 <Impact
                   label={`Acquisition value (${currency})`}
                   from={cm(bookAcquisition)}
-                  to={cm(bookAcquisition + totalAum)}
+                  to={cm(bookAcquisition + acquisitionValue)}
                 />
                 <Impact
                   label={`Market value (${currency})`}
@@ -740,6 +748,176 @@ export function AddPropertyAction({
             </div>
           </div>
         ) : null}
+
+        <FormError message={error} />
+      </Modal>
+    </>
+  );
+}
+
+/* ---- Edit Property ----
+   Corrects the register's own details on a property already on file — name,
+   location, type, title number, lettable area, acquisition date/value/
+   currency, who holds it and which portfolio it is allocated to. What the
+   property is currently worth stays out of reach here: that moves only
+   through Add Valuation, which keeps its own history of why. */
+
+export function EditPropertyAction({
+  property,
+  portfolios = [],
+}: {
+  property: PropertyRow;
+  portfolios?: Array<{ id: string; name: string }>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState(property.name);
+  const [type, setType] = useState<string>(property.type || PROPERTY_TYPES[0]);
+  const [location, setLocation] = useState(property.location);
+  const [titleNumber, setTitleNumber] = useState(property.title_number || "");
+  const [lettableArea, setLettableArea] = useState(String(property.lettable_area_sqft || ""));
+  const [acquisitionDate, setAcquisitionDate] = useState(property.acquisition_date || today());
+  const [currency, setCurrency] = useState(property.currency || PROPERTY_CURRENCIES[0]);
+  const [acquisition, setAcquisition] = useState(String(property.acquisition_value || ""));
+  const [heldBy, setHeldBy] = useState<string>(property.held_by || PROPERTY_HOLDINGS[0]);
+  const [portfolioID, setPortfolioID] = useState(property.portfolio_id || "");
+
+  const { error, setError, pending, save } = useSave(() => setOpen(false));
+
+  const acquisitionValue = toAmount(acquisition) ?? 0;
+  const areaValue = toAmount(lettableArea) ?? 0;
+
+  function reset() {
+    setName(property.name);
+    setType(property.type || PROPERTY_TYPES[0]);
+    setLocation(property.location);
+    setTitleNumber(property.title_number || "");
+    setLettableArea(String(property.lettable_area_sqft || ""));
+    setAcquisitionDate(property.acquisition_date || today());
+    setCurrency(property.currency || PROPERTY_CURRENCIES[0]);
+    setAcquisition(String(property.acquisition_value || ""));
+    setHeldBy(property.held_by || PROPERTY_HOLDINGS[0]);
+    setPortfolioID(property.portfolio_id || "");
+    setError(null);
+  }
+
+  function submit() {
+    if (!name.trim()) return setError("Enter the property name.");
+    if (!location.trim()) return setError("Enter the location.");
+    if (!acquisitionDate) return setError("Select the acquisition date.");
+    if (acquisitionValue <= 0) return setError("Enter the acquisition value.");
+    void save(() =>
+      updateProperty(property.id, {
+        name: name.trim(),
+        type,
+        location: location.trim(),
+        title_number: titleNumber.trim() || undefined,
+        lettable_area_sqft: areaValue,
+        acquisition_date: acquisitionDate,
+        currency,
+        acquisition_value: acquisitionValue,
+        held_by: heldBy,
+        portfolio_id: portfolioID || undefined,
+      }),
+    );
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        className="btn-secondary !py-1 !px-2"
+        onClick={(event) => {
+          event.stopPropagation();
+          reset();
+          setOpen(true);
+        }}
+      >
+        Edit
+      </button>
+      <Modal
+        open={open}
+        onClose={() => setOpen(false)}
+        size="wide"
+        title={`Edit Property — ${property.name}`}
+        description="Corrects the register's own details. What the property is currently worth is changed only through Add Valuation."
+        footer={<Footer onCancel={() => setOpen(false)} onSubmit={submit} pending={pending} label="Save changes" />}
+      >
+        <div className="grid grid-cols-2 gap-2 mb-4 sm:grid-cols-3 lg:grid-cols-6">
+          {PROPERTY_TYPES.map((option) => (
+            <button
+              key={option}
+              type="button"
+              aria-pressed={type === option}
+              onClick={() => setType(option)}
+              className={`flex flex-col items-center gap-1 rounded-lg border px-2 py-3 text-[11px] font-semibold cursor-pointer ${
+                type === option ? "border-gold bg-[#fdf6ec]" : "border-line bg-white"
+              }`}
+            >
+              <span className="text-xl" aria-hidden>
+                {PROPERTY_TYPE_ICONS[option]}
+              </span>
+              {option}
+            </button>
+          ))}
+        </div>
+
+        <FormGrid>
+          <Field label="Property name" full>
+            <Input required value={name} onChange={(event) => setName(event.target.value)} />
+          </Field>
+          <Field label="Location (area, city)">
+            <Input required value={location} onChange={(event) => setLocation(event.target.value)} />
+          </Field>
+          <Field label="LR / title number">
+            <Input value={titleNumber} onChange={(event) => setTitleNumber(event.target.value)} />
+          </Field>
+          <Field
+            label="Lettable area (sqft)"
+            hint="What occupancy % and a lease's vacant-area check are worked out against."
+          >
+            <CalcInput value={lettableArea} onChange={setLettableArea} placeholder="0" />
+          </Field>
+        </FormGrid>
+
+        <h4 className="mt-5 mb-2 pt-3 border-t border-line text-[11px] font-extrabold uppercase tracking-wide text-nav-2">
+          Acquisition
+        </h4>
+        <FormGrid>
+          <Field label="Acquisition date">
+            <Input
+              type="date"
+              value={acquisitionDate}
+              onChange={(event) => setAcquisitionDate(event.target.value)}
+            />
+          </Field>
+          <Field label="Currency" hint="Inherited by this property's leases, bills and valuations.">
+            <Select value={currency} onChange={(event) => setCurrency(event.target.value)}>
+              {PROPERTY_CURRENCIES.map((option) => (
+                <option key={option}>{option}</option>
+              ))}
+            </Select>
+          </Field>
+          <Field label={`Acquisition value (${currency})`} hint="A sum works too, e.g. 158683.2*129.5">
+            <CalcInput value={acquisition} onChange={setAcquisition} placeholder="0.00" />
+          </Field>
+          <Field label="Held by">
+            <Select value={heldBy} onChange={(event) => setHeldBy(event.target.value)}>
+              {PROPERTY_HOLDINGS.map((option) => (
+                <option key={option}>{option}</option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Portfolio / client" full>
+            <Select value={portfolioID} onChange={(event) => setPortfolioID(event.target.value)}>
+              <option value="">{UNALLOCATED}</option>
+              {portfolios.map((portfolio) => (
+                <option key={portfolio.id} value={portfolio.id}>
+                  {portfolio.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </FormGrid>
 
         <FormError message={error} />
       </Modal>

@@ -287,6 +287,11 @@ export const BACKEND_ROUTES = {
      *  it takes effect — a monthly rollover's own rate change. */
     rateChanges: (id: string) => `/api/orders/${id}/rate-changes`, // orders:create
     rateChange: (id: string, month: string) => `/api/orders/${id}/rate-changes/${month}`, // orders:create
+    /** Renegotiates a fixed deposit's own client/bank split, dated from the
+     *  month it takes effect — the same dated-change pattern as the rate
+     *  above and a facility's own profit split. */
+    shareChanges: (id: string) => `/api/orders/${id}/share-changes`, // orders:create
+    shareChange: (id: string, month: string) => `/api/orders/${id}/share-changes/${month}`, // orders:create
     delete: (id: string) => `/api/orders/${id}`, // orders:approve
     documents: (id: string) => `/api/orders/${id}/documents`, // orders:read / orders:create
     document: (id: string, documentID: string) =>
@@ -300,6 +305,7 @@ export const BACKEND_ROUTES = {
   property: {
     summary: "/api/property/summary", // portfolios:read
     properties: "/api/property/properties", // portfolios:read / portfolios:write
+    property: (id: string) => `/api/property/properties/${id}`, // portfolios:write
     propertyDocuments: (id: string) => `/api/property/properties/${id}/documents`, // portfolios:read / portfolios:write
     propertyDocument: (id: string, documentID: string) =>
       `/api/property/properties/${id}/documents/${documentID}`, // portfolios:write (delete)

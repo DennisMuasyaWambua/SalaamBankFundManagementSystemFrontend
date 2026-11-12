@@ -10,11 +10,13 @@ import { PERMISSIONS } from "@/lib/api/endpoints";
 import { ApiError } from "@/lib/api/http";
 import {
   addFixedDepositRateChange,
+  addFixedDepositShareChange,
   fetchClientFixedDepositSchedule,
   fetchFixedDepositActivity,
   fetchProfitSchedule,
   pushFixedDepositProfit,
   removeFixedDepositRateChange,
+  removeFixedDepositShareChange,
 } from "@/lib/api/operations";
 import { useAuth } from "@/lib/auth/auth-context";
 import { formatDate, formatMoney, formatPercent } from "@/lib/format";
@@ -358,6 +360,17 @@ function TermsNote({ terms, currency }: { terms: ProfitScheduleTerms; currency?:
           . Months before each change keep the rate they were struck at.{" "}
         </>
       ) : null}
+      {terms.share_changes && terms.share_changes.length > 0 ? (
+        <>
+          <b>Split renegotiated</b>
+          {terms.share_changes.map((change) => (
+            <span key={change.effective_from}>
+              {" · "}from {change.effective_from} client {formatPercent(change.client_share_pct, 0)}
+            </span>
+          ))}
+          . Months before each change keep the split they were struck at.{" "}
+        </>
+      ) : null}
       {terms.overridden ? (
         <Pill tone="amber">On this placement&rsquo;s own terms</Pill>
       ) : (
@@ -430,11 +443,18 @@ export function DepositProfitSchedule({
           <ChainProfitTable chain={chain} onPushed={onChanged} />
         ) : null}
         {canRenegotiate ? (
-          <RateChangeEditor
-            orderID={schedule.order_id}
-            changes={schedule.terms.rate_changes ?? []}
-            onChanged={onChanged}
-          />
+          <>
+            <RateChangeEditor
+              orderID={schedule.order_id}
+              changes={schedule.terms.rate_changes ?? []}
+              onChanged={onChanged}
+            />
+            <ShareChangeEditor
+              orderID={schedule.order_id}
+              changes={schedule.terms.share_changes ?? []}
+              onChanged={onChanged}
+            />
+          </>
         ) : null}
         <ProfitScheduleTable
           months={schedule.months}
@@ -753,6 +773,87 @@ function RateChangeEditor({
   );
 }
 
+/**
+ * Renegotiates a placement's own client/bank split, dated from the month it
+ * takes effect — the same dated-change pattern RateChangeEditor above and a
+ * facility's own profit split use. Months before the change keep the split
+ * they were struck at; nothing already scheduled or posted is restated.
+ */
+function ShareChangeEditor({
+  orderID,
+  changes,
+  onChanged,
+}: {
+  orderID: string;
+  changes: Array<{ effective_from: string; client_share_pct: number }>;
+  onChanged: () => void;
+}) {
+  const [month, setMonth] = useState(thisMonth);
+  const [share, setShare] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function run(action: () => Promise<unknown>) {
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+      onChanged();
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "The split could not be changed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function add() {
+    const value = Number(share);
+    if (!month || share.trim() === "" || !Number.isFinite(value) || value < 0 || value > 100) {
+      setError("Enter a month and a client share between 0 and 100.");
+      return;
+    }
+    void run(() => addFixedDepositShareChange(orderID, value, month)).then(() => setShare(""));
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 mb-3 text-[11px]">
+      <b>Renegotiate the split</b>
+      <span className="muted">from month</span>
+      <Input type="month" className="!w-auto" value={month} onChange={(event) => setMonth(event.target.value)} />
+      <Input
+        type="number"
+        step="0.01"
+        min={0}
+        max={100}
+        className="!w-28"
+        placeholder="Client share %"
+        value={share}
+        onChange={(event) => setShare(event.target.value)}
+      />
+      <button type="button" className="btn-secondary !py-1 !px-2" disabled={busy} onClick={add}>
+        Add
+      </button>
+      {changes.map((change) => (
+        <span key={change.effective_from} className="inline-flex items-center gap-1">
+          <Pill tone="grey">
+            From {change.effective_from} → client {formatPercent(change.client_share_pct, 0)}
+          </Pill>
+          <button
+            type="button"
+            className="text-negative border-0 bg-transparent cursor-pointer"
+            title="Remove"
+            disabled={busy}
+            onClick={() => void run(() => removeFixedDepositShareChange(orderID, change.effective_from))}
+          >
+            ×
+          </button>
+        </span>
+      ))}
+      {error ? <span className="text-negative">{error}</span> : null}
+    </div>
+  );
+}
+
 /* ---- One client, every deposit they hold ---- */
 
 export function ClientProfitSchedule({
@@ -956,11 +1057,18 @@ export function ClientProfitSchedule({
                   <div className="mt-3">
                     <TermsNote terms={deposit.terms} currency={deposit.currency} />
                     {canPush && onPushed ? (
-                      <RateChangeEditor
-                        orderID={deposit.order_id}
-                        changes={deposit.terms.rate_changes ?? []}
-                        onChanged={onPushed}
-                      />
+                      <>
+                        <RateChangeEditor
+                          orderID={deposit.order_id}
+                          changes={deposit.terms.rate_changes ?? []}
+                          onChanged={onPushed}
+                        />
+                        <ShareChangeEditor
+                          orderID={deposit.order_id}
+                          changes={deposit.terms.share_changes ?? []}
+                          onChanged={onPushed}
+                        />
+                      </>
                     ) : null}
                     <ProfitScheduleTable
                       months={deposit.months}

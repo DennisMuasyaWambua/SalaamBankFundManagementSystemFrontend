@@ -35,6 +35,27 @@ export function createProperty(payload: {
   return api.post<Property>(proxy(BACKEND_ROUTES.property.properties), payload);
 }
 
+/** Corrects the register's own details on a property already on file.
+ *  Never touches current_value, valuation_date, valuer or next_valuation —
+ *  those move only through recordValuation, which keeps its own history. */
+export function updateProperty(
+  propertyID: string,
+  payload: {
+    name: string;
+    type?: string;
+    location: string;
+    title_number?: string;
+    lettable_area_sqft?: number;
+    acquisition_date: string;
+    currency?: string;
+    acquisition_value: number;
+    held_by?: string;
+    portfolio_id?: string;
+  },
+) {
+  return api.patch<Property>(proxy(BACKEND_ROUTES.property.property(propertyID)), payload);
+}
+
 export function createTenant(payload: {
   name: string;
   contact_name?: string;

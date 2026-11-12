@@ -290,6 +290,25 @@ export function removeFixedDepositRateChange(orderID: string, month: string) {
   return api.delete<Order>(APP_ROUTES.proxy(BACKEND_ROUTES.orders.rateChange(orderID, month)));
 }
 
+/**
+ * Renegotiates a fixed deposit's own client/bank split, dated from the month
+ * it takes effect (YYYY-MM) — the same dated-change pattern a facility's own
+ * profit split uses. Months before the change keep the split they were
+ * struck at; nothing already scheduled or posted is restated.
+ */
+export function addFixedDepositShareChange(orderID: string, clientSharePct: number, effectiveFrom: string) {
+  return api.post<Order>(APP_ROUTES.proxy(BACKEND_ROUTES.orders.shareChanges(orderID)), {
+    client_share_pct: clientSharePct,
+    effective_from: effectiveFrom,
+  });
+}
+
+/** Drops one dated split change; that month onward reverts to the split in
+ *  force immediately before it. */
+export function removeFixedDepositShareChange(orderID: string, month: string) {
+  return api.delete<Order>(APP_ROUTES.proxy(BACKEND_ROUTES.orders.shareChange(orderID, month)));
+}
+
 export function assignRole(userID: number, role: string) {
   return api.patch<User>(APP_ROUTES.proxy(BACKEND_ROUTES.admin.assignRole(userID)), { role });
 }

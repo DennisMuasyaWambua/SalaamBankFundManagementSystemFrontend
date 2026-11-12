@@ -1154,6 +1154,11 @@ export interface ProfitScheduleTerms {
   /** A renegotiated profit rate, dated from the month it takes effect.
    *  Earlier months keep the rate they were struck at. */
   rate_changes?: FixedDepositRateChange[];
+  /** A renegotiated client/bank split, dated from the month it takes
+   *  effect — the same dated-change pattern rate_changes above and a
+   *  facility's own profit split use. Earlier months keep the split they
+   *  were struck at. */
+  share_changes?: FixedDepositShareChange[];
   overridden: boolean;
 }
 
@@ -1162,6 +1167,13 @@ export interface ProfitScheduleTerms {
 export interface FixedDepositRateChange {
   effective_from: string;
   rate_pct: number;
+}
+
+/** One renegotiation of a fixed deposit's own client/bank split — the same
+ *  dated-change shape a facility's own profit split uses. */
+export interface FixedDepositShareChange {
+  effective_from: string;
+  client_share_pct: number;
 }
 
 /** What one month, or a run of them, comes to. */

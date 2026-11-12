@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { PropertyModule } from "@/components/property/property-module";
 import { PageHeader } from "@/components/ui/page-header";
 
-export const metadata: Metadata = { title: "Property | Salaam Fund Management" };
+export const metadata: Metadata = { title: "Investment Property | Salaam Fund Management" };
 
 /**
  * The property module on its own page. The investment universe's Property

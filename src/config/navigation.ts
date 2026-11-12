@@ -337,7 +337,7 @@ export const NAVIGATION: NavSection[] = [
       },
       // Property and private financing are held directly rather than through
       // a custodian, and the guide covers neither.
-      { label: "Property", href: "/property", icon: "⌂", permission: PERMISSIONS.portfoliosRead },
+      { label: "Investment Property", href: "/property", icon: "⌂", permission: PERMISSIONS.portfoliosRead },
       {
         label: "Private Financing",
         href: "/financing",

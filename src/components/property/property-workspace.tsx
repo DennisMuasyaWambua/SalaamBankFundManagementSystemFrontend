@@ -23,6 +23,7 @@ import {
   AddValuationAction,
   ChangeLeaseSplitAction,
   CreateRentInvoiceAction,
+  EditPropertyAction,
   RecordRentPaymentAction,
   frequencyLabel,
 } from "./property-actions";
@@ -202,49 +203,56 @@ function fieldsOf<T>(columns: Column<T>[], row: T): Array<[string, ReactNode]> {
   return columns.map((column) => [column.header, column.cell(row)]);
 }
 
-const propertyColumns: Column<PropertyRow>[] = [
-  {
-    header: "Property",
-    cell: (row) => (
-      <span>
-        <b className="block">{row.name}</b>
-        <span className="muted">
-          {[row.type, row.reference].filter(Boolean).join(" · ") || "—"}
+function buildPropertyColumns(portfolios: Array<{ id: string; name: string }>): Column<PropertyRow>[] {
+  return [
+    {
+      header: "Property",
+      cell: (row) => (
+        <span>
+          <b className="block">{row.name}</b>
+          <span className="muted">
+            {[row.type, row.reference].filter(Boolean).join(" · ") || "—"}
+          </span>
         </span>
-      </span>
-    ),
-  },
-  { header: "Location", cell: (row) => row.location || "—" },
-  {
-    header: "Acquisition",
-    cell: (row) => formatMoney(row.acquisition_value, row.currency),
-    align: "right",
-  },
-  {
-    header: "Current Value",
-    cell: (row) => formatMoney(row.current_value, row.currency),
-    align: "right",
-  },
-  {
-    header: "Occupancy",
-    cell: (row) => (
-      <span title={row.tenants.join(", ")}>
-        {row.occupancy_pct === null ? (
-          <span className="muted">Capture lettable area</span>
-        ) : (
-          <>
-            <Pill tone={row.occupancy_pct >= 100 ? "green" : row.occupancy_pct > 0 ? "amber" : "grey"}>
-              {formatPercent(row.occupancy_pct, 0)}
-            </Pill>{" "}
-            <span className="muted">{row.vacant_area_sqft.toLocaleString()} sqft vacant</span>
-          </>
-        )}
-      </span>
-    ),
-  },
-  { header: "Rent YTD", cell: (row) => formatKsh(row.rent_ytd), align: "right" },
-  { header: "Next Valuation", cell: (row) => formatDate(row.next_valuation) },
-];
+      ),
+    },
+    { header: "Location", cell: (row) => row.location || "—" },
+    {
+      header: "Acquisition",
+      cell: (row) => formatMoney(row.acquisition_value, row.currency),
+      align: "right",
+    },
+    {
+      header: "Current Value",
+      cell: (row) => formatMoney(row.current_value, row.currency),
+      align: "right",
+    },
+    {
+      header: "Occupancy",
+      cell: (row) => (
+        <span title={row.tenants.join(", ")}>
+          {row.occupancy_pct === null ? (
+            <span className="muted">Capture lettable area</span>
+          ) : (
+            <>
+              <Pill tone={row.occupancy_pct >= 100 ? "green" : row.occupancy_pct > 0 ? "amber" : "grey"}>
+                {formatPercent(row.occupancy_pct, 0)}
+              </Pill>{" "}
+              <span className="muted">{row.vacant_area_sqft.toLocaleString()} sqft vacant</span>
+            </>
+          )}
+        </span>
+      ),
+    },
+    { header: "Rent YTD", cell: (row) => formatKsh(row.rent_ytd), align: "right" },
+    { header: "Next Valuation", cell: (row) => formatDate(row.next_valuation) },
+    {
+      header: "",
+      align: "right",
+      cell: (row) => <EditPropertyAction property={row} portfolios={portfolios} />,
+    },
+  ];
+}
 
 /** "MONTHLY" reads as "/mo", "ANNUAL" as "/yr" — the suffix the prototype's
  *  own Price / sqft column carries beside the rate. */
@@ -422,7 +430,8 @@ function StageTable({
   onSelect: (key: string, fields: Array<[string, ReactNode]>) => void;
 }) {
   switch (stage) {
-    case "Properties":
+    case "Properties": {
+      const propertyColumns = buildPropertyColumns(data.portfolios);
       return (
         <DataTable
           columns={propertyColumns}
@@ -433,6 +442,7 @@ function StageTable({
           empty="No properties on the register yet. Use Add Property to enter the first."
         />
       );
+    }
     case "Tenants & Leases":
       return (
         <>
