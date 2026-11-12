@@ -99,6 +99,36 @@ export function createOrder(payload: {
   return api.post<Order>(APP_ROUTES.proxy(BACKEND_ROUTES.orders.create), payload);
 }
 
+/** One order exactly as it is on file — what an edit form seeds itself from. */
+export function fetchOrder(orderID: string) {
+  return api.get<Order>(APP_ROUTES.proxy(BACKEND_ROUTES.orders.detail(orderID)));
+}
+
+/**
+ * Corrects an order's own terms — the same fields createOrder captures,
+ * minus the asset class and side themselves. Refused once anything has
+ * posted against the order or it has rolled over; use a dated rate or
+ * split change for the split/rate going forward instead, or reject,
+ * liquidate or roll the order over to end it.
+ */
+export function updateOrder(
+  orderID: string,
+  payload: {
+    portfolio_id?: string;
+    instrument_id: string;
+    amount: number;
+    currency?: string;
+    price_rate?: number;
+    placement_date: string;
+    maturity_date?: string;
+    counterparty?: string;
+    rationale?: string;
+    details?: Record<string, string>;
+  },
+) {
+  return api.patch<Order>(APP_ROUTES.proxy(BACKEND_ROUTES.orders.update(orderID)), payload);
+}
+
 /** How each asset class is captured — one spec per class an order may be raised in. */
 export function listOrderCaptureSpecs() {
   return api.get<OrderCaptureSpec[]>(APP_ROUTES.proxy(BACKEND_ROUTES.orders.captureSpec));

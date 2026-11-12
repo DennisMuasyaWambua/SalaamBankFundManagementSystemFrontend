@@ -8,6 +8,7 @@ import {
   DepositProfitScheduleButton,
 } from "@/components/investments/profit-schedule";
 import { FacilityScheduleButton } from "@/components/investments/facility-schedule";
+import { OrderCaptureModal } from "@/components/investments/order-capture-modal";
 import { SpecialFundDistributionButton } from "@/components/investments/special-fund-distribution";
 import { SpecialFundShareSplitButton, SukukShareSplitButton } from "@/components/investments/asset-share-split";
 import { AssetClassProfitShareCard } from "@/components/investments/asset-class-profit-share";
@@ -586,6 +587,24 @@ const placementColumns = (
         } satisfies Column<AssetClassPlacement>,
       ]
     : []),
+  // Corrects the order's own terms — amount, dates, counterparty, the
+  // class's own detail fields. Only an open placement's own terms can
+  // move this way; a rolled-over or matured one keeps what it was struck
+  // at, so the edit control stays off those rows rather than offer a
+  // correction the server would refuse.
+  {
+    header: "",
+    align: "right",
+    cell: (row: AssetClassPlacement) =>
+      row.status === "APPROVED" && !isRolledOver(row) ? (
+        <OrderCaptureModal
+          label="Edit"
+          mode="edit"
+          orderID={row.order_id}
+          className="btn-secondary !py-1 !px-2"
+        />
+      ) : null,
+  } satisfies Column<AssetClassPlacement>,
 ];
 
 /* ---- Private credit: the facilities themselves ---- */
@@ -957,10 +976,20 @@ const facilityColumns: Column<PrivateCreditFacility>[] = [
     header: "",
     align: "right",
     cell: (row) => (
-      <FacilityScheduleButton
-        orderID={row.order_id}
-        name={row.counterparty || row.instrument_id}
-      />
+      <span className="inline-flex items-center gap-1.5">
+        <FacilityScheduleButton
+          orderID={row.order_id}
+          name={row.counterparty || row.instrument_id}
+        />
+        {row.status === "APPROVED" ? (
+          <OrderCaptureModal
+            label="Edit"
+            mode="edit"
+            orderID={row.order_id}
+            className="btn-secondary !py-1 !px-2"
+          />
+        ) : null}
+      </span>
     ),
   },
 ];

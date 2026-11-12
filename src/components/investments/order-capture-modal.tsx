@@ -7,7 +7,7 @@ import { Field, FormError, FormGrid, Input, Select, Textarea } from "@/component
 import { Modal } from "@/components/ui/modal";
 import { APP_ROUTES, BACKEND_ROUTES, PERMISSIONS } from "@/lib/api/endpoints";
 import { ApiError, api } from "@/lib/api/http";
-import { createOrder, listCustodians, listOrderCaptureSpecs } from "@/lib/api/operations";
+import { createOrder, fetchOrder, listCustodians, listOrderCaptureSpecs, updateOrder } from "@/lib/api/operations";
 import { useAuth } from "@/lib/auth/auth-context";
 import { formatKsh } from "@/lib/format";
 import { computeCounterpartPrice } from "@/lib/sukuk-pricing";
@@ -106,16 +106,30 @@ export function OrderCaptureModal({
   title,
   assetClass,
   lockAssetClass = false,
+  mode = "create",
+  orderID,
+  className = "btn-primary",
 }: {
   label: string;
   title?: string;
   /** Pre-set the class, for a page that only deals in one. */
   assetClass?: string;
   lockAssetClass?: boolean;
+  /**
+   * "edit" seeds every field from the order named by `orderID` and PATCHes
+   * instead of POSTing — the same form, correcting instead of raising. The
+   * asset class and side can never change this way; see UpdateOrder on the
+   * Go side for why.
+   */
+  mode?: "create" | "edit";
+  /** Required when mode is "edit". */
+  orderID?: string;
+  className?: string;
 }) {
   const router = useRouter();
   const { can } = useAuth();
   const allowed = can(PERMISSIONS.ordersCreate);
+  const isEdit = mode === "edit";
 
   const [open, setOpen] = useState(false);
   const [portfolios, setPortfolios] = useState<PortfolioSummary[]>([]);
@@ -136,6 +150,8 @@ export function OrderCaptureModal({
   const [rationale, setRationale] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [orderNumber, setOrderNumber] = useState("");
+  const [loadingOrder, setLoadingOrder] = useState(isEdit);
 
   useEffect(() => {
     if (!open) return;
@@ -147,7 +163,7 @@ export function OrderCaptureModal({
         if (cancelled) return;
         const list = rows ?? [];
         setPortfolios(list);
-        if (list.length) setPortfolioID((current) => current || list[0].id);
+        if (list.length && !isEdit) setPortfolioID((current) => current || list[0].id);
       })
       .catch(() => {
         if (!cancelled) setError("Could not load portfolios");
@@ -161,7 +177,7 @@ export function OrderCaptureModal({
         if (cancelled) return;
         const list = rows ?? [];
         setSpecs(list);
-        if (list.length) setSelectedAsset((current) => current || list[0].asset_class);
+        if (list.length && !isEdit) setSelectedAsset((current) => current || list[0].asset_class);
       })
       .catch(() => undefined);
 
@@ -171,16 +187,43 @@ export function OrderCaptureModal({
       })
       .catch(() => undefined);
 
+    if (isEdit && orderID) {
+      fetchOrder(orderID)
+        .then((order) => {
+          if (cancelled) return;
+          setOrderNumber(order.order_number ?? "");
+          setPortfolioID(order.portfolio_id);
+          setSelectedAsset(order.asset_class ?? "");
+          setSelectedSide(order.side);
+          setInstrument(order.instrument_id);
+          setAmount(String(order.amount));
+          setCurrency(order.currency ?? CURRENCIES[0]);
+          setPriceRate(order.price_rate ? String(order.price_rate) : "");
+          setPlacementDate(order.placement_date ?? "");
+          setMaturityDate(order.maturity_date ?? "");
+          setCounterparty(order.counterparty ?? "");
+          setDetails(order.details ?? {});
+          setRationale(order.rationale ?? "");
+          setError(null);
+        })
+        .catch((cause) => {
+          if (!cancelled) setError(cause instanceof ApiError ? cause.message : "The order could not be loaded");
+        })
+        .finally(() => {
+          if (!cancelled) setLoadingOrder(false);
+        });
+    }
+
     return () => {
       cancelled = true;
     };
-  }, [open]);
+  }, [open, isEdit, orderID]);
 
   if (!allowed) {
     return (
       <button
         type="button"
-        className="btn-primary"
+        className={className}
         disabled
         title={`Requires the ${PERMISSIONS.ordersCreate} permission`}
       >
@@ -244,7 +287,7 @@ export function OrderCaptureModal({
     setError(null);
 
     const parsedAmount = Number(amount.replace(/,/g, ""));
-    if (!portfolioID) return setError("Select a portfolio");
+    if (!isEdit && !portfolioID) return setError("Select a portfolio");
     if (!instrument.trim()) return setError(`Enter the ${spec.instrument_label}`);
     if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) return setError("Enter a valid amount");
     if (!placementDate) return setError("Give the date the money is placed");
@@ -256,51 +299,81 @@ export function OrderCaptureModal({
 
     setPending(true);
     try {
-      await createOrder({
-        portfolio_id: portfolioID,
-        instrument_id: instrument.trim(),
-        asset_class: selectedAsset,
-        side,
-        amount: parsedAmount,
-        currency,
-        price_rate: Number(priceRate) || 0,
-        placement_date: placementDate,
-        maturity_date: maturityDate || undefined,
-        counterparty: counterparty.trim() || undefined,
-        // A term this class does not ask for is never submitted, whatever a
-        // previously selected class left in the field.
-        rationale: spec.hide_rationale ? undefined : rationale.trim() || undefined,
-        details,
-      });
+      if (isEdit && orderID) {
+        await updateOrder(orderID, {
+          portfolio_id: portfolioID || undefined,
+          instrument_id: instrument.trim(),
+          amount: parsedAmount,
+          currency,
+          price_rate: Number(priceRate) || 0,
+          placement_date: placementDate,
+          maturity_date: maturityDate || undefined,
+          counterparty: counterparty.trim() || undefined,
+          rationale: spec.hide_rationale ? undefined : rationale.trim() || undefined,
+          details,
+        });
+      } else {
+        await createOrder({
+          portfolio_id: portfolioID,
+          instrument_id: instrument.trim(),
+          asset_class: selectedAsset,
+          side,
+          amount: parsedAmount,
+          currency,
+          price_rate: Number(priceRate) || 0,
+          placement_date: placementDate,
+          maturity_date: maturityDate || undefined,
+          counterparty: counterparty.trim() || undefined,
+          // A term this class does not ask for is never submitted, whatever a
+          // previously selected class left in the field.
+          rationale: spec.hide_rationale ? undefined : rationale.trim() || undefined,
+          details,
+        });
+      }
       setOpen(false);
-      setInstrument("");
-      setAmount("");
-      setPriceRate("");
-      setMaturityDate("");
-      setCounterparty("");
-      setRationale("");
-      setDetails({});
+      if (!isEdit) {
+        setInstrument("");
+        setAmount("");
+        setPriceRate("");
+        setMaturityDate("");
+        setCounterparty("");
+        setRationale("");
+        setDetails({});
+      }
       router.refresh();
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : "Could not submit for approval");
+      setError(
+        cause instanceof ApiError ? cause.message : isEdit ? "Could not save changes" : "Could not submit for approval",
+      );
     } finally {
       setPending(false);
     }
   }
 
-  const noPortfolios = portfoliosLoaded && portfolios.length === 0;
+  const noPortfolios = !isEdit && portfoliosLoaded && portfolios.length === 0;
 
   return (
     <>
-      <button type="button" className="btn-primary" onClick={() => setOpen(true)}>
+      <button
+        type="button"
+        className={className}
+        onClick={(event) => {
+          event.stopPropagation();
+          setOpen(true);
+        }}
+      >
         {label}
       </button>
 
       <Modal
         open={open}
         onClose={() => setOpen(false)}
-        title={title ?? "New Investment — Pre-Trade Capture"}
-        description="Submitting raises the order and executes it immediately."
+        title={title ?? (isEdit ? `Edit Order — ${orderNumber || "…"}` : "New Investment — Pre-Trade Capture")}
+        description={
+          isEdit
+            ? "Corrects this order's own terms. Refused once anything has posted against it or it has rolled over — use a dated rate or split change for the split or rate going forward instead."
+            : "Submitting raises the order and executes it immediately."
+        }
         footer={
           <>
             <button type="button" className="btn-secondary" onClick={() => setOpen(false)}>
@@ -310,13 +383,14 @@ export function OrderCaptureModal({
               type="button"
               className="btn-primary"
               onClick={onSubmit}
-              disabled={pending || noPortfolios}
+              disabled={pending || noPortfolios || loadingOrder}
             >
-              {pending ? "Submitting…" : "Submit for Approval"}
+              {pending ? "Saving…" : isEdit ? "Save changes" : "Submit for Approval"}
             </button>
           </>
         }
       >
+        {isEdit && loadingOrder ? <p className="muted mt-0">Loading the order…</p> : null}
         {noPortfolios ? (
           <p className="text-[11px] text-warn bg-[#fff1d8] border border-[#f0dcb4] rounded-md px-3 py-2 mb-3">
             No portfolios exist yet. Create a portfolio against a client first — an investment is
@@ -344,10 +418,13 @@ export function OrderCaptureModal({
             </Select>
           </Field>
 
-          <Field label="Asset class" hint="Sets which terms this order is captured on.">
+          <Field
+            label="Asset class"
+            hint={isEdit ? "Cannot change on an order already raised." : "Sets which terms this order is captured on."}
+          >
             <Select
               value={selectedAsset}
-              disabled={lockAssetClass}
+              disabled={lockAssetClass || isEdit}
               onChange={(event) => onAssetChange(event.target.value)}
             >
               {specs.length === 0 ? <option value={selectedAsset}>{selectedAsset}</option> : null}
@@ -359,8 +436,11 @@ export function OrderCaptureModal({
             </Select>
           </Field>
 
-          <Field label={spec.side_label}>
-            <Select value={side} onChange={(event) => setSelectedSide(event.target.value)}>
+          <Field
+            label={spec.side_label}
+            hint={isEdit ? "Cannot change on an order already raised." : undefined}
+          >
+            <Select value={side} disabled={isEdit} onChange={(event) => setSelectedSide(event.target.value)}>
               {spec.sides.map((option) => (
                 <option key={option}>{option}</option>
               ))}

@@ -101,9 +101,9 @@ export async function PropertyModule() {
 
       <Grid cols={3}>
         <KpiCard
-          label="Property Investment Balance"
-          value={formatKsh(figures.investment_balance)}
-          hint={`${formatNumber(figures.properties)} ${figures.properties === 1 ? "property" : "properties"} · acquired at ${formatKsh(figures.acquisition_value)}`}
+          label="Property Value AUM"
+          value={formatKsh(figures.acquisition_value)}
+          hint={`${formatNumber(figures.properties)} ${figures.properties === 1 ? "property" : "properties"} · current value ${formatKsh(figures.investment_balance)}`}
         />
         <KpiCard
           label="Tenants"

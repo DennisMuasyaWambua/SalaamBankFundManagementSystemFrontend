@@ -265,7 +265,13 @@ export const BACKEND_ROUTES = {
     /** One sukuk order's pricing breakdown — clean/dirty split, accrued
      *  profit, coupon profile. */
     sukukDetail: (id: string) => `/api/orders/${id}/sukuk`, // orders:read
+    /** One order exactly as it is on file — what an edit form seeds
+     *  itself from. */
+    detail: (id: string) => `/api/orders/${id}`, // orders:read
     create: "/api/orders", // orders:create
+    /** Corrects an order's own terms — refused once anything has posted
+     *  against it or it has rolled over. */
+    update: (id: string) => `/api/orders/${id}`, // orders:create
     check: (id: string) => `/api/orders/${id}/check`, // orders:check
     approve: (id: string) => `/api/orders/${id}/approve`, // orders:approve
     reject: (id: string) => `/api/orders/${id}/reject`, // orders:check or orders:approve
