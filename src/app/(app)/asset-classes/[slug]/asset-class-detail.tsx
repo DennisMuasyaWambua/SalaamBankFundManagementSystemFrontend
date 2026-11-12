@@ -9,6 +9,7 @@ import {
 } from "@/components/investments/profit-schedule";
 import { FacilityScheduleButton } from "@/components/investments/facility-schedule";
 import { SpecialFundDistributionButton } from "@/components/investments/special-fund-distribution";
+import { SpecialFundShareSplitButton, SukukShareSplitButton } from "@/components/investments/asset-share-split";
 import { AssetClassProfitShareCard } from "@/components/investments/asset-class-profit-share";
 import { CashStatements } from "@/components/accounting/cash-statement";
 import { useCurrency } from "@/components/currency/currency-context";
@@ -528,6 +529,20 @@ const placementColumns = (
         } satisfies Column<AssetClassPlacement>,
       ]
     : []),
+  // A sukuk's own split editor: the row itself opens the pricing sheet, so
+  // this sits beside it rather than behind it, the same way a deposit's
+  // split editor lives inside its own Profit schedule dialog.
+  ...(isSukuk
+    ? [
+        {
+          header: "",
+          align: "right",
+          cell: (row: AssetClassPlacement) => (
+            <SukukShareSplitButton orderID={row.order_id} name={row.counterparty || row.instrument_id} />
+          ),
+        } satisfies Column<AssetClassPlacement>,
+      ]
+    : []),
   // A facility's own equivalent: the reducing-balance repayment schedule,
   // with collect-repayment, close-facility and the profit-split editor all
   // reached from inside it — the same place a deposit's push-profit button
@@ -555,12 +570,18 @@ const placementColumns = (
           header: "",
           align: "right",
           cell: (row: AssetClassPlacement) => (
-            <SpecialFundDistributionButton
-              orderID={row.order_id}
-              name={row.counterparty || row.instrument_id}
-              currency={row.currency || "USD"}
-              onRecorded={onDistributionRecorded}
-            />
+            <span className="inline-flex items-center gap-1.5">
+              <SpecialFundShareSplitButton
+                orderID={row.order_id}
+                name={row.counterparty || row.instrument_id}
+              />
+              <SpecialFundDistributionButton
+                orderID={row.order_id}
+                name={row.counterparty || row.instrument_id}
+                currency={row.currency || "USD"}
+                onRecorded={onDistributionRecorded}
+              />
+            </span>
           ),
         } satisfies Column<AssetClassPlacement>,
       ]

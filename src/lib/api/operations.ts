@@ -18,6 +18,8 @@ import type {
   ReconciliationResult,
   Role,
   SpecialFundDistributionResult,
+  SpecialFundTerms,
+  SukukCouponSchedule,
   User,
   ValuationResult,
 } from "@/lib/types";
@@ -307,6 +309,61 @@ export function addFixedDepositShareChange(orderID: string, clientSharePct: numb
  *  force immediately before it. */
 export function removeFixedDepositShareChange(orderID: string, month: string) {
   return api.delete<Order>(APP_ROUTES.proxy(BACKEND_ROUTES.orders.shareChange(orderID, month)));
+}
+
+/** One sukuk holding's coupon calendar, the same shape a fixed deposit's
+ *  profit schedule takes — including its own client/bank split. */
+export function fetchSukukCouponSchedule(orderID: string, asOf?: string) {
+  return api.get<SukukCouponSchedule>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.orders.couponSchedule(orderID, asOf)),
+  );
+}
+
+/**
+ * Renegotiates a sukuk holding's own client/bank split, dated from the
+ * month it takes effect — the same dated-change pattern a fixed deposit's
+ * own split uses. Coupons already fallen due keep the split they fell due
+ * on.
+ */
+export function addSukukShareChange(orderID: string, clientSharePct: number, effectiveFrom: string) {
+  return api.post<Order>(APP_ROUTES.proxy(BACKEND_ROUTES.orders.sukukShareChanges(orderID)), {
+    client_share_pct: clientSharePct,
+    effective_from: effectiveFrom,
+  });
+}
+
+/** Drops one dated split change on a sukuk holding; that month onward
+ *  reverts to the split in force immediately before it. */
+export function removeSukukShareChange(orderID: string, month: string) {
+  return api.delete<Order>(APP_ROUTES.proxy(BACKEND_ROUTES.orders.sukukShareChange(orderID, month)));
+}
+
+/** What a special fund currently divides its profit on — there is no
+ *  schedule to read it off, so this is the only way to see what the next
+ *  distribution would apply before it lands. */
+export function fetchSpecialFundTerms(orderID: string) {
+  return api.get<SpecialFundTerms>(APP_ROUTES.proxy(BACKEND_ROUTES.orders.specialFundTerms(orderID)));
+}
+
+/**
+ * Renegotiates a special fund's own client/bank split, dated from the month
+ * it takes effect — the same dated-change pattern a fixed deposit's own
+ * split uses. A distribution already recorded keeps the split it was
+ * posted on.
+ */
+export function addSpecialFundShareChange(orderID: string, clientSharePct: number, effectiveFrom: string) {
+  return api.post<Order>(APP_ROUTES.proxy(BACKEND_ROUTES.orders.specialFundShareChanges(orderID)), {
+    client_share_pct: clientSharePct,
+    effective_from: effectiveFrom,
+  });
+}
+
+/** Drops one dated split change on a special fund; that month onward
+ *  reverts to the split in force immediately before it. */
+export function removeSpecialFundShareChange(orderID: string, month: string) {
+  return api.delete<Order>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.orders.specialFundShareChange(orderID, month)),
+  );
 }
 
 export function assignRole(userID: number, role: string) {

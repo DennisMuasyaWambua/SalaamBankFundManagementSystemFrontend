@@ -292,6 +292,22 @@ export const BACKEND_ROUTES = {
      *  above and a facility's own profit split. */
     shareChanges: (id: string) => `/api/orders/${id}/share-changes`, // orders:create
     shareChange: (id: string, month: string) => `/api/orders/${id}/share-changes/${month}`, // orders:create
+    /** One sukuk holding's coupon calendar, the same shape a fixed deposit's
+     *  profit-schedule reads — including its own client/bank split. */
+    couponSchedule: (id: string, asOf?: string) =>
+      `/api/orders/${id}/coupon-schedule${asOf ? `?as_of=${encodeURIComponent(asOf)}` : ""}`, // orders:read
+    /** Renegotiates a sukuk holding's own client/bank split, dated from the
+     *  month it takes effect — the same dated-change pattern the deposit
+     *  split above uses. */
+    sukukShareChanges: (id: string) => `/api/orders/${id}/sukuk-share-changes`, // orders:create
+    sukukShareChange: (id: string, month: string) =>
+      `/api/orders/${id}/sukuk-share-changes/${month}`, // orders:create
+    /** What a special fund currently divides its profit on — the base
+     *  split and any dated renegotiation of it. */
+    specialFundTerms: (id: string) => `/api/orders/${id}/special-fund-terms`, // orders:read
+    specialFundShareChanges: (id: string) => `/api/orders/${id}/special-fund-share-changes`, // orders:create
+    specialFundShareChange: (id: string, month: string) =>
+      `/api/orders/${id}/special-fund-share-changes/${month}`, // orders:create
     delete: (id: string) => `/api/orders/${id}`, // orders:approve
     documents: (id: string) => `/api/orders/${id}/documents`, // orders:read / orders:create
     document: (id: string, documentID: string) =>

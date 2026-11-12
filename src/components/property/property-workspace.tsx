@@ -223,6 +223,16 @@ function buildPropertyColumns(portfolios: Array<{ id: string; name: string }>): 
       align: "right",
     },
     {
+      header: "Other Costs",
+      cell: (row) => formatMoney(row.other_costs, row.currency),
+      align: "right",
+    },
+    {
+      header: "Total Value at Acquisition",
+      cell: (row) => formatMoney(row.acquisition_value + row.other_costs, row.currency),
+      align: "right",
+    },
+    {
       header: "Current Value",
       cell: (row) => formatMoney(row.current_value, row.currency),
       align: "right",

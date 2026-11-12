@@ -269,7 +269,7 @@ function PropertyWizardModal({
   const [acquisitionDate, setAcquisitionDate] = useState(property?.acquisition_date || today());
   const [currency, setCurrency] = useState(property?.currency || PROPERTY_CURRENCIES[0]);
   const [acquisition, setAcquisition] = useState(String(property?.acquisition_value || ""));
-  const [otherExpenses, setOtherExpenses] = useState("");
+  const [otherExpenses, setOtherExpenses] = useState(String(property?.other_costs || ""));
   const [heldBy, setHeldBy] = useState<string>(property?.held_by || PROPERTY_HOLDINGS[0]);
   const [portfolioID, setPortfolioID] = useState(property?.portfolio_id ?? "");
 
@@ -367,6 +367,7 @@ function PropertyWizardModal({
         acquisition_date: acquisitionDate,
         currency,
         acquisition_value: acquisitionValue,
+        other_costs: otherExpensesValue,
         held_by: heldBy,
         portfolio_id: portfolioID || undefined,
         current_value: currentValue || undefined,
@@ -395,6 +396,10 @@ function PropertyWizardModal({
       ? "Register a new investment property in four quick steps."
       : "Corrects every detail on the register, in the same four steps it was captured in. This does not add a new entry to the valuation history — use Add Valuation to record an actual new valuation over time.";
   const saveLabel = mode === "create" ? "Save property" : "Save changes";
+  const atLastStep = step === 3;
+  // Add holds Save back until the review step; Edit is a correction, so
+  // Save is available from the moment the dialog opens.
+  const canSaveNow = mode === "edit" || atLastStep;
 
   return (
     <Modal
@@ -421,13 +426,22 @@ function PropertyWizardModal({
               ← Back
             </button>
           ) : null}
+          {/* Add builds up to one review step before anything is written, so
+              Save only appears there. Edit is correcting a record already on
+              file — nothing is withheld until a last step — so Save stands
+              beside Next on every step, and either one saves it. */}
+          {canSaveNow && !atLastStep ? (
+            <button type="button" className="btn-secondary" onClick={forward}>
+              Next →
+            </button>
+          ) : null}
           <button
             type="button"
             className="btn-primary"
             disabled={pending}
-            onClick={step === 3 ? submit : forward}
+            onClick={canSaveNow ? submit : forward}
           >
-            {step === 3 ? (pending ? "Saving…" : saveLabel) : "Next →"}
+            {canSaveNow ? (pending ? "Saving…" : saveLabel) : "Next →"}
           </button>
         </>
       }

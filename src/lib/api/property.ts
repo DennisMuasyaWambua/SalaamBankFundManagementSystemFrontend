@@ -22,6 +22,9 @@ export function createProperty(payload: {
   acquisition_date: string;
   currency?: string;
   acquisition_value: number;
+  /** Legal fees, stamp duty, agency fees — whatever else it cost to get the
+   *  property onto the register, over and above acquisition_value. */
+  other_costs?: number;
   held_by?: string;
   /** Blank is the fund itself rather than any one mandate. */
   portfolio_id?: string;
@@ -53,6 +56,9 @@ export function updateProperty(
     acquisition_date: string;
     currency?: string;
     acquisition_value: number;
+    /** Legal fees, stamp duty, agency fees — whatever else it cost to get
+     *  the property onto the register, over and above acquisition_value. */
+    other_costs?: number;
     held_by?: string;
     portfolio_id?: string;
     /** Defaults to the acquisition value and date. */

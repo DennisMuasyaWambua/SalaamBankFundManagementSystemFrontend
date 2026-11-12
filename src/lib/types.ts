@@ -1615,6 +1615,42 @@ export interface FixedDepositProfitSchedule {
   profit_received_to_date: number;
 }
 
+/** One sukuk holding's coupon calendar, the same shape a fixed deposit's
+ *  profit schedule takes — including its own client/bank split. */
+export interface SukukCouponSchedule {
+  order_id: string;
+  instrument_id: string;
+  issuer: string;
+  counterparty: string;
+  portfolio_id: string;
+  portfolio_name: string;
+  client_id: string;
+  client_name: string;
+  custodian: string;
+  currency: string;
+  face_value: number;
+  coupon_rate_pct: number;
+  coupon_frequency: string;
+  placement_date: string;
+  maturity_date: string;
+  status: string;
+  as_of: string;
+  terms: ProfitScheduleTerms;
+  coupons: ProfitScheduleMonth[];
+  total: ProfitScheduleFigures;
+  earned_to_date: ProfitScheduleFigures;
+  profit_received_to_date: number;
+}
+
+/** What a special fund currently divides its profit on — there is no
+ *  schedule to read it off, since it pays over terms this firm does not
+ *  set, so this is the only way to see what the next distribution would
+ *  apply before it lands. */
+export interface SpecialFundTerms {
+  client_share_pct: number;
+  share_changes: FixedDepositShareChange[];
+}
+
 /** One renegotiation of how a facility's profit divides, and the month it
  *  takes effect from. A change bites at a month boundary, never inside one,
  *  so both of a semi-monthly month's repayments always move together. */
@@ -2687,6 +2723,9 @@ export interface Property {
   /** The registered title the building sits on — "LR No. 209/1234". */
   title_number: string;
   acquisition_value: number;
+  /** Legal fees, stamp duty, agency fees — whatever else it cost to get the
+   *  property onto the register, over and above acquisition_value. */
+  other_costs: number;
   /** Set on the property and inherited by its leases, bills and valuations. */
   currency: string;
   acquisition_date?: string | null;
