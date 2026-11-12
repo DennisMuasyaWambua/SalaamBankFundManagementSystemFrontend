@@ -1150,7 +1150,7 @@ export interface ProfitScheduleTerms {
   client_share_pct: number;
   /** 360 for a USD placement, 365 for everything else. */
   day_count_basis: number;
-  day_count: "exclusive" | "inclusive";
+  day_count: "exclusive" | "inclusive" | "monthly";
   /** A renegotiated profit rate, dated from the month it takes effect.
    *  Earlier months keep the rate they were struck at. */
   rate_changes?: FixedDepositRateChange[];

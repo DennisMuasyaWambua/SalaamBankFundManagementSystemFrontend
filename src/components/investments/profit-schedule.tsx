@@ -346,9 +346,11 @@ function TermsNote({ terms, currency }: { terms: ProfitScheduleTerms; currency?:
         ? "of the profit each month earns, every month"
         : "p.a. on the principal, a twelfth a month (waived in the final month of the term)"}{" "}
       · client takes {formatPercent(terms.client_share_pct, 0)} of the net.{" "}
-      {terms.day_count === "inclusive"
-        ? "Days are counted inclusive of the first."
-        : "Days held in a month are end − start."}{" "}
+      {terms.day_count === "monthly"
+        ? "Periods follow the calendar month, not the placement's own anniversary."
+        : terms.day_count === "inclusive"
+          ? "Days are counted inclusive of the first."
+          : "Days held in a month are end − start."}{" "}
       {terms.rate_changes && terms.rate_changes.length > 0 ? (
         <>
           <b>Rate renegotiated</b>

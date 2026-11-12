@@ -534,7 +534,10 @@ export function OrderCaptureModal({
               <b>{dayCountBasisFor(currency)} days</b> for a placement in {currency}
               {dayCountBasisFor(currency) === 360 ? " (360 for USD)" : " (365 for every other currency)"}.
               Days held is End − Start by default (the day count field below); choosing Inclusive adds
-              one more day for the end date itself. A deposit rolling over monthly from its own start
+              one more day for the end date itself. Choosing Monthly instead windows by the calendar —
+              a stub to the end of the placement month, a full calendar month at a time after, and a
+              final stub from the 1st to maturity — rather than from the placement's own anniversary.
+              A deposit rolling over monthly from its own start
               date — 13 December to 13 January, say — reads as one period, its whole profit credited to
               the month it ends in, not split across the two calendar months it spans. The custody fee
               above follows the custodian: Absa prices on the principal, a twelfth of the annual rate
