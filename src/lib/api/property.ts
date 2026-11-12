@@ -35,9 +35,13 @@ export function createProperty(payload: {
   return api.post<Property>(proxy(BACKEND_ROUTES.property.properties), payload);
 }
 
-/** Corrects the register's own details on a property already on file.
- *  Never touches current_value, valuation_date, valuer or next_valuation —
- *  those move only through recordValuation, which keeps its own history. */
+/**
+ * Corrects every detail on a property already on file — the same fields
+ * createProperty captures, including what it currently reads as worth. This
+ * moves current_value directly rather than through a new valuation history
+ * row: it is a correction, not a new valuation event. Recording an actual
+ * new valuation over time still belongs to recordValuation.
+ */
 export function updateProperty(
   propertyID: string,
   payload: {
@@ -51,6 +55,12 @@ export function updateProperty(
     acquisition_value: number;
     held_by?: string;
     portfolio_id?: string;
+    /** Defaults to the acquisition value and date. */
+    current_value?: number;
+    valuation_date?: string;
+    valuer?: string;
+    /** Left empty this falls 12 months after the valuation date. */
+    next_valuation?: string;
   },
 ) {
   return api.patch<Property>(proxy(BACKEND_ROUTES.property.property(propertyID)), payload);

@@ -228,62 +228,62 @@ function plusMonths(date: string, months: number): string {
   return value.toISOString().slice(0, 10);
 }
 
-export function AddPropertyAction({
+/**
+ * The register-and-correct wizard shared by Add Property and Edit Property —
+ * the same four steps either way, since editing is the same form as
+ * capturing, just pre-filled and pointed at a PATCH instead of a POST.
+ * `property` present means edit: every field seeds from it, and the review
+ * step compares this one property's own before and after rather than the
+ * whole register's. Remounted fresh each time it is opened (see the `key`
+ * the two wrapper components below pass it), so there is nothing to reset
+ * by hand between one use and the next.
+ */
+function PropertyWizardModal({
+  mode,
+  open,
+  onClose,
+  property,
   properties = [],
   portfolios = [],
-  variant = "primary",
 }: {
-  /** The register as it stands, for the review step's before and after. */
+  mode: "create" | "edit";
+  open: boolean;
+  onClose: () => void;
+  /** Present on edit only — what every field seeds from. */
+  property?: PropertyRow;
+  /** The register as it stands, for the create review step's before and
+   *  after. Not needed on edit, which compares this property's own figures. */
   properties?: PropertyRow[];
   /** The mandates the asset can be allocated to; none is the fund itself. */
   portfolios?: Array<{ id: string; name: string }>;
-  variant?: Variant;
 }) {
-  const [open, setOpen] = useState(false);
   const [step, setStep] = useState(0);
 
   // Step 1 — the building and what was paid for it.
-  const [name, setName] = useState("");
-  const [type, setType] = useState<string>(PROPERTY_TYPES[0]);
-  const [location, setLocation] = useState("");
-  const [titleNumber, setTitleNumber] = useState("");
-  const [lettableArea, setLettableArea] = useState("");
+  const [name, setName] = useState(property?.name ?? "");
+  const [type, setType] = useState<string>(property?.type || PROPERTY_TYPES[0]);
+  const [location, setLocation] = useState(property?.location ?? "");
+  const [titleNumber, setTitleNumber] = useState(property?.title_number ?? "");
+  const [lettableArea, setLettableArea] = useState(String(property?.lettable_area_sqft || ""));
   const [photo, setPhoto] = useState<File | null>(null);
-  const [acquisitionDate, setAcquisitionDate] = useState(today);
-  const [currency, setCurrency] = useState(PROPERTY_CURRENCIES[0]);
-  const [acquisition, setAcquisition] = useState("");
+  const [acquisitionDate, setAcquisitionDate] = useState(property?.acquisition_date || today());
+  const [currency, setCurrency] = useState(property?.currency || PROPERTY_CURRENCIES[0]);
+  const [acquisition, setAcquisition] = useState(String(property?.acquisition_value || ""));
   const [otherExpenses, setOtherExpenses] = useState("");
-  const [heldBy, setHeldBy] = useState<string>(PROPERTY_HOLDINGS[0]);
-  const [portfolioID, setPortfolioID] = useState("");
+  const [heldBy, setHeldBy] = useState<string>(property?.held_by || PROPERTY_HOLDINGS[0]);
+  const [portfolioID, setPortfolioID] = useState(property?.portfolio_id ?? "");
 
   // Step 2 — what it is worth now.
-  const [current, setCurrent] = useState("");
-  const [valuationDate, setValuationDate] = useState("");
-  const [valuer, setValuer] = useState("");
-  const [nextValuation, setNextValuation] = useState("");
+  const [current, setCurrent] = useState(String(property?.current_value || ""));
+  const [valuationDate, setValuationDate] = useState(property?.valuation_date || "");
+  const [valuer, setValuer] = useState(property?.valuer ?? "");
+  const [nextValuation, setNextValuation] = useState(property?.next_valuation || "");
 
   const photoInput = useRef<HTMLInputElement>(null);
 
   const { error, setError, pending, save } = useSave(() => {
-    setOpen(false);
+    onClose();
     setStep(0);
-    setName("");
-    setType(PROPERTY_TYPES[0]);
-    setLocation("");
-    setTitleNumber("");
-    setLettableArea("");
-    setPhoto(null);
-    setAcquisitionDate(today());
-    setCurrency(PROPERTY_CURRENCIES[0]);
-    setAcquisition("");
-    setOtherExpenses("");
-    setHeldBy(PROPERTY_HOLDINGS[0]);
-    setPortfolioID("");
-    setCurrent("");
-    setValuationDate("");
-    setValuer("");
-    setNextValuation("");
-    if (photoInput.current) photoInput.current.value = "";
   });
 
   const acquisitionValue = toAmount(acquisition) ?? 0;
@@ -358,7 +358,7 @@ export function AddPropertyAction({
     const found = problem(0) ?? problem(2);
     if (found) return setError(found);
     void save(async () => {
-      const property = await createProperty({
+      const payload = {
         name: name.trim(),
         type,
         location: location.trim(),
@@ -369,66 +369,69 @@ export function AddPropertyAction({
         acquisition_value: acquisitionValue,
         held_by: heldBy,
         portfolio_id: portfolioID || undefined,
-        current_value: currentValue,
+        current_value: currentValue || undefined,
         valuation_date: valuationDate || undefined,
         valuer: valuer.trim() || undefined,
         next_valuation: nextValuation || undefined,
-      });
+      };
+      const saved =
+        mode === "create" ? await createProperty(payload) : await updateProperty(property!.id, payload);
       // The photograph is filed against the property like any other paper,
-      // so it shows up under Documents rather than living on the row.
+      // so it shows up under Documents rather than living on the row —
+      // added alongside whatever is already on file, never replacing it.
       if (photo) {
-        await uploadPropertyDocument(property.id, photo, {
+        await uploadPropertyDocument(saved.id, photo, {
           category: "Photo",
-          description: `Photograph of ${property.name}`,
+          description: `Photograph of ${saved.name}`,
         });
       }
-      return property;
+      return saved;
     });
   }
 
+  const title = mode === "create" ? "Add Property" : `Edit Property — ${property?.name}`;
+  const description =
+    mode === "create"
+      ? "Register a new investment property in four quick steps."
+      : "Corrects every detail on the register, in the same four steps it was captured in. This does not add a new entry to the valuation history — use Add Valuation to record an actual new valuation over time.";
+  const saveLabel = mode === "create" ? "Save property" : "Save changes";
+
   return (
-    <>
-      <ActionButton
-        label="＋ Add Property"
-        variant={variant}
-        permission={PERMISSIONS.portfoliosWrite}
-        onClick={() => setOpen(true)}
-      />
-      <Modal
-        open={open}
-        onClose={() => setOpen(false)}
-        size="wide"
-        title="Add Property"
-        description="Register a new investment property in four quick steps."
-        footer={
-          <>
-            <button type="button" className="btn-secondary" onClick={() => setOpen(false)}>
-              Cancel
-            </button>
-            <span className="grow" />
-            {step > 0 ? (
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={() => {
-                  setError(null);
-                  setStep(step - 1);
-                }}
-              >
-                ← Back
-              </button>
-            ) : null}
+    <Modal
+      open={open}
+      onClose={onClose}
+      size="wide"
+      title={title}
+      description={description}
+      footer={
+        <>
+          <button type="button" className="btn-secondary" onClick={onClose}>
+            Cancel
+          </button>
+          <span className="grow" />
+          {step > 0 ? (
             <button
               type="button"
-              className="btn-primary"
-              disabled={pending}
-              onClick={step === 3 ? submit : forward}
+              className="btn-secondary"
+              onClick={() => {
+                setError(null);
+                setStep(step - 1);
+              }}
             >
-              {step === 3 ? (pending ? "Saving…" : "Save property") : "Next →"}
+              ← Back
             </button>
-          </>
-        }
-      >
+          ) : null}
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={pending}
+            onClick={step === 3 ? submit : forward}
+          >
+            {step === 3 ? (pending ? "Saving…" : saveLabel) : "Next →"}
+          </button>
+        </>
+      }
+    >
         <ol className="flex flex-wrap gap-2 list-none p-0 mt-0 mb-4">
           {WIZARD_STEPS.map((label, index) => (
             <li
@@ -719,22 +722,44 @@ export function AddPropertyAction({
             <div>
               <div className="rounded-lg border border-line bg-[#fbfcfc] p-3">
                 <b className="text-[12px]">What happens when you save</b>
-                <Impact label="Properties in register" from={sameCurrency.length} to={sameCurrency.length + 1} />
-                <Impact
-                  label={`Acquisition value (${currency})`}
-                  from={cm(bookAcquisition)}
-                  to={cm(bookAcquisition + acquisitionValue)}
-                />
-                <Impact
-                  label={`Market value (${currency})`}
-                  from={cm(bookMarket)}
-                  to={cm(bookMarket + currentValue)}
-                />
-                <p className="muted mt-2 mb-0">
-                  It joins the Properties tab and the property lists for leases, invoices and
-                  expenses, its first valuation is recorded, and an audit entry is written.
-                  Occupancy and rent follow from the leases you add next.
-                </p>
+                {mode === "create" ? (
+                  <>
+                    <Impact label="Properties in register" from={sameCurrency.length} to={sameCurrency.length + 1} />
+                    <Impact
+                      label={`Acquisition value (${currency})`}
+                      from={cm(bookAcquisition)}
+                      to={cm(bookAcquisition + acquisitionValue)}
+                    />
+                    <Impact
+                      label={`Market value (${currency})`}
+                      from={cm(bookMarket)}
+                      to={cm(bookMarket + currentValue)}
+                    />
+                    <p className="muted mt-2 mb-0">
+                      It joins the Properties tab and the property lists for leases, invoices and
+                      expenses, its first valuation is recorded, and an audit entry is written.
+                      Occupancy and rent follow from the leases you add next.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <Impact
+                      label={`Acquisition value (${currency})`}
+                      from={cm(property?.acquisition_value ?? 0)}
+                      to={cm(acquisitionValue)}
+                    />
+                    <Impact
+                      label={`Market value (${currency})`}
+                      from={cm(property?.current_value ?? 0)}
+                      to={cm(currentValue)}
+                    />
+                    <p className="muted mt-2 mb-0">
+                      The register&rsquo;s own figures move to what is shown here, and an audit entry
+                      is written. The valuation history already on file is left exactly as
+                      recorded — this corrects the register, it does not add a new valuation.
+                    </p>
+                  </>
+                )}
               </div>
 
               <div className="rounded-lg border border-line bg-[#fbfcfc] p-3 mt-3">
@@ -751,17 +776,56 @@ export function AddPropertyAction({
 
         <FormError message={error} />
       </Modal>
+  );
+}
+
+/* ---- Add Property / Edit Property ----
+   Both open the one wizard above — Add registers a new property from blank
+   fields, Edit seeds the same fields from one already on file and PATCHes
+   instead of POSTing. Each bumps resetKey on open so the wizard remounts
+   fresh from today's props rather than from whatever was left over the last
+   time it was open. */
+
+export function AddPropertyAction({
+  properties = [],
+  portfolios = [],
+  variant = "primary",
+}: {
+  /** The register as it stands, for the review step's before and after. */
+  properties?: PropertyRow[];
+  /** The mandates the asset can be allocated to; none is the fund itself. */
+  portfolios?: Array<{ id: string; name: string }>;
+  variant?: Variant;
+}) {
+  const [open, setOpen] = useState(false);
+  const [resetKey, setResetKey] = useState(0);
+
+  return (
+    <>
+      <ActionButton
+        label="＋ Add Property"
+        variant={variant}
+        permission={PERMISSIONS.portfoliosWrite}
+        onClick={() => {
+          setResetKey((key) => key + 1);
+          setOpen(true);
+        }}
+      />
+      <PropertyWizardModal
+        key={resetKey}
+        mode="create"
+        open={open}
+        onClose={() => setOpen(false)}
+        properties={properties}
+        portfolios={portfolios}
+      />
     </>
   );
 }
 
-/* ---- Edit Property ----
-   Corrects the register's own details on a property already on file — name,
-   location, type, title number, lettable area, acquisition date/value/
-   currency, who holds it and which portfolio it is allocated to. What the
-   property is currently worth stays out of reach here: that moves only
-   through Add Valuation, which keeps its own history of why. */
-
+/** Opens the same wizard Add Property does, pre-filled from this row and
+ *  saving with a PATCH — every detail keyed in at creation can be corrected
+ *  here, including what the property currently reads as worth. */
 export function EditPropertyAction({
   property,
   portfolios = [],
@@ -770,56 +834,7 @@ export function EditPropertyAction({
   portfolios?: Array<{ id: string; name: string }>;
 }) {
   const [open, setOpen] = useState(false);
-  const [name, setName] = useState(property.name);
-  const [type, setType] = useState<string>(property.type || PROPERTY_TYPES[0]);
-  const [location, setLocation] = useState(property.location);
-  const [titleNumber, setTitleNumber] = useState(property.title_number || "");
-  const [lettableArea, setLettableArea] = useState(String(property.lettable_area_sqft || ""));
-  const [acquisitionDate, setAcquisitionDate] = useState(property.acquisition_date || today());
-  const [currency, setCurrency] = useState(property.currency || PROPERTY_CURRENCIES[0]);
-  const [acquisition, setAcquisition] = useState(String(property.acquisition_value || ""));
-  const [heldBy, setHeldBy] = useState<string>(property.held_by || PROPERTY_HOLDINGS[0]);
-  const [portfolioID, setPortfolioID] = useState(property.portfolio_id || "");
-
-  const { error, setError, pending, save } = useSave(() => setOpen(false));
-
-  const acquisitionValue = toAmount(acquisition) ?? 0;
-  const areaValue = toAmount(lettableArea) ?? 0;
-
-  function reset() {
-    setName(property.name);
-    setType(property.type || PROPERTY_TYPES[0]);
-    setLocation(property.location);
-    setTitleNumber(property.title_number || "");
-    setLettableArea(String(property.lettable_area_sqft || ""));
-    setAcquisitionDate(property.acquisition_date || today());
-    setCurrency(property.currency || PROPERTY_CURRENCIES[0]);
-    setAcquisition(String(property.acquisition_value || ""));
-    setHeldBy(property.held_by || PROPERTY_HOLDINGS[0]);
-    setPortfolioID(property.portfolio_id || "");
-    setError(null);
-  }
-
-  function submit() {
-    if (!name.trim()) return setError("Enter the property name.");
-    if (!location.trim()) return setError("Enter the location.");
-    if (!acquisitionDate) return setError("Select the acquisition date.");
-    if (acquisitionValue <= 0) return setError("Enter the acquisition value.");
-    void save(() =>
-      updateProperty(property.id, {
-        name: name.trim(),
-        type,
-        location: location.trim(),
-        title_number: titleNumber.trim() || undefined,
-        lettable_area_sqft: areaValue,
-        acquisition_date: acquisitionDate,
-        currency,
-        acquisition_value: acquisitionValue,
-        held_by: heldBy,
-        portfolio_id: portfolioID || undefined,
-      }),
-    );
-  }
+  const [resetKey, setResetKey] = useState(0);
 
   return (
     <>
@@ -828,99 +843,20 @@ export function EditPropertyAction({
         className="btn-secondary !py-1 !px-2"
         onClick={(event) => {
           event.stopPropagation();
-          reset();
+          setResetKey((key) => key + 1);
           setOpen(true);
         }}
       >
         Edit
       </button>
-      <Modal
+      <PropertyWizardModal
+        key={resetKey}
+        mode="edit"
         open={open}
         onClose={() => setOpen(false)}
-        size="wide"
-        title={`Edit Property — ${property.name}`}
-        description="Corrects the register's own details. What the property is currently worth is changed only through Add Valuation."
-        footer={<Footer onCancel={() => setOpen(false)} onSubmit={submit} pending={pending} label="Save changes" />}
-      >
-        <div className="grid grid-cols-2 gap-2 mb-4 sm:grid-cols-3 lg:grid-cols-6">
-          {PROPERTY_TYPES.map((option) => (
-            <button
-              key={option}
-              type="button"
-              aria-pressed={type === option}
-              onClick={() => setType(option)}
-              className={`flex flex-col items-center gap-1 rounded-lg border px-2 py-3 text-[11px] font-semibold cursor-pointer ${
-                type === option ? "border-gold bg-[#fdf6ec]" : "border-line bg-white"
-              }`}
-            >
-              <span className="text-xl" aria-hidden>
-                {PROPERTY_TYPE_ICONS[option]}
-              </span>
-              {option}
-            </button>
-          ))}
-        </div>
-
-        <FormGrid>
-          <Field label="Property name" full>
-            <Input required value={name} onChange={(event) => setName(event.target.value)} />
-          </Field>
-          <Field label="Location (area, city)">
-            <Input required value={location} onChange={(event) => setLocation(event.target.value)} />
-          </Field>
-          <Field label="LR / title number">
-            <Input value={titleNumber} onChange={(event) => setTitleNumber(event.target.value)} />
-          </Field>
-          <Field
-            label="Lettable area (sqft)"
-            hint="What occupancy % and a lease's vacant-area check are worked out against."
-          >
-            <CalcInput value={lettableArea} onChange={setLettableArea} placeholder="0" />
-          </Field>
-        </FormGrid>
-
-        <h4 className="mt-5 mb-2 pt-3 border-t border-line text-[11px] font-extrabold uppercase tracking-wide text-nav-2">
-          Acquisition
-        </h4>
-        <FormGrid>
-          <Field label="Acquisition date">
-            <Input
-              type="date"
-              value={acquisitionDate}
-              onChange={(event) => setAcquisitionDate(event.target.value)}
-            />
-          </Field>
-          <Field label="Currency" hint="Inherited by this property's leases, bills and valuations.">
-            <Select value={currency} onChange={(event) => setCurrency(event.target.value)}>
-              {PROPERTY_CURRENCIES.map((option) => (
-                <option key={option}>{option}</option>
-              ))}
-            </Select>
-          </Field>
-          <Field label={`Acquisition value (${currency})`} hint="A sum works too, e.g. 158683.2*129.5">
-            <CalcInput value={acquisition} onChange={setAcquisition} placeholder="0.00" />
-          </Field>
-          <Field label="Held by">
-            <Select value={heldBy} onChange={(event) => setHeldBy(event.target.value)}>
-              {PROPERTY_HOLDINGS.map((option) => (
-                <option key={option}>{option}</option>
-              ))}
-            </Select>
-          </Field>
-          <Field label="Portfolio / client" full>
-            <Select value={portfolioID} onChange={(event) => setPortfolioID(event.target.value)}>
-              <option value="">{UNALLOCATED}</option>
-              {portfolios.map((portfolio) => (
-                <option key={portfolio.id} value={portfolio.id}>
-                  {portfolio.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
-        </FormGrid>
-
-        <FormError message={error} />
-      </Modal>
+        property={property}
+        portfolios={portfolios}
+      />
     </>
   );
 }
