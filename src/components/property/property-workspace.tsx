@@ -286,6 +286,22 @@ const leaseColumns: Column<LeaseRow>[] = [
     align: "right",
   },
   {
+    header: "Rent & parking /sq ft",
+    cell: (row) =>
+      row.rent_rate_per_sqft > 0
+        ? `${formatKsh(row.rent_rate_per_sqft)} ${rateBasisSuffix(row.rate_basis)}`
+        : "—",
+    align: "right",
+  },
+  {
+    header: "Service charge /sq ft",
+    cell: (row) =>
+      row.service_rate_per_sqft > 0
+        ? `${formatKsh(row.service_rate_per_sqft)} ${rateBasisSuffix(row.rate_basis)}`
+        : "—",
+    align: "right",
+  },
+  {
     header: "Price / sqft",
     cell: (row) =>
       row.rent_rate_per_sqft > 0

@@ -12,15 +12,14 @@ import { formatDate, formatMoney } from "@/lib/format";
 import type { CashAccountStatement } from "@/lib/types";
 
 /**
- * One custody cash account read as a bank statement — the investment
- * universe's Cash segment, in the same detail a custodian's own statement
- * carries: an opening balance, every posting since in date order with a
+ * One custody cash account's statement — the investment universe's Cash
+ * segment: an opening balance, every posting since in date order with a
  * running balance after each, and the period's totals.
  *
- * Money in is shown as Credit and money out as Debit, the way a bank
- * presents an account to its holder — the reverse of our own books, where a
- * debit is what raises the asset. The backend does this flip; see
- * CashStatementLine on the Go side.
+ * Debit and Credit read exactly as our own books post them, not flipped for
+ * a reader: a deposit, a placement, and every fee is a Credit — the custody
+ * cash asset falling; a liquidation and profit received are a Debit — the
+ * asset rising. See CashStatementLine on the Go side.
  *
  * This is read off the general ledger, not off the simpler figure the
  * custodian-balance cards elsewhere on this page use (AUM less what has
