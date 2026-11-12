@@ -97,7 +97,7 @@ export default async function DashboardPage() {
     ...classes,
     {
       key: "cash",
-      label: "Cash (uninvested)",
+      label: "Cash",
       swatch: CASH_COLOR,
       amount: data.cash_balance,
       percent: cashShare,
