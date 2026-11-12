@@ -52,7 +52,7 @@ type StageKey =
   | "Properties"
   | "Tenants & Leases"
   | "Documents"
-  | "Expenses"
+  | "Income"
   | "Property Costs"
   | "Valuations";
 
@@ -73,7 +73,7 @@ const STAGES: Array<{ key: StageKey; info: string; next: string }> = [
     next: "Add Document",
   },
   {
-    key: "Expenses",
+    key: "Income",
     info: "Rent billing: the schedule a lease is invoiced on, how it shares between client and SIBK, and the bills raised from it.",
     next: "Create Rent Invoice",
   },
@@ -180,7 +180,7 @@ function StageActions({ stage, data }: { stage: StageKey; data: PropertyData }) 
       );
     case "Documents":
       return <AddDocumentAction properties={data.properties} />;
-    case "Expenses":
+    case "Income":
       return (
         <>
           <CreateRentInvoiceAction leases={data.leases} />
@@ -468,7 +468,7 @@ function StageTable({
           empty="Nothing filed yet. Use Add Document to upload a title deed, lease or valuation report."
         />
       );
-    case "Expenses":
+    case "Income":
       return (
         <>
           <RentBillingPanel leases={data.leases} />

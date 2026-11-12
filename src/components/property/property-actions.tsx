@@ -217,7 +217,7 @@ const PROPERTY_TYPE_ICONS: Record<string, string> = {
 };
 
 const PROPERTY_CURRENCIES = ["USD", "KES", "GBP", "EUR"];
-const WIZARD_STEPS = ["Property & acquisition", "Valuation", "Review"];
+const WIZARD_STEPS = ["Property & acquisition", "Other Costs", "Valuation", "Review"];
 const UNALLOCATED = "Unallocated (fund level)";
 
 function plusMonths(date: string, months: number): string {
@@ -251,6 +251,7 @@ export function AddPropertyAction({
   const [acquisitionDate, setAcquisitionDate] = useState(today);
   const [currency, setCurrency] = useState(PROPERTY_CURRENCIES[0]);
   const [acquisition, setAcquisition] = useState("");
+  const [otherExpenses, setOtherExpenses] = useState("");
   const [heldBy, setHeldBy] = useState<string>(PROPERTY_HOLDINGS[0]);
   const [portfolioID, setPortfolioID] = useState("");
 
@@ -274,6 +275,7 @@ export function AddPropertyAction({
     setAcquisitionDate(today());
     setCurrency(PROPERTY_CURRENCIES[0]);
     setAcquisition("");
+    setOtherExpenses("");
     setHeldBy(PROPERTY_HOLDINGS[0]);
     setPortfolioID("");
     setCurrent("");
@@ -284,10 +286,13 @@ export function AddPropertyAction({
   });
 
   const acquisitionValue = toAmount(acquisition) ?? 0;
+  const otherExpensesValue = toAmount(otherExpenses) ?? 0;
+  // What the asset is actually carried at: the price paid plus whatever it
+  // cost to get it onto the register (legal fees, stamp duty, agency fees…).
+  const totalAum = round2(acquisitionValue + otherExpensesValue);
   const currentValue = toAmount(current) ?? 0;
   const areaValue = toAmount(lettableArea) ?? 0;
-  const movement =
-    acquisitionValue > 0 ? ((currentValue - acquisitionValue) / acquisitionValue) * 100 : 0;
+  const movement = totalAum > 0 ? ((currentValue - totalAum) / totalAum) * 100 : 0;
   const cm = (value: number) => formatMoney(value, currency);
 
   // Only properties held in the same currency are added up: a total struck
@@ -299,12 +304,12 @@ export function AddPropertyAction({
   const checks: Array<[boolean, string]> = [
     [
       Boolean(name.trim() && location.trim() && acquisitionDate) &&
-        acquisitionValue > 0 &&
+        totalAum > 0 &&
         currentValue > 0,
       "Required details are complete",
     ],
     [
-      acquisitionValue === 0 || Math.abs(movement) < 20,
+      totalAum === 0 || Math.abs(movement) < 20,
       Math.abs(movement) < 20
         ? "Market value is within 20% of the acquisition value"
         : `Market value differs from the acquisition value by ${Math.abs(movement).toFixed(0)}%. Confirm it against the valuation report`,
@@ -325,7 +330,7 @@ export function AddPropertyAction({
       if (!acquisitionDate) return "Select the acquisition date.";
       if (acquisitionValue <= 0) return "Enter the acquisition value.";
     }
-    if (at === 1 && currentValue <= 0) return "Enter the current market value.";
+    if (at === 2 && currentValue <= 0) return "Enter the current market value.";
     return null;
   }
 
@@ -341,12 +346,12 @@ export function AddPropertyAction({
     const found = problem(step);
     if (found) return setError(found);
     setError(null);
-    if (step === 0 && !valuationDate) chooseValuationDate(acquisitionDate);
+    if (step === 1 && !valuationDate) chooseValuationDate(acquisitionDate);
     setStep(step + 1);
   }
 
   function submit() {
-    const found = problem(0) ?? problem(1);
+    const found = problem(0) ?? problem(2);
     if (found) return setError(found);
     void save(async () => {
       const property = await createProperty({
@@ -357,7 +362,7 @@ export function AddPropertyAction({
         lettable_area_sqft: areaValue,
         acquisition_date: acquisitionDate,
         currency,
-        acquisition_value: acquisitionValue,
+        acquisition_value: totalAum,
         held_by: heldBy,
         portfolio_id: portfolioID || undefined,
         current_value: currentValue,
@@ -390,7 +395,7 @@ export function AddPropertyAction({
         onClose={() => setOpen(false)}
         size="wide"
         title="Add Property"
-        description="Register a new investment property in three quick steps."
+        description="Register a new investment property in four quick steps."
         footer={
           <>
             <button type="button" className="btn-secondary" onClick={() => setOpen(false)}>
@@ -413,9 +418,9 @@ export function AddPropertyAction({
               type="button"
               className="btn-primary"
               disabled={pending}
-              onClick={step === 2 ? submit : forward}
+              onClick={step === 3 ? submit : forward}
             >
-              {step === 2 ? (pending ? "Saving…" : "Save property") : "Next →"}
+              {step === 3 ? (pending ? "Saving…" : "Save property") : "Next →"}
             </button>
           </>
         }
@@ -548,6 +553,39 @@ export function AddPropertyAction({
         {step === 1 ? (
           <div className="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
             <FormGrid>
+              <Field
+                label={`Other expenses (${currency})`}
+                full
+                hint="Legal fees, stamp duty, agency fees — whatever else it cost to get the property onto the register."
+              >
+                <CalcInput value={otherExpenses} onChange={setOtherExpenses} placeholder="0.00" />
+              </Field>
+              <Field label={`Total AUM (${currency})`} full hint="Acquisition value plus other expenses — the cost basis carried on the register.">
+                <Input readOnly tabIndex={-1} value={totalAum ? totalAum.toFixed(2) : ""} />
+              </Field>
+            </FormGrid>
+
+            <div className="rounded-lg border border-line bg-[#fbfcfc] p-3">
+              <h4 className="mt-0 mb-2 text-[12px] font-semibold">Live preview · other costs</h4>
+              <div className="flex justify-between gap-2 text-[11px]">
+                <span className="muted">Acquisition value</span>
+                <b>{cm(acquisitionValue)}</b>
+              </div>
+              <div className="flex justify-between gap-2 text-[11px]">
+                <span className="muted">Other expenses</span>
+                <b>{cm(otherExpensesValue)}</b>
+              </div>
+              <div className="flex justify-between gap-2 mt-1.5 pt-1.5 border-t border-line text-[11px]">
+                <span className="muted">Total AUM</span>
+                <b>{cm(totalAum)}</b>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        {step === 2 ? (
+          <div className="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
+            <FormGrid>
               <Field label={`Current market value (${currency})`} full>
                 <CalcInput value={current} onChange={setCurrent} placeholder="0.00" />
               </Field>
@@ -590,8 +628,8 @@ export function AddPropertyAction({
                 </div>
               </div>
               <div className="flex justify-between gap-2 mt-3 text-[11px]">
-                <span className="muted">Acquisition value</span>
-                <b>{cm(acquisitionValue)}</b>
+                <span className="muted">Total AUM</span>
+                <b>{cm(totalAum)}</b>
               </div>
               <div className="flex justify-between gap-2 text-[11px]">
                 <span className="muted">Market value</span>
@@ -605,7 +643,7 @@ export function AddPropertyAction({
                 <span className="muted">Next valuation</span>
                 <b>{nextValuation || "Not set"}</b>
               </div>
-              {currentValue > 0 && acquisitionValue > 0 && Math.abs(movement) >= 20 ? (
+              {currentValue > 0 && totalAum > 0 && Math.abs(movement) >= 20 ? (
                 <p className="muted mt-2">
                   Movement above 20%: confirm it against the valuation report.
                 </p>
@@ -614,11 +652,11 @@ export function AddPropertyAction({
           </div>
         ) : null}
 
-        {step === 2 ? (
+        {step === 3 ? (
           <div className="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
             <div>
               <Grid cols={3}>
-                <KpiCard label="Acquisition value" value={cm(acquisitionValue)} />
+                <KpiCard label="Total AUM" value={cm(totalAum)} />
                 <KpiCard label="Market value" value={cm(currentValue)} />
                 <KpiCard
                   label="Value vs acquisition"
@@ -651,8 +689,16 @@ export function AddPropertyAction({
                 ]}
               />
               <ReviewCard
-                title="Valuation"
+                title="Other Costs"
                 onEdit={() => setStep(1)}
+                rows={[
+                  ["Other expenses", cm(otherExpensesValue)],
+                  ["Total AUM", cm(totalAum)],
+                ]}
+              />
+              <ReviewCard
+                title="Valuation"
+                onEdit={() => setStep(2)}
                 rows={[
                   ["Market value", cm(currentValue)],
                   ["Valuation date", valuationDate || "—"],
@@ -669,7 +715,7 @@ export function AddPropertyAction({
                 <Impact
                   label={`Acquisition value (${currency})`}
                   from={cm(bookAcquisition)}
-                  to={cm(bookAcquisition + acquisitionValue)}
+                  to={cm(bookAcquisition + totalAum)}
                 />
                 <Impact
                   label={`Market value (${currency})`}
