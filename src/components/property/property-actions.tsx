@@ -749,10 +749,18 @@ function PropertyWizardModal({
                       from={cm(bookMarket)}
                       to={cm(bookMarket + currentValue)}
                     />
+                    <div className="flex items-center justify-between gap-2 mt-1.5 text-[11px]">
+                      <span className="muted">Cash movement ({currency})</span>
+                      <b className="text-negative whitespace-nowrap">
+                        −{cm(totalAum)} {otherExpensesValue > 0 ? "(incl. other costs)" : ""}
+                      </b>
+                    </div>
                     <p className="muted mt-2 mb-0">
                       It joins the Properties tab and the property lists for leases, invoices and
                       expenses, its first valuation is recorded, and an audit entry is written.
-                      Occupancy and rent follow from the leases you add next.
+                      Occupancy and rent follow from the leases you add next. The cash movement shown
+                      is what this acquisition cost — it is not yet posted to the ledger, so it does
+                      not move the Cash figure on the dashboard or the investment universe.
                     </p>
                   </>
                 ) : (
