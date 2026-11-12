@@ -144,15 +144,6 @@ export const NAVIGATION: NavSection[] = [
         phase: "P2",
         cma: true,
       },
-      // Money in and out, with the source of funds reg 26 requires and the
-      // segregated trust account regs 28 to 30 require it to move through.
-      {
-        label: "Client Cash Flows",
-        href: "/client-cash-flows",
-        icon: "₵",
-        permission: PERMISSIONS.ledgerRead,
-        phase: "P3",
-      },
       // Not on the guide's list, but this is where the work actually sits:
       // the two client-risk assessments and the AML model behind them.
       {
