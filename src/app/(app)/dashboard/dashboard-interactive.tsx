@@ -124,7 +124,7 @@ export function DashboardInteractive({
               <Money kes={data.cash_balance} />
             </FigureButton>
           }
-          hint="Uninvested balance"
+          hint=""
         />
         <KpiCard
           label="Clients"
