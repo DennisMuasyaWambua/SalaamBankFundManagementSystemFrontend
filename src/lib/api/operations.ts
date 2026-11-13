@@ -181,6 +181,9 @@ export function rolloverOrder(
     maturity_date?: string;
     counterparty?: string;
     rationale?: string;
+    /** The successor's own class-specific terms. Left out, the matured
+     *  placement's are carried forward. */
+    details?: Record<string, string>;
   },
 ) {
   return api.post<Order>(APP_ROUTES.proxy(BACKEND_ROUTES.orders.rollover(orderID)), payload);

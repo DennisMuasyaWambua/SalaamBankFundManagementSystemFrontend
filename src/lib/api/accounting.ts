@@ -253,6 +253,7 @@ export function getPeriodComparison(params: {
 export function getDrilldown(params: {
   account?: string;
   side?: string;
+  transaction_id?: string;
   client_id?: string;
   portfolio_id?: string;
   order_id?: string;

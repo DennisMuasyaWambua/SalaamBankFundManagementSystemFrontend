@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { DrilldownModal, Figure, useDrilldown } from "@/app/(app)/accounting/drilldown";
 import { Card } from "@/components/ui/card";
 import { Field, FormError, Input } from "@/components/ui/form";
 import { Pill } from "@/components/ui/pill";
@@ -9,7 +10,7 @@ import { APP_ROUTES } from "@/lib/api/endpoints";
 import { api, ApiError } from "@/lib/api/http";
 import { downloadCsv } from "@/lib/csv";
 import { formatDate, formatMoney } from "@/lib/format";
-import type { CashAccountStatement } from "@/lib/types";
+import type { CashAccountStatement, CashStatementLine } from "@/lib/types";
 
 /**
  * One custody cash account's statement — the investment universe's Cash
@@ -35,7 +36,13 @@ function fetchCashStatement(account: string, from: string, to: string) {
   );
 }
 
-function CashAccountCard({ initial }: { initial: CashAccountStatement }) {
+function CashAccountCard({
+  initial,
+  onOpenLine,
+}: {
+  initial: CashAccountStatement;
+  onOpenLine: (line: CashStatementLine) => void;
+}) {
   const [statement, setStatement] = useState(initial);
   const [from, setFrom] = useState(initial.from ?? "");
   const [to, setTo] = useState(initial.to ?? "");
@@ -145,8 +152,20 @@ function CashAccountCard({ initial }: { initial: CashAccountStatement }) {
                   <Pill tone="grey">{line.category}</Pill>
                 </td>
                 <td>{line.details}</td>
-                <td className="text-right whitespace-nowrap">{line.debit ? money(line.debit) : "—"}</td>
-                <td className="text-right whitespace-nowrap">{line.credit ? money(line.credit) : "—"}</td>
+                <td className="text-right whitespace-nowrap">
+                  {line.debit ? (
+                    <Figure value={line.debit} format={money} onOpen={() => onOpenLine(line)} />
+                  ) : (
+                    "—"
+                  )}
+                </td>
+                <td className="text-right whitespace-nowrap">
+                  {line.credit ? (
+                    <Figure value={line.credit} format={money} onOpen={() => onOpenLine(line)} />
+                  ) : (
+                    "—"
+                  )}
+                </td>
                 <td className="text-right whitespace-nowrap">{money(line.balance)}</td>
               </tr>
             ))}
@@ -182,6 +201,18 @@ export function CashStatements({ statements }: { statements: CashAccountStatemen
   }, [statements]);
   const [code, setCode] = useState(defaultCode);
   const active = statements.find((statement) => statement.account_code === code) ?? statements[0];
+  const drilldown = useDrilldown();
+
+  // Follows one line straight to its origination: both legs of the exact
+  // transaction it is one side of, together with whichever order, portfolio
+  // and client caused them — not every posting that ever touched the
+  // account, which is what filtering on the account alone would show.
+  const openLine = (line: CashStatementLine) =>
+    drilldown.open({
+      title: `${line.category} · ${formatDate(line.date)}`,
+      caption: line.details || undefined,
+      params: { transaction_id: line.transaction_id },
+    });
 
   if (!active) {
     return <p className="muted">No custody cash account is on file.</p>;
@@ -203,7 +234,11 @@ export function CashStatements({ statements }: { statements: CashAccountStatemen
           </button>
         ))}
       </div>
-      <CashAccountCard key={active.account_code} initial={active} />
+      <CashAccountCard key={active.account_code} initial={active} onOpenLine={openLine} />
+      <p className="muted mt-3 mb-0 no-print">
+        Click any debit or credit to see where it came from — its order, portfolio and client.
+      </p>
+      <DrilldownModal request={drilldown.request} onClose={drilldown.close} />
     </>
   );
 }

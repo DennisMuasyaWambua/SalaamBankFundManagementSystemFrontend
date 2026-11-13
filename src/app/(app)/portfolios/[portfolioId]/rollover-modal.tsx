@@ -12,6 +12,15 @@ import type { Custodian, FixedDepositOrder } from "@/lib/types";
 /** What an order can be placed in — the same set the capture form offers. */
 const CURRENCIES = ["USD", "KES", "GBP", "EUR"];
 
+/** The exact option text services/order_capture.go offers for a fixed
+ *  deposit's day count — must match verbatim, since the field renders as a
+ *  plain &lt;select&gt; with no value distinct from its label. */
+const DAY_COUNT_OPTIONS = [
+  "End – start (As specified)",
+  "Inclusive (End date – start date +1)",
+  "Monthly (calendar month, not anniversary)",
+];
+
 /**
  * Closes out a matured (or maturing) fixed-deposit placement and raises its
  * successor in one step: the old placement's own figures stay on the record
@@ -69,6 +78,10 @@ function RolloverDialog({
   const [rationale, setRationale] = useState(
     `Rollover of ${order.counterparty || order.instrument_id}`,
   );
+  // Carried forward from the matured leg by default — a rollover usually
+  // keeps the same day-count convention, but the desk can change it for
+  // the new leg here rather than re-raising the placement from scratch.
+  const [dayCount, setDayCount] = useState(order.details?.day_count ?? DAY_COUNT_OPTIONS[0]);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -105,6 +118,10 @@ function RolloverDialog({
         maturity_date: maturityDate || undefined,
         counterparty: counterparty.trim() || undefined,
         rationale: rationale.trim() || undefined,
+        // Every other term carries forward from the matured leg unchanged;
+        // only the day count is ever offered here, so only it is merged
+        // over what it already had.
+        details: { ...(order.details ?? {}), day_count: dayCount },
       });
       onDone(
         `${order.counterparty || order.instrument_id} rolled over into ${successor.counterparty || successor.instrument_id}.`,
@@ -190,6 +207,20 @@ function RolloverDialog({
             value={maturityDate}
             onChange={(event) => setMaturityDate(event.target.value)}
           />
+        </Field>
+
+        <Field
+          label="Day count"
+          full
+          hint="How the new leg's periods are carved up and its days held counted. Carried forward
+            from the matured placement by default — change it here to reprice the new leg on a
+            different convention without re-raising it from scratch."
+        >
+          <Select value={dayCount} onChange={(event) => setDayCount(event.target.value)}>
+            {DAY_COUNT_OPTIONS.map((option) => (
+              <option key={option}>{option}</option>
+            ))}
+          </Select>
         </Field>
 
         <Field label="Rationale" full>

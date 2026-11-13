@@ -959,19 +959,25 @@ export interface AssetClassSummary {
 }
 
 /**
- * One posting against a custody cash account, read the way a bank presents
- * it to the holder rather than the way the ledger itself keeps it: money in
- * is Credit, money out is Debit — the reverse of a debit raising an asset in
- * our own books.
+ * One posting against a custody cash account, read exactly the way our own
+ * books post it rather than flipped for a reader: Debit is money in (a
+ * liquidation, profit received), Credit is money out (a deposit, a
+ * placement, a fee).
  */
 export interface CashStatementLine {
   date: string;
   entry_no: string;
+  /**
+   * The transaction this leg is one side of — pass it to getDrilldown as
+   * transaction_id to follow the line through to where it came from: both
+   * legs together with whichever order, portfolio and client caused them.
+   */
+  transaction_id: string;
   category: string;
   details: string;
-  /** Money out. */
-  debit: number;
   /** Money in. */
+  debit: number;
+  /** Money out. */
   credit: number;
   balance: number;
 }

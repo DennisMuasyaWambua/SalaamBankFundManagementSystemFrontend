@@ -28,6 +28,8 @@ import { usePanelData } from "./use-panel-data";
 export interface DrilldownParams {
   account?: string;
   side?: string;
+  /** Narrows to one posting's own two legs — see CashStatementLine.transaction_id. */
+  transaction_id?: string;
   client_id?: string;
   portfolio_id?: string;
   order_id?: string;
