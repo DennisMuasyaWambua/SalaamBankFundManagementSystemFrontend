@@ -384,6 +384,20 @@ export const BACKEND_ROUTES = {
       const suffix = query.toString();
       return `/api/accounting/cash-statements${suffix ? `?${suffix}` : ""}`; // accounting:read
     },
+    /**
+     * The Cash segment's control account: every custody cash account
+     * consolidated from the position as at `as_at` (the close of business
+     * that day), each movement since labelled with the asset class behind
+     * it. Reads in the book's base currency, since one running balance
+     * cannot span a KES account and a USD one in anything else.
+     */
+    cashControl: (params?: { as_at?: string; to?: string }) => {
+      const query = new URLSearchParams();
+      if (params?.as_at) query.set("as_at", params.as_at);
+      if (params?.to) query.set("to", params.to);
+      const suffix = query.toString();
+      return `/api/accounting/cash-control${suffix ? `?${suffix}` : ""}`; // accounting:read
+    },
     trialBalance: "/api/accounting/trial-balance", // accounting:read
     profitAndLoss: "/api/accounting/profit-and-loss", // accounting:read
     balanceSheet: "/api/accounting/balance-sheet", // accounting:read

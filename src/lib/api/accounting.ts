@@ -8,6 +8,7 @@ import type {
   BankMovement,
   Bill,
   BillingOverview,
+  CashControlAccount,
   ClientPeriodStatement,
   ClientStatement,
   Drilldown,
@@ -182,6 +183,18 @@ export function getInvestmentAccounting(assetClass?: string) {
 
 export function getGeneralLedger(params: { account?: string; from?: string; to?: string } = {}) {
   return api.get<GeneralLedgerRow[]>(withQuery(BACKEND_ROUTES.accounting.journal, params));
+}
+
+/**
+ * The Cash segment's control account, from the position as at `as_at` —
+ * the close of business that day — with each movement since labelled by the
+ * asset class behind it. See CashControlAccount for why it reads in base
+ * currency where the per-account statements read in their own.
+ */
+export function getCashControlAccount(params: { as_at?: string; to?: string } = {}) {
+  return api.get<CashControlAccount>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.accounting.cashControl(params)),
+  );
 }
 
 export function getTrialBalance(params: { from?: string; to?: string } = {}) {

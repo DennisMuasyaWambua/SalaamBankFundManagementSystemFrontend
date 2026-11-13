@@ -12,6 +12,7 @@ import { OrderCaptureModal } from "@/components/investments/order-capture-modal"
 import { SpecialFundDistributionButton } from "@/components/investments/special-fund-distribution";
 import { SpecialFundShareSplitButton, SukukShareSplitButton } from "@/components/investments/asset-share-split";
 import { AssetClassProfitShareCard } from "@/components/investments/asset-class-profit-share";
+import { CashControlAccountCard } from "@/components/accounting/cash-control-account";
 import { CashStatements } from "@/components/accounting/cash-statement";
 import { useCurrency } from "@/components/currency/currency-context";
 import { DrilldownModal, useDrilldown } from "@/app/(app)/accounting/drilldown";
@@ -187,6 +188,7 @@ function CashByCustodian({
           empty={balances.length === 0 ? "No custodian holds any cash." : "No custodian matches this search."}
         />
       </Card>
+      <CashControlAccountCard />
       {summary.cash_statements && summary.cash_statements.length > 0 ? (
         <Card className="mt-3.5" title="Custody cash statements">
           <p className="muted mt-0">

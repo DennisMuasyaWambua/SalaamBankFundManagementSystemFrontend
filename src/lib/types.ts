@@ -985,6 +985,67 @@ export interface CashStatementLine {
   balance: number;
 }
 
+/** One movement on the cash control account — which custody account it hit,
+ *  the asset class that caused it, and the consolidated running balance. */
+export interface CashControlLine {
+  date: string;
+  entry_no: string;
+  /** Pass to getDrilldown as `transaction_id` to follow it to its origin. */
+  transaction_id: string;
+  account_code: string;
+  account_name: string;
+  /** The order's asset class, or — raised against no order — what the
+   *  movement itself is (client funds, a fee, a transfer). */
+  asset_class: string;
+  /** What the movement is, in a custodian statement's own words: Buy Fixed
+   *  Deposit, Sell Sukuk, Contribution, Withdrawal, Custody Fee. */
+  movement: string;
+  category: string;
+  details: string;
+  /** Money in. */
+  debit: number;
+  /** Money out. */
+  credit: number;
+  balance: number;
+}
+
+/** One asset class's whole effect on cash over the control account's period. */
+export interface CashControlAssetClassTotal {
+  asset_class: string;
+  in: number;
+  out: number;
+  net: number;
+  postings: number;
+}
+
+/**
+ * The Cash segment's control account: every custody cash account
+ * consolidated from a stated opening position, each movement since labelled
+ * with the asset class behind it.
+ *
+ * Always in the book's base currency — a running balance spanning a KES
+ * account and a USD one cannot be read in either — with each line taken at
+ * the rate it was actually posted at, never revalued at today's. That is
+ * what separates it from the per-account statements below it, which read in
+ * each account's own currency.
+ */
+export interface CashControlAccount {
+  /** The date the opening balance is struck at — close of business. */
+  as_at: string;
+  /** The first day covered: the day after `as_at`. */
+  from?: string;
+  to?: string;
+  currency: string;
+  /** Exactly which accounts this controls, so the tie is checkable. */
+  account_codes: string[];
+  opening_balance: number;
+  lines: CashControlLine[];
+  by_asset_class: CashControlAssetClassTotal[];
+  total_debit: number;
+  total_credit: number;
+  closing_balance: number;
+}
+
 /**
  * One custody cash account's statement over a period — opening balance,
  * every posting in date order with a running balance after each, and the
