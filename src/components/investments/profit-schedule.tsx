@@ -131,7 +131,7 @@ function columnsFor(
         title:
           terms?.custody_fee_basis === "profit"
             ? "Charged on the profit each month actually earns, not the principal — every month, the one running to maturity included"
-            : "Charged on the principal, a twelfth of the annual fee each month — except the final month of the term, which is fee-exempt",
+            : "Charged on the principal, a twelfth of the annual fee each month, grossed up the way the custodian bills it — 20% excise duty on the charge, then 16% VAT on the charge and that excise duty together. Exempt only on a month maturity cuts short before it completes, not merely for being the term's last window.",
       }),
       figure("Total expenses", (f) => f.total_expenses),
       figure("Net distributable", (f) => f.net_distributable, {
@@ -344,7 +344,7 @@ function TermsNote({ terms, currency }: { terms: ProfitScheduleTerms; currency?:
       · custody fee {formatPercent(terms.custody_fee_pct, 2)}{" "}
       {terms.custody_fee_basis === "profit"
         ? "of the profit each month earns, every month"
-        : "p.a. on the principal, a twelfth a month (waived in the final month of the term)"}{" "}
+        : "p.a. on the principal, a twelfth a month, plus 20% excise duty and 16% VAT on the charge and duty together (waived only on a month maturity cuts short before it completes)"}{" "}
       · client takes {formatPercent(terms.client_share_pct, 0)} of the net.{" "}
       {terms.day_count === "monthly"
         ? "Periods follow the calendar month, not the placement's own anniversary."
