@@ -915,6 +915,9 @@ export interface CustodianCashBalance {
   custodian_id: string;
   custodian: string;
   amount_kes: number;
+  /** Every custody account summed into amount_kes — pass to getDrilldown as
+   *  `accounts` to see every posting behind this bank's own total. */
+  account_codes: string[];
 }
 
 /** GET /api/orders/asset-class-summary?class= — the investment universe,

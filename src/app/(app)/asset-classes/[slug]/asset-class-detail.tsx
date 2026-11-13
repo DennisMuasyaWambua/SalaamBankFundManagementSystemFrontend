@@ -14,6 +14,8 @@ import { SpecialFundShareSplitButton, SukukShareSplitButton } from "@/components
 import { AssetClassProfitShareCard } from "@/components/investments/asset-class-profit-share";
 import { CashStatements } from "@/components/accounting/cash-statement";
 import { useCurrency } from "@/components/currency/currency-context";
+import { DrilldownModal, useDrilldown } from "@/app/(app)/accounting/drilldown";
+import { FigureButton } from "@/app/(app)/dashboard/dashboard-drilldown";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
 import { Pill, StatusPill } from "@/components/ui/pill";
 import { Field, FormGrid, Select } from "@/components/ui/form";
@@ -120,6 +122,7 @@ function CashByCustodian({
 }) {
   const { currency } = useCurrency();
   const [query, setQuery] = useState("");
+  const drilldown = useDrilldown();
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -127,10 +130,41 @@ function CashByCustodian({
     return balances.filter((row) => row.custodian.toLowerCase().includes(needle));
   }, [balances, query]);
 
+  // Every custody account behind this figure, at the rate each posting was
+  // actually struck at — not the same as the total above, which is those
+  // same accounts revalued at today's rate. A currency that has moved since
+  // a posting will not sum back to exactly the figure that was clicked; see
+  // CustodianCashBalance.account_codes.
+  const drilldownCaption =
+    "Every posting behind this figure, each at the rate it was actually struck at. The total above " +
+    "is the same accounts revalued at today's rate, so the postings below will not sum to exactly " +
+    "it when a currency has moved since one was made — that gap is Custody & Reconciliation's own to catch.";
+
+  const openCustodian = (row: CustodianCashBalance) =>
+    drilldown.open({
+      title: row.custodian,
+      caption: drilldownCaption,
+      params: { accounts: row.account_codes },
+    });
+
+  const openTotal = () =>
+    drilldown.open({
+      title: "Total cash",
+      caption: drilldownCaption,
+      params: { accounts: balances.flatMap((row) => row.account_codes) },
+    });
+
   return (
     <>
       <Grid cols={2}>
-        <KpiCard label={`Total cash (${currency})`} value={<Money kes={summary.total_kes} />} />
+        <KpiCard
+          label={`Total cash (${currency})`}
+          value={
+            <FigureButton onOpen={openTotal} title="Show the postings behind the book's total cash">
+              <Money kes={summary.total_kes} />
+            </FigureButton>
+          }
+        />
         <KpiCard label="Custodian accounts" value={balances.length} />
       </Grid>
       <Card className="mt-3.5" title="Cash by custodian">
@@ -147,7 +181,7 @@ function CashByCustodian({
           </span>
         </Toolbar>
         <DataTable
-          columns={custodianBalanceColumns(currency)}
+          columns={custodianBalanceColumns(currency, openCustodian)}
           rows={filtered}
           rowKey={(row) => row.custodian_id || row.custodian}
           empty={balances.length === 0 ? "No custodian holds any cash." : "No custodian matches this search."}
@@ -161,19 +195,28 @@ function CashByCustodian({
             date order, a running balance, and the period&rsquo;s totals. Figures are in the
             account&rsquo;s own currency — what it actually holds — not converted, since a
             statement that mixed currencies would no longer agree with the custodian&rsquo;s own.
+            Click any debit or credit to follow it through to where it came from.
           </p>
           <CashStatements statements={summary.cash_statements} />
         </Card>
       ) : null}
+      <DrilldownModal request={drilldown.request} onClose={drilldown.close} />
     </>
   );
 }
 
-const custodianBalanceColumns = (currency: string): Column<CustodianCashBalance>[] => [
+const custodianBalanceColumns = (
+  currency: string,
+  onOpen: (row: CustodianCashBalance) => void,
+): Column<CustodianCashBalance>[] => [
   { header: "Custodian account", cell: (row) => row.custodian },
   {
     header: `Cash balance (${currency})`,
-    cell: (row) => <Money kes={row.amount_kes} />,
+    cell: (row) => (
+      <FigureButton onOpen={() => onOpen(row)} title="Show the postings behind this bank's cash balance">
+        <Money kes={row.amount_kes} />
+      </FigureButton>
+    ),
     align: "right",
   },
 ];

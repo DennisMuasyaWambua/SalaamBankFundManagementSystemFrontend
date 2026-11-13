@@ -27,6 +27,9 @@ import { usePanelData } from "./use-panel-data";
 
 export interface DrilldownParams {
   account?: string;
+  /** A figure summed across more than one account at once — "Cash by
+   *  custodian"'s own total for one bank, say. Ignored once account is set. */
+  accounts?: string[];
   side?: string;
   /** Narrows to one posting's own two legs — see CashStatementLine.transaction_id. */
   transaction_id?: string;

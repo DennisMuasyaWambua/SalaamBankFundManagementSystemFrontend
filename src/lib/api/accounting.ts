@@ -249,9 +249,13 @@ export function getPeriodComparison(params: {
   return api.get<PeriodComparison>(withQuery(BACKEND_ROUTES.accounting.comparison, params));
 }
 
-/** The postings behind one figure. Every filter is optional and they compound. */
+/** The postings behind one figure. Every filter is optional and they compound.
+ *  accounts is for a figure summed across more than one account at once —
+ *  "Cash by custodian"'s own total for one bank, say — and is ignored once
+ *  account is also given. */
 export function getDrilldown(params: {
   account?: string;
+  accounts?: string[];
   side?: string;
   transaction_id?: string;
   client_id?: string;
@@ -261,7 +265,13 @@ export function getDrilldown(params: {
   from?: string;
   to?: string;
 }) {
-  return api.get<Drilldown>(withQuery(BACKEND_ROUTES.accounting.drilldown, params));
+  const { accounts, ...rest } = params;
+  return api.get<Drilldown>(
+    withQuery(BACKEND_ROUTES.accounting.drilldown, {
+      ...rest,
+      accounts: accounts && accounts.length > 0 ? accounts.join(",") : undefined,
+    }),
+  );
 }
 
 /* ---- Receivables, payables and banking ---- */
