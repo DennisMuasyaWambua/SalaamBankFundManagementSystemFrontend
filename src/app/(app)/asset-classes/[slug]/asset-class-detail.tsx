@@ -135,9 +135,9 @@ function CashByCustodian({
       </Grid>
       <Card className="mt-3.5" title="Cash by custodian">
         <p className="muted mt-0">
-          Each custodian&rsquo;s share of the book&rsquo;s uninvested cash — what has been placed
-          less what approved orders have put to work. The statements below are the ledger these
-          figures are checked against, not what they are built from.
+          Each bank&rsquo;s custody cash accounts, summed to their closing balance — the same
+          figure the statement below totals to, since this is read off that same ledger rather
+          than a separate running total of its own.
         </p>
         <Toolbar>
           <SearchInput placeholder="Search custodian…" value={query} onChange={setQuery} />
@@ -158,8 +158,8 @@ function CashByCustodian({
             Every posting against each custody cash account, read off the general ledger the way
             the custodian&rsquo;s own statement reads it: an opening balance, each movement in
             date order, a running balance, and the period&rsquo;s totals. Figures are in the
-            account&rsquo;s own currency — they are not converted, since a statement that mixed
-            currencies would no longer agree with the custodian&rsquo;s own.
+            book&rsquo;s own base currency, since every leg is posted that way regardless of the
+            account&rsquo;s nominal currency — see Cash by custodian above, which this agrees with.
           </p>
           <CashStatements statements={summary.cash_statements} />
         </Card>
