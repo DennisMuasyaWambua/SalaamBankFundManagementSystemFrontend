@@ -1325,6 +1325,9 @@ export interface SpecialFund {
   /** How the holding is addressed — the portfolio and the fund name together. */
   key: string;
   fund_name: string;
+  /** Mansa X, a private equity fund, and so on — as captured on the
+   *  earliest subscription. */
+  fund_type?: string;
   portfolio_id: string;
   portfolio_name: string;
   client_id: string;
@@ -1336,6 +1339,14 @@ export interface SpecialFund {
   first_placed?: string;
   open_months: number;
   closed_months: number;
+  /** Rolled up from the holding's own monthly schedule, so the register
+   *  never disagrees with it. */
+  gross_profit: number;
+  custody_fees: number;
+  net_profit: number;
+  /** Total placed plus net profit — what the holding is worth after
+   *  custody fees. */
+  current_value: number;
 }
 
 export interface SpecialFundRegister {

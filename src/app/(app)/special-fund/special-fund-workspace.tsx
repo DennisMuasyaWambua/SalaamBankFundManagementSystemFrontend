@@ -27,6 +27,16 @@ import type {
   SpecialFundSchedule,
 } from "@/lib/types";
 
+/** Whether two rate sets would make the same month come out the same way. */
+function ratesEqual(a: SpecialFundRates, b: SpecialFundRates) {
+  return (
+    a.custody_rate_pct === b.custody_rate_pct &&
+    a.excise_duty_pct === b.excise_duty_pct &&
+    a.vat_pct === b.vat_pct &&
+    a.client_share_pct === b.client_share_pct
+  );
+}
+
 /**
  * The special fund register and one holding's monthly schedule.
  *
@@ -54,13 +64,28 @@ export function SpecialFundWorkspace() {
   const totalPlaced = funds.reduce((sum, fund) => sum + fund.total_placed, 0);
   const currency = funds[0]?.currency ?? "USD";
 
+  const totalNet = funds.reduce((sum, fund) => sum + fund.net_profit, 0);
+  const totalCurrentValue = funds.reduce((sum, fund) => sum + fund.current_value, 0);
+
+  // A cost (a month that made less than it cost) reads in brackets, the
+  // same convention the monthly schedule itself uses, rather than with a
+  // minus sign that is easy to miss down a column of money.
+  const signed = useCallback(
+    (value: number, ccy: string) =>
+      value < 0 ? `(${formatMoney(Math.abs(value), ccy)})` : formatMoney(value, ccy),
+    [],
+  );
+
   const columns: Column<SpecialFund>[] = [
     {
       header: "Fund",
       cell: (row) => (
         <>
           <span className="font-semibold">{row.fund_name}</span>
-          <div className="muted">{row.custodian}</div>
+          <div className="muted">
+            {row.fund_type ? `${row.fund_type} · ` : ""}
+            {row.custodian}
+          </div>
         </>
       ),
     },
@@ -74,7 +99,7 @@ export function SpecialFundWorkspace() {
       ),
     },
     {
-      header: "Subscriptions",
+      header: "Placements",
       align: "right",
       cell: (row) => (
         <>
@@ -86,9 +111,34 @@ export function SpecialFundWorkspace() {
       ),
     },
     {
-      header: `Total placed (${currency})`,
+      header: "Total placed",
       align: "right",
-      cell: (row) => formatMoney(row.total_placed, row.currency),
+      cell: (row) => <b>{formatMoney(row.total_placed, row.currency)}</b>,
+    },
+    {
+      header: "Gross profit",
+      align: "right",
+      cell: (row) => formatMoney(row.gross_profit, row.currency),
+    },
+    {
+      header: "Custody fees",
+      align: "right",
+      cell: (row) => formatMoney(row.custody_fees, row.currency),
+    },
+    {
+      header: "Net profit / (cost)",
+      align: "right",
+      cell: (row) => <b>{signed(row.net_profit, row.currency)}</b>,
+    },
+    {
+      header: "Net % on total",
+      align: "right",
+      cell: (row) => `${row.total_placed ? ((row.net_profit / row.total_placed) * 100).toFixed(2) : "0.00"}%`,
+    },
+    {
+      header: "Current value",
+      align: "right",
+      cell: (row) => formatMoney(row.current_value, row.currency),
     },
     {
       header: "Months",
@@ -118,25 +168,31 @@ export function SpecialFundWorkspace() {
   return (
     <>
       <Grid cols={3}>
-        <KpiCard label="Funds held" value={funds.length} />
         <KpiCard
           label={`Total placed (${currency})`}
           value={formatMoney(totalPlaced, currency)}
           hint="Every subscription, at the rate on the day it was placed"
         />
         <KpiCard
-          label="Months signed off"
-          value={funds.reduce((sum, fund) => sum + fund.closed_months, 0)}
+          label={`Current value (${currency})`}
+          value={formatMoney(totalCurrentValue, currency)}
+          hint="Total placed plus net profit after custody fees"
+        />
+        <KpiCard
+          label={`Net profit after custody fees (${currency})`}
+          value={signed(totalNet, currency)}
+          tone={totalNet < 0 ? "negative" : "positive"}
         />
       </Grid>
 
       <ApiErrorPanel error={state.error} forbidden={state.forbidden} />
 
-      <Card className="mt-3.5" title="Holdings">
+      <Card className="mt-3.5" title="Special fund summary — all placements combined">
         <p className="muted mt-0">
-          One row per fund within a portfolio. Subscriptions on different dates are top-ups of the
-          same holding, so they roll into one total placed — which is what the fund manager declares
-          a profit and a market value against each month.
+          Placements made at different dates roll up into one total per special fund. Profit is
+          recorded on the total placed, never per placement. No withholding tax applies; custody
+          fees are deducted on the month-end market value before the profit is shared with the
+          client — see each fund&rsquo;s own schedule for its rates.
         </p>
         {state.pending && funds.length === 0 ? (
           <p className="muted text-center py-10 m-0">Loading…</p>
@@ -150,8 +206,83 @@ export function SpecialFundWorkspace() {
         )}
       </Card>
 
-      {active ? <SpecialFundScheduleCard fund={active} onChanged={state.reload} /> : null}
+      {active ? (
+        <>
+          <SpecialFundPlacementsCard key={`${active.key}-placements`} fund={active} />
+          {/* Keyed on the fund so switching the selection remounts the card
+              rather than reusing one still holding the old fund's rates
+              draft and schedule. */}
+          <SpecialFundScheduleCard key={active.key} fund={active} onChanged={state.reload} />
+        </>
+      ) : null}
     </>
+  );
+}
+
+/** Every individual subscription behind the selected fund, with the total
+ *  it rolls up into — the placements a reader cannot see on the summary
+ *  row above, which only carries the fund's own combined figures. */
+function SpecialFundPlacementsCard({ fund }: { fund: SpecialFund }) {
+  const placements = [...fund.placements].sort((a, b) =>
+    (b.placement_date ?? "").localeCompare(a.placement_date ?? ""),
+  );
+
+  return (
+    <Card className="mt-3.5" title="Placements">
+      <div className="overflow-x-auto">
+        <table className="table table-dense">
+          <thead>
+            <tr>
+              <th>Order</th>
+              <th>Custodian</th>
+              <th className="text-right">Amount</th>
+              <th className="text-right">Amount (USD)</th>
+              <th>Placed</th>
+              <th>Maturity</th>
+            </tr>
+          </thead>
+          <tbody>
+            {placements.map((placement) => (
+              <tr key={placement.order_id}>
+                <td className="whitespace-nowrap">{placement.order_number}</td>
+                <td className="whitespace-nowrap">{fund.custodian}</td>
+                <td className="text-right whitespace-nowrap">
+                  {formatMoney(placement.amount, placement.currency)}
+                </td>
+                <td className="text-right whitespace-nowrap">
+                  {formatMoney(placement.amount_usd, "USD")}
+                </td>
+                <td className="whitespace-nowrap">
+                  {placement.placement_date ? formatDate(placement.placement_date) : "Undated"}
+                </td>
+                <td className="whitespace-nowrap">
+                  {placement.maturity_date ? formatDate(placement.maturity_date) : "—"}
+                </td>
+              </tr>
+            ))}
+            {placements.length === 0 ? (
+              <tr>
+                <td colSpan={6} className="muted text-center">
+                  No subscription is on file for this fund.
+                </td>
+              </tr>
+            ) : null}
+          </tbody>
+          <tfoot>
+            <tr className="font-semibold">
+              <td colSpan={3}>
+                Total placed — {fund.fund_name} ({placements.length} placement
+                {placements.length === 1 ? "" : "s"})
+              </td>
+              <td className="text-right whitespace-nowrap">
+                {formatMoney(fund.total_placed, "USD")}
+              </td>
+              <td colSpan={2} />
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </Card>
   );
 }
 
@@ -168,7 +299,12 @@ function SpecialFundScheduleCard({
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [editing, setEditing] = useState<SpecialFundMonthRow | null>(null);
-  const [rates, setRates] = useState(false);
+  // Edited inline in the toolbar rather than behind a separate modal — the
+  // rates, what they are saved as, and the live formula below all read
+  // off this one draft, which starts out as whatever the fund's own
+  // schedule reports.
+  const [ratesDraft, setRatesDraft] = useState<SpecialFundRates | null>(null);
+  const [savingRates, setSavingRates] = useState(false);
 
   const load = useCallback(() => fetchSpecialFundSchedule(fund.key), [fund.key]);
   const state = usePanelData(load);
@@ -179,6 +315,17 @@ function SpecialFundScheduleCard({
   const canRecord = can(PERMISSIONS.ordersCreate);
   const canClose = can(PERMISSIONS.accountingPost);
   const canSetRates = can(PERMISSIONS.assetClassesWrite);
+
+  // The rates the formula and the toolbar's own fields read: the draft once
+  // the fund's own schedule has loaded and seeded one, its live figures
+  // before then.
+  if (data && !ratesDraft) {
+    // Not an effect: there is nothing to clean up, and seeding the draft
+    // the moment the data a render already depends on arrives is simpler
+    // than a second pass through useEffect to reach the same state.
+    setRatesDraft(data.rates);
+  }
+  const liveRates = ratesDraft ?? data?.rates;
 
   const currency = data?.currency ?? "USD";
   const money = useCallback((value: number) => formatMoney(value, currency), [currency]);
@@ -191,6 +338,7 @@ function SpecialFundScheduleCard({
 
   function apply(next: SpecialFundSchedule, note: string) {
     setSchedule(next);
+    setRatesDraft(next.rates);
     setMessage(note);
     setError(null);
     onChanged();
@@ -206,6 +354,27 @@ function SpecialFundScheduleCard({
       apply(await closeSpecialFundMonth(fund.key, month), `${month} closed and posted.`);
     } catch (cause) {
       fail(cause);
+    }
+  }
+
+  const ratesChanged = Boolean(data && ratesDraft && !ratesEqual(ratesDraft, data.rates));
+
+  async function saveRates() {
+    if (!ratesDraft) return;
+    setSavingRates(true);
+    try {
+      const result = await saveSpecialFundSettings(fund.key, ratesDraft);
+      setMessage(
+        `Rates saved — they apply to ${result.months_affected} open month(s); ${result.months_closed} closed month(s) keep the rates they were closed on.`,
+      );
+      setError(null);
+      setSchedule(null);
+      state.reload();
+      onChanged();
+    } catch (cause) {
+      fail(cause);
+    } finally {
+      setSavingRates(false);
     }
   }
 
@@ -269,31 +438,71 @@ function SpecialFundScheduleCard({
     );
   }
 
+  const rateField = (label: string, key: keyof SpecialFundRates) => (
+    <label className="field-label" style={{ display: "block", minWidth: 110 }}>
+      {label}
+      <Input
+        type="number"
+        step="0.0001"
+        min={0}
+        max={100}
+        disabled={!canSetRates || !ratesDraft}
+        value={ratesDraft ? String(ratesDraft[key]) : ""}
+        onChange={(event) =>
+          setRatesDraft((prev) => (prev ? { ...prev, [key]: Number(event.target.value) } : prev))
+        }
+      />
+    </label>
+  );
+
   return (
     <Card
       className="mt-3.5"
-      title={`${fund.fund_name} — monthly schedule`}
+      title={`${fund.fund_name} — monthly schedule — custody fees and profit sharing`}
       action={
-        <div className="flex flex-wrap items-center gap-2">
-          {canSetRates ? (
-            <button type="button" className="btn-secondary" onClick={() => setRates(true)}>
-              Rates
-            </button>
-          ) : null}
-          <button type="button" className="btn-secondary" onClick={exportCsv} disabled={!data}>
-            Excel
-          </button>
-        </div>
+        <button type="button" className="btn-secondary" onClick={exportCsv} disabled={!data}>
+          Excel
+        </button>
       }
     >
       <p className="muted mt-0">
         Every month from the first subscription to this one, whether anything was recorded against
-        it or not: the custodian charges {data?.rates.custody_rate_pct ?? 0.1}% a year on the
-        month-end value — a twelfth each month, plus {data?.rates.excise_duty_pct ?? 20}% excise
-        duty and {data?.rates.vat_pct ?? 16}% VAT on the two together — so a month with no profit is
-        a cost rather than an absence. What is left divides{" "}
-        {data?.rates.client_share_pct ?? 70}% to the client, and SIBK takes the remainder.
+        it or not: with no profit the custody fees still stand, charged on the month-end market
+        value and shared between client and SIBK in the same ratio (negatives in brackets). A
+        market value marked <i>est.</i> is placed to date plus profit, until you record it.
       </p>
+
+      <div className="flex flex-wrap items-end gap-3 mb-3">
+        {rateField("Custody fee % p.a.", "custody_rate_pct")}
+        {rateField("Excise on fee %", "excise_duty_pct")}
+        {rateField("VAT on fee + excise %", "vat_pct")}
+        {rateField("Client share %", "client_share_pct")}
+        {liveRates ? (
+          <span className="muted">
+            SIBK share {(100 - liveRates.client_share_pct).toFixed(2)}% · No withholding tax
+          </span>
+        ) : null}
+        {canSetRates && ratesChanged ? (
+          <button type="button" className="btn-primary" onClick={saveRates} disabled={savingRates}>
+            {savingRates ? "Saving…" : "Save rates"}
+          </button>
+        ) : null}
+      </div>
+
+      {liveRates ? (
+        // Reflects whatever is typed above as you type it, so the wording
+        // always names the rates the fields currently hold — but the table
+        // below keeps showing the schedule as the server last computed it:
+        // an edit here is a plan, not yet a recalculation, until "Save
+        // rates" actually reaches the backend and the schedule reloads.
+        <div className="formula mb-3">
+          Custody fee = market value × {liveRates.custody_rate_pct}% ÷ 12 · Excise duty ={" "}
+          {liveRates.excise_duty_pct}% of the fee · VAT = {liveRates.vat_pct}% of (fee + excise
+          duty) · Total custody fees = fee + excise + VAT · Net = profit − total custody fees,
+          shared {liveRates.client_share_pct}% client /{" "}
+          {(100 - liveRates.client_share_pct).toFixed(2)}% SIBK.
+        </div>
+      ) : null}
 
       <ApiErrorPanel error={state.error} forbidden={state.forbidden} />
       <FormError message={error} />
@@ -422,21 +631,6 @@ function SpecialFundScheduleCard({
         />
       ) : null}
 
-      {rates && data ? (
-        <RatesModal
-          fundKey={fund.key}
-          rates={data.rates}
-          onClose={() => setRates(false)}
-          onSaved={(note) => {
-            setRates(false);
-            setMessage(note);
-            setError(null);
-            setSchedule(null);
-            state.reload();
-          }}
-          onError={fail}
-        />
-      ) : null}
     </Card>
   );
 }
@@ -526,68 +720,3 @@ function RecordMonthModal({
   );
 }
 
-/** The four rates the fund's open months are worked out under. */
-function RatesModal({
-  fundKey,
-  rates,
-  onClose,
-  onSaved,
-  onError,
-}: {
-  fundKey: string;
-  rates: SpecialFundRates;
-  onClose: () => void;
-  onSaved: (note: string) => void;
-  onError: (cause: unknown) => void;
-}) {
-  const [draft, setDraft] = useState<SpecialFundRates>(rates);
-  const [saving, setSaving] = useState(false);
-
-  const field = (label: string, key: keyof SpecialFundRates, hint?: string) => (
-    <Field label={label} hint={hint}>
-      <Input
-        type="number"
-        step="0.0001"
-        value={String(draft[key])}
-        onChange={(event) => setDraft({ ...draft, [key]: Number(event.target.value) })}
-      />
-    </Field>
-  );
-
-  async function submit() {
-    setSaving(true);
-    try {
-      const result = await saveSpecialFundSettings(fundKey, draft);
-      onSaved(
-        `Rates saved — they apply to ${result.months_affected} open month(s); ${result.months_closed} closed month(s) keep the rates they were closed on.`,
-      );
-    } catch (cause) {
-      onError(cause);
-      onClose();
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      title="Rates for this fund"
-      description="Held per fund, and read only by months not yet closed: a closed month keeps the rates it was actually closed on, so a change here never rewrites a signed-off figure."
-    >
-      {field("Custody rate % a year", "custody_rate_pct", "A month takes a twelfth of this on the month-end market value.")}
-      {field("Excise duty %", "excise_duty_pct", "Charged on the custody fee itself.")}
-      {field("VAT %", "vat_pct", "Charged on the custody fee and the excise duty together.")}
-      {field("Client share % of net", "client_share_pct", "SIBK takes the remainder, so the two always add back to the net.")}
-      <div className="flex justify-end gap-2 mt-3.5">
-        <button type="button" className="btn-secondary" onClick={onClose}>
-          Cancel
-        </button>
-        <button type="button" className="btn-primary" onClick={submit} disabled={saving}>
-          {saving ? "Saving…" : "Save"}
-        </button>
-      </div>
-    </Modal>
-  );
-}

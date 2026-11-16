@@ -261,6 +261,19 @@ body {
   margin-bottom: 8px;
 }
 
+/* The prototype's own formula callout — a worked calculation stated
+   outright rather than left for a reader to infer from the columns. */
+.formula {
+  background: #f7faf9;
+  border: 1px solid #dce9e6;
+  border-radius: 9px;
+  padding: 12px;
+  font-weight: 600;
+  text-align: center;
+  color: #244b45;
+  font-size: 12px;
+}
+
 .progress {
   height: 8px;
   background: #edf1f3;

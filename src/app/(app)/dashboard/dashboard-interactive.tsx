@@ -95,18 +95,7 @@ export function DashboardInteractive({
               <Money kes={data.total_aum} />
             </FigureButton>
           }
-          hint={
-            // placement_amount is total_aum before property is folded in;
-            // the two agree exactly where no property is registered, so the
-            // breakdown only earns its place on screen when they differ.
-            data.placement_amount != null && Math.abs(data.total_aum - data.placement_amount) > 0.01 ? (
-              <>
-                <Money kes={data.placement_amount} /> placed, rest is property
-              </>
-            ) : (
-              "Across all portfolios"
-            )
-          }
+          hint="Across all portfolios"
         />
         <KpiCard
           label="Invested"
