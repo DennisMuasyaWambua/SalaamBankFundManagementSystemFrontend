@@ -73,16 +73,19 @@ function EditPortfolioDialog({
   const [legacyReference, setLegacyReference] = useState(portfolio.legacy_reference ?? "");
   const [inceptionDate, setInceptionDate] = useState(dateOnly(portfolio.inception_date));
 
-  // Currency and the placement amount stay editable until something has
-  // actually been struck from the figure as it then stood: an allocation
-  // saved against it (its own lines freeze an absolute amount per class),
-  // or the opening cash receipt already posted to the ledger at that
-  // figure. Raising an order on its own does not lock this — an order
-  // carries its own amount, not a share of the portfolio's declared total
-  // — so this reads the server's own authoritative answer (see
-  // GetPortfolioSummary) rather than guessing from what else is on the
-  // record.
-  const financialsLocked = Boolean(portfolio.financials_locked);
+  // Currency is frozen once an allocation has been saved against it, or the
+  // opening cash receipt has already posted in it — a currency change at
+  // that point would need every historical FX conversion redone, not one
+  // entry. The placement amount is only ever frozen outright by a saved
+  // allocation; editing it once the opening receipt has posted (the usual
+  // case — it posts in the same transaction as the portfolio's own
+  // creation) instead posts a correcting ledger entry for the difference,
+  // so it stays editable. Raising an order on its own locks neither — an
+  // order carries its own amount, not a share of the portfolio's declared
+  // total. Both flags are the server's own authoritative answer (see
+  // GetPortfolioSummary) rather than guessed from what else is on record.
+  const currencyLocked = Boolean(portfolio.currency_locked);
+  const placementLocked = Boolean(portfolio.placement_amount_locked);
   const [currency, setCurrency] = useState(portfolio.currency ?? "USD");
   const [placement, setPlacement] = useState(
     portfolio.placement_amount != null ? String(portfolio.placement_amount) : "",
@@ -105,7 +108,7 @@ function EditPortfolioDialog({
   async function submit() {
     setError(null);
     if (!name.trim()) return setError("The portfolio needs a name");
-    if (!financialsLocked && (!placement || Number(placement) <= 0)) {
+    if (!placementLocked && (!placement || Number(placement) <= 0)) {
       return setError("Enter what is being placed");
     }
 
@@ -136,8 +139,10 @@ function EditPortfolioDialog({
       clear.push("inception_date");
     }
 
-    if (!financialsLocked) {
+    if (!currencyLocked) {
       payload.currency = currency;
+    }
+    if (!placementLocked) {
       payload.placement_amount = Number(placement);
     }
 
@@ -208,34 +213,41 @@ function EditPortfolioDialog({
           </Select>
         </Field>
 
-        {financialsLocked ? (
-          <>
-            <Field
-              label="Currency"
-              hint="Frozen: an allocation has been saved against this placement, or its opening cash receipt has already posted to the ledger."
-            >
-              <p className="m-0 font-semibold">{portfolio.currency ?? "USD"}</p>
-            </Field>
-            <Field label="Placement amount" hint="Frozen for the same reason.">
-              <p className="m-0 font-semibold">
-                {(portfolio.placement_amount ?? 0).toLocaleString("en-KE")}
-              </p>
-            </Field>
-          </>
+        {currencyLocked ? (
+          <Field
+            label="Currency"
+            hint="Frozen: an allocation has been saved against this placement, or its opening cash receipt has already posted to the ledger in it."
+          >
+            <p className="m-0 font-semibold">{portfolio.currency ?? "USD"}</p>
+          </Field>
         ) : (
-          <>
-            <Field label="Currency">
-              <Select value={currency} onChange={(event) => setCurrency(event.target.value)}>
-                <option>KES</option>
-                <option>USD</option>
-                <option>GBP</option>
-                <option>EUR</option>
-              </Select>
-            </Field>
-            <Field label="Placement amount">
-              <AmountInput value={placement} onChange={(event) => setPlacement(event.target.value)} />
-            </Field>
-          </>
+          <Field label="Currency">
+            <Select value={currency} onChange={(event) => setCurrency(event.target.value)}>
+              <option>KES</option>
+              <option>USD</option>
+              <option>GBP</option>
+              <option>EUR</option>
+            </Select>
+          </Field>
+        )}
+
+        {placementLocked ? (
+          <Field label="Placement amount" hint="Frozen: an allocation has been saved against this placement.">
+            <p className="m-0 font-semibold">
+              {(portfolio.placement_amount ?? 0).toLocaleString("en-KE")}
+            </p>
+          </Field>
+        ) : (
+          <Field
+            label="Placement amount"
+            hint={
+              currencyLocked
+                ? "Correcting this posts the difference as its own ledger entry — the original opening receipt is never rewritten."
+                : undefined
+            }
+          >
+            <AmountInput value={placement} onChange={(event) => setPlacement(event.target.value)} />
+          </Field>
         )}
 
         <Field label="Legacy reference" hint="The hard-copy file this portfolio was captured from.">

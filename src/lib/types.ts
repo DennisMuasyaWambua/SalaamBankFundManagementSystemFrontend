@@ -395,13 +395,20 @@ export interface Portfolio {
   created_by?: number;
   assignments?: PortfolioAssignment[];
   /**
-   * True once the currency and placement amount can no longer move through
-   * a plain edit — an allocation has been saved against them, or the
-   * client's own opening cash receipt has already posted in the ledger at
-   * the figure as it then stood. Set only by `GET /api/portfolios/{id}`
-   * (what the edit dialog reads from); absent on the list/table view.
+   * True once the currency can no longer move through a plain edit — an
+   * allocation has been saved, or the opening cash receipt has already
+   * posted in it. Set only by `GET /api/portfolios/{id}` (what the edit
+   * dialog reads from); absent on the list/table view.
    */
-  financials_locked?: boolean;
+  currency_locked?: boolean;
+  /**
+   * True once the placement amount can no longer move at all, even by a
+   * correcting entry — an allocation has been saved against it. Unlike
+   * `currency_locked`, this is NOT set just because the opening cash
+   * receipt has posted: editing the amount then posts a correcting ledger
+   * entry for the difference instead of being refused.
+   */
+  placement_amount_locked?: boolean;
 }
 
 export type PortfolioStatus =
