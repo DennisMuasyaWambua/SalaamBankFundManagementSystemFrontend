@@ -9,7 +9,7 @@ import { APP_ROUTES, BACKEND_ROUTES, PERMISSIONS } from "@/lib/api/endpoints";
 import { ApiError, api } from "@/lib/api/http";
 import { createOrder, fetchOrder, listCustodians, listOrderCaptureSpecs, updateOrder } from "@/lib/api/operations";
 import { useAuth } from "@/lib/auth/auth-context";
-import { formatKsh } from "@/lib/format";
+import { dateOnly, formatKsh } from "@/lib/format";
 import { computeCounterpartPrice } from "@/lib/sukuk-pricing";
 import type {
   Custodian,
@@ -152,6 +152,12 @@ export function OrderCaptureModal({
   const [pending, setPending] = useState(false);
   const [orderNumber, setOrderNumber] = useState("");
   const [loadingOrder, setLoadingOrder] = useState(isEdit);
+  // Once anything has posted against the order, its financial terms can no
+  // longer move through this form — see UpdateOrder on the Go side. Greyed
+  // out here rather than left to submit and be refused, so a correction to
+  // the counterparty or the rationale is not blocked by fields nobody is
+  // actually trying to change.
+  const [termsLocked, setTermsLocked] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -192,6 +198,7 @@ export function OrderCaptureModal({
         .then((order) => {
           if (cancelled) return;
           setOrderNumber(order.order_number ?? "");
+          setTermsLocked(Boolean(order.terms_locked));
           setPortfolioID(order.portfolio_id);
           setSelectedAsset(order.asset_class ?? "");
           setSelectedSide(order.side);
@@ -199,8 +206,8 @@ export function OrderCaptureModal({
           setAmount(String(order.amount));
           setCurrency(order.currency ?? CURRENCIES[0]);
           setPriceRate(order.price_rate ? String(order.price_rate) : "");
-          setPlacementDate(order.placement_date ?? "");
-          setMaturityDate(order.maturity_date ?? "");
+          setPlacementDate(dateOnly(order.placement_date));
+          setMaturityDate(dateOnly(order.maturity_date));
           setCounterparty(order.counterparty ?? "");
           setDetails(order.details ?? {});
           setRationale(order.rationale ?? "");
@@ -406,9 +413,22 @@ export function OrderCaptureModal({
           </p>
         ) : null}
 
+        {termsLocked ? (
+          <p className="text-[11px] text-muted bg-[#f4f6f7] border border-line rounded-md px-3 py-2 mb-3">
+            This order has money posted against it in the ledger, so its portfolio, currency, amount,
+            rate and placement date can no longer move — greyed out below. The instrument label,
+            custodian, maturity date, rationale and the class&rsquo;s own detail fields can still be
+            corrected.
+          </p>
+        ) : null}
+
         <FormGrid>
           <Field label="Client / Portfolio" full>
-            <Select value={portfolioID} onChange={(event) => setPortfolioID(event.target.value)}>
+            <Select
+              value={portfolioID}
+              disabled={termsLocked}
+              onChange={(event) => setPortfolioID(event.target.value)}
+            >
               {portfolios.length === 0 ? <option value="">No portfolios available</option> : null}
               {portfolios.map((portfolio) => (
                 <option key={portfolio.id} value={portfolio.id}>
@@ -447,8 +467,11 @@ export function OrderCaptureModal({
             </Select>
           </Field>
 
-          <Field label="Currency" hint="What the amount below is denominated in.">
-            <Select value={currency} onChange={(event) => setCurrency(event.target.value)}>
+          <Field
+            label="Currency"
+            hint={termsLocked ? "Money has posted against this order — the currency can no longer move." : "What the amount below is denominated in."}
+          >
+            <Select value={currency} disabled={termsLocked} onChange={(event) => setCurrency(event.target.value)}>
               {CURRENCIES.map((option) => (
                 <option key={option}>{option}</option>
               ))}
@@ -459,6 +482,7 @@ export function OrderCaptureModal({
             <AmountInput
               placeholder="100,000,000"
               value={amount}
+              disabled={termsLocked}
               onChange={(event) => setAmount(event.target.value)}
             />
           </Field>
@@ -468,6 +492,7 @@ export function OrderCaptureModal({
               inputMode="decimal"
               placeholder="98.42"
               value={priceRate}
+              disabled={termsLocked}
               onChange={(event) => setPriceRate(event.target.value)}
             />
           </Field>
@@ -502,11 +527,16 @@ export function OrderCaptureModal({
 
           <Field
             label={spec.placement_label}
-            hint="The day the money goes out; today unless agreed otherwise."
+            hint={
+              termsLocked
+                ? "Money has posted against this order on this date — it can no longer move."
+                : "The day the money goes out; today unless agreed otherwise."
+            }
           >
             <Input
               type="date"
               value={placementDate}
+              disabled={termsLocked}
               onChange={(event) => setPlacementDate(event.target.value)}
             />
           </Field>

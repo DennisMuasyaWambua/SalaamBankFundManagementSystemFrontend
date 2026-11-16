@@ -394,6 +394,14 @@ export interface Portfolio {
   activated_at?: string | null;
   created_by?: number;
   assignments?: PortfolioAssignment[];
+  /**
+   * True once the currency and placement amount can no longer move through
+   * a plain edit — an allocation has been saved against them, or the
+   * client's own opening cash receipt has already posted in the ledger at
+   * the figure as it then stood. Set only by `GET /api/portfolios/{id}`
+   * (what the edit dialog reads from); absent on the list/table view.
+   */
+  financials_locked?: boolean;
 }
 
 export type PortfolioStatus =
@@ -455,6 +463,14 @@ export interface Order {
    * earned-to-date figure less this, never the whole figure again.
    */
   profit_received_to_date?: number;
+  /**
+   * True once anything has posted against this order in the ledger — the
+   * point past which its amount, currency, rate, placement date and
+   * portfolio can no longer move through a plain edit. Set only by
+   * `GET /api/orders/{id}`, the one place it is worth computing; absent
+   * everywhere else, including the blotter list.
+   */
+  terms_locked?: boolean;
 }
 
 /** POST /api/orders/{orderID}/push-profit */

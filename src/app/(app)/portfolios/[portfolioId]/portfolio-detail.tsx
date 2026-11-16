@@ -10,6 +10,7 @@ import {
 import { Money } from "@/components/currency/currency-switcher";
 import { GatePanel } from "@/components/portfolios/gate-panel";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
+import { OrderCaptureModal } from "@/components/investments/order-capture-modal";
 import { Field, FormError, FormSuccess, Input } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
 import { Pill, StatusPill, type PillTone } from "@/components/ui/pill";
@@ -76,6 +77,17 @@ function buildFixedDepositColumns({
         <span className="flex gap-2 justify-end">
           {canManage && row.status === "APPROVED" ? (
             <>
+              {/* Open even once money has posted against the placement —
+                  the form itself greys out whatever has: see OrderCaptureModal
+                  and services.UpdateOrder on the Go side. The instrument
+                  label, custodian, maturity date, rationale and the class's
+                  own detail fields are still correctable regardless. */}
+              <OrderCaptureModal
+                label="Edit"
+                mode="edit"
+                orderID={row.id}
+                className="btn-secondary !py-1 !px-2"
+              />
               <RolloverButton order={row} onDone={(message) => onRollover(row, message)} />
               <button
                 type="button"

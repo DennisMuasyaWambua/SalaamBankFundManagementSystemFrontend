@@ -58,6 +58,24 @@ export function formatDate(value: string | null | undefined): string {
 }
 
 /**
+ * A date field exactly as `<input type="date">` and the backend's own
+ * date parsing both need it — "2026-08-18" — from whatever the API handed
+ * back, typically "2026-08-18T00:00:00Z".
+ *
+ * Use this, not the raw field, wherever an API date seeds an editable date
+ * input. Skipping it is not merely a display glitch: a native date input
+ * given anything but exactly YYYY-MM-DD renders empty rather than showing
+ * the value (so a date the reader never meant to touch looks blank), and a
+ * field left untouched is then submitted back as that same full timestamp
+ * — which the backend's own strict YYYY-MM-DD parse rejects outright. The
+ * save then fails with an error that names no field, over a date nobody
+ * was trying to change.
+ */
+export function dateOnly(value: string | null | undefined): string {
+  return value ? value.slice(0, 10) : "";
+}
+
+/**
  * A stored date as the CMA return prints it: `dd/mm/yy HH:MM`.
  *
  * Read deliberately off the string rather than through `new Date(...)`. A

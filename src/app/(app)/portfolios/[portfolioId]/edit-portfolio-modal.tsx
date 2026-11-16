@@ -7,6 +7,7 @@ import { Modal } from "@/components/ui/modal";
 import { listFunds, updatePortfolio } from "@/lib/api/funds";
 import { ApiError } from "@/lib/api/http";
 import { listCustodians } from "@/lib/api/operations";
+import { dateOnly } from "@/lib/format";
 import type { Custodian, FundView, PortfolioSummary, PortfolioUpdatePayload } from "@/lib/types";
 
 /**
@@ -70,13 +71,18 @@ function EditPortfolioDialog({
   const [custodianID, setCustodianID] = useState(portfolio.custodian_id ?? "");
   const [fundID, setFundID] = useState(portfolio.fund_id ?? "");
   const [legacyReference, setLegacyReference] = useState(portfolio.legacy_reference ?? "");
-  const [inceptionDate, setInceptionDate] = useState(portfolio.inception_date ?? "");
+  const [inceptionDate, setInceptionDate] = useState(dateOnly(portfolio.inception_date));
 
-  // Currency and the placement amount feed every order and allocation figure,
-  // so once anything has been placed against them they are read here rather
-  // than offered as fields to change.
-  const financialsLocked =
-    (portfolio.current_allocation_version ?? 0) > 0 || (portfolio.orders?.length ?? 0) > 0;
+  // Currency and the placement amount stay editable until something has
+  // actually been struck from the figure as it then stood: an allocation
+  // saved against it (its own lines freeze an absolute amount per class),
+  // or the opening cash receipt already posted to the ledger at that
+  // figure. Raising an order on its own does not lock this — an order
+  // carries its own amount, not a share of the portfolio's declared total
+  // — so this reads the server's own authoritative answer (see
+  // GetPortfolioSummary) rather than guessing from what else is on the
+  // record.
+  const financialsLocked = Boolean(portfolio.financials_locked);
   const [currency, setCurrency] = useState(portfolio.currency ?? "USD");
   const [placement, setPlacement] = useState(
     portfolio.placement_amount != null ? String(portfolio.placement_amount) : "",
@@ -206,7 +212,7 @@ function EditPortfolioDialog({
           <>
             <Field
               label="Currency"
-              hint="Frozen: an allocation has been saved or an order raised against this placement."
+              hint="Frozen: an allocation has been saved against this placement, or its opening cash receipt has already posted to the ledger."
             >
               <p className="m-0 font-semibold">{portfolio.currency ?? "USD"}</p>
             </Field>
