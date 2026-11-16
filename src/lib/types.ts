@@ -1058,6 +1058,10 @@ export interface CashControlAccount {
   /** Exactly which accounts this controls, so the tie is checkable. */
   account_codes: string[];
   opening_balance: number;
+  /** The postings the opening balance is made of — what the period started
+   *  from, so the largest figure on the statement is the one a reader can
+   *  follow rather than the one they have to take on trust. */
+  opening_lines: CashControlLine[];
   lines: CashControlLine[];
   by_asset_class: CashControlAssetClassTotal[];
   total_debit: number;
@@ -2806,6 +2810,12 @@ export interface Drilldown {
   movement: number;
   movement_label: string;
   count: number;
+  /** True where there were more postings behind the figure than one answer
+   *  carries. The totals above are then of what is listed, not of the figure
+   *  that was clicked — so this has to be shown, not footnoted. */
+  truncated: boolean;
+  /** The cap the server applied, rather than a copy of it kept here. */
+  limit: number;
 }
 
 /** One portfolio or one approved order behind a figure on the executive dashboard. */

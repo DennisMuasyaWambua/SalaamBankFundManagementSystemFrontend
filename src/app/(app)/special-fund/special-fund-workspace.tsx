@@ -4,7 +4,7 @@ import { useCallback, useMemo, useState } from "react";
 import { usePanelData } from "@/app/(app)/accounting/use-panel-data";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
 import { ApiErrorPanel } from "@/components/ui/feedback";
-import { Field, FormError, FormSuccess, Input } from "@/components/ui/form";
+import { Field, FormError, FormSuccess, Input, Select } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
 import { Pill } from "@/components/ui/pill";
 import { DataTable, type Column } from "@/components/ui/table";
@@ -212,7 +212,13 @@ export function SpecialFundWorkspace() {
           {/* Keyed on the fund so switching the selection remounts the card
               rather than reusing one still holding the old fund's rates
               draft and schedule. */}
-          <SpecialFundScheduleCard key={active.key} fund={active} onChanged={state.reload} />
+          <SpecialFundScheduleCard
+            key={active.key}
+            fund={active}
+            funds={funds}
+            onSelectFund={setSelected}
+            onChanged={state.reload}
+          />
         </>
       ) : null}
     </>
@@ -226,17 +232,34 @@ function SpecialFundPlacementsCard({ fund }: { fund: SpecialFund }) {
   const placements = [...fund.placements].sort((a, b) =>
     (b.placement_date ?? "").localeCompare(a.placement_date ?? ""),
   );
+  // The fund's own overall return — net profit over total placed — shown
+  // against every placement row uniformly rather than struck per order:
+  // profit is recorded on the fund's total, never on one placement, so no
+  // placement-level rate actually exists to show instead.
+  const rate = fund.total_placed ? (fund.net_profit / fund.total_placed) * 100 : 0;
+  const ratePct = `${rate.toFixed(2)}%`;
 
   return (
-    <Card className="mt-3.5" title="Placements">
+    <Card
+      className="mt-3.5"
+      title="Placements"
+      action={
+        <span className="muted">
+          Rate is the gross profit recorded on the fund total, applied to every placement
+        </span>
+      }
+    >
       <div className="overflow-x-auto">
         <table className="table table-dense">
           <thead>
             <tr>
               <th>Order</th>
+              <th>Portfolio</th>
+              <th>Client</th>
               <th>Custodian</th>
               <th className="text-right">Amount</th>
               <th className="text-right">Amount (USD)</th>
+              <th className="text-right">Rate</th>
               <th>Placed</th>
               <th>Maturity</th>
             </tr>
@@ -245,6 +268,8 @@ function SpecialFundPlacementsCard({ fund }: { fund: SpecialFund }) {
             {placements.map((placement) => (
               <tr key={placement.order_id}>
                 <td className="whitespace-nowrap">{placement.order_number}</td>
+                <td className="whitespace-nowrap">{fund.portfolio_name}</td>
+                <td className="whitespace-nowrap">{fund.client_name}</td>
                 <td className="whitespace-nowrap">{fund.custodian}</td>
                 <td className="text-right whitespace-nowrap">
                   {formatMoney(placement.amount, placement.currency)}
@@ -252,6 +277,7 @@ function SpecialFundPlacementsCard({ fund }: { fund: SpecialFund }) {
                 <td className="text-right whitespace-nowrap">
                   {formatMoney(placement.amount_usd, "USD")}
                 </td>
+                <td className="text-right whitespace-nowrap">{ratePct}</td>
                 <td className="whitespace-nowrap">
                   {placement.placement_date ? formatDate(placement.placement_date) : "Undated"}
                 </td>
@@ -262,7 +288,7 @@ function SpecialFundPlacementsCard({ fund }: { fund: SpecialFund }) {
             ))}
             {placements.length === 0 ? (
               <tr>
-                <td colSpan={6} className="muted text-center">
+                <td colSpan={9} className="muted text-center">
                   No subscription is on file for this fund.
                 </td>
               </tr>
@@ -270,14 +296,17 @@ function SpecialFundPlacementsCard({ fund }: { fund: SpecialFund }) {
           </tbody>
           <tfoot>
             <tr className="font-semibold">
-              <td colSpan={3}>
+              <td colSpan={4}>
                 Total placed — {fund.fund_name} ({placements.length} placement
                 {placements.length === 1 ? "" : "s"})
               </td>
-              <td className="text-right whitespace-nowrap">
+              <td colSpan={2} className="text-right whitespace-nowrap">
                 {formatMoney(fund.total_placed, "USD")}
               </td>
-              <td colSpan={2} />
+              <td className="text-right whitespace-nowrap">{ratePct}</td>
+              <td colSpan={2}>
+                Net profit: {formatMoney(fund.net_profit, "USD")}
+              </td>
             </tr>
           </tfoot>
         </table>
@@ -289,9 +318,15 @@ function SpecialFundPlacementsCard({ fund }: { fund: SpecialFund }) {
 /** One holding's schedule, with the two inputs and the close beside it. */
 function SpecialFundScheduleCard({
   fund,
+  funds,
+  onSelectFund,
   onChanged,
 }: {
   fund: SpecialFund;
+  /** Every holding, so the toolbar's own fund selector can switch between
+   *  them without the reader scrolling back up to the summary table. */
+  funds: SpecialFund[];
+  onSelectFund: (key: string) => void;
   onChanged: () => void;
 }) {
   const { can } = useAuth();
@@ -473,6 +508,16 @@ function SpecialFundScheduleCard({
       </p>
 
       <div className="flex flex-wrap items-end gap-3 mb-3">
+        <label className="field-label" style={{ display: "block", minWidth: 160 }}>
+          Special fund
+          <Select value={fund.key} onChange={(event) => onSelectFund(event.target.value)}>
+            {funds.map((option) => (
+              <option key={option.key} value={option.key}>
+                {option.fund_name}
+              </option>
+            ))}
+          </Select>
+        </label>
         {rateField("Custody fee % p.a.", "custody_rate_pct")}
         {rateField("Excise on fee %", "excise_duty_pct")}
         {rateField("VAT on fee + excise %", "vat_pct")}

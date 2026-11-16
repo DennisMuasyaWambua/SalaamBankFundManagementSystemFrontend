@@ -254,9 +254,17 @@ function DrilldownBody({ request }: { request: DrilldownRequest }) {
             </div>
           </div>
 
-          {state.data.count >= 1000 ? (
-            <p className="muted mt-3 mb-0">
-              Only the first 1,000 postings are listed. Narrow the dates to see the rest.
+          {/* Not a footnote: when a list is capped, the totals printed
+              directly above it are of what is listed and not of the figure
+              the reader clicked to get here. Saying that quietly is how a
+              drill-down comes to be trusted for a number it never had. */}
+          {state.data.truncated ? (
+            <p className="alert-line mt-3 mb-0 text-negative">
+              <span>
+                Showing the first {state.data.limit.toLocaleString()} postings only — there are
+                more behind this figure. The totals above are of what is listed here, not of the
+                figure this was opened from. Narrow the dates or the account to see the rest.
+              </span>
             </p>
           ) : null}
         </>

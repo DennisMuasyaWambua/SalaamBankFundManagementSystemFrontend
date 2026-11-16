@@ -57,6 +57,10 @@ export function CashControlAccountCard() {
   const [to, setTo] = useState("");
   const [applied, setApplied] = useState({ asAt: DEFAULT_AS_AT, to: "" });
   const [assetClass, setAssetClass] = useState<string | null>(null);
+  // The opening balance opens into the postings it is made of. Collapsed by
+  // default: it is the period's starting point, not part of its movements,
+  // and expanding it by default would bury the movements a reader came for.
+  const [openingOpen, setOpeningOpen] = useState(false);
   const drilldown = useDrilldown();
 
   const load = useCallback(
@@ -300,9 +304,34 @@ export function CashControlAccountCard() {
               <tbody>
                 <tr>
                   <td className="whitespace-nowrap font-semibold">{formatDate(data.as_at)}</td>
-                  <td className="whitespace-nowrap font-semibold">Opening Balance</td>
+                  <td className="whitespace-nowrap font-semibold">
+                    {/* The opening balance is the one figure here a reader
+                        would otherwise have to take on trust — every other
+                        row already follows through to its own posting. */}
+                    {data.opening_lines?.length ? (
+                      <button
+                        type="button"
+                        className="btn-secondary !py-1 !px-2"
+                        onClick={() => setOpeningOpen((open) => !open)}
+                        aria-expanded={openingOpen}
+                      >
+                        {openingOpen ? "▾" : "▸"} Opening Balance
+                      </button>
+                    ) : (
+                      "Opening Balance"
+                    )}
+                  </td>
                   <td />
-                  <td className="font-semibold">Opening Balance</td>
+                  <td className="font-semibold">
+                    Opening Balance
+                    {data.opening_lines?.length ? (
+                      <span className="muted">
+                        {" "}
+                        · {data.opening_lines.length} posting
+                        {data.opening_lines.length === 1 ? "" : "s"} before {formatDate(data.as_at)}
+                      </span>
+                    ) : null}
+                  </td>
                   <td />
                   <td />
                   <td className="text-right whitespace-nowrap">{outgoing(0)}</td>
@@ -311,6 +340,54 @@ export function CashControlAccountCard() {
                     {bracketed(data.opening_balance)}
                   </td>
                 </tr>
+                {/* What the opening balance is made of, each line following
+                    through to its own transaction exactly as a movement
+                    does. Indented and quieter, so the period's own
+                    movements still read as the body of the statement. */}
+                {openingOpen
+                  ? (data.opening_lines ?? []).map((line, index) => (
+                      <tr
+                        key={`opening-${line.entry_no}-${line.account_code}-${index}`}
+                        className="bg-[#fbfcfc]"
+                      >
+                        <td className="whitespace-nowrap pl-6 muted">{formatDate(line.date)}</td>
+                        <td className="whitespace-nowrap">
+                          <Pill tone="grey">{line.movement || line.category}</Pill>
+                        </td>
+                        <td className="whitespace-nowrap muted">
+                          {line.order_number ? line.order_number : "—"}
+                        </td>
+                        <td className="muted">{line.details}</td>
+                        <td className="whitespace-nowrap muted" title={line.account_name}>
+                          {line.account_code}
+                        </td>
+                        <td className="whitespace-nowrap muted" title={line.contra_account_name}>
+                          {contraLabel(line)}
+                        </td>
+                        <td className="text-right whitespace-nowrap">
+                          {line.debit ? (
+                            <Figure value={line.debit} format={money} onOpen={() => openLine(line)} />
+                          ) : (
+                            money(0)
+                          )}
+                        </td>
+                        <td className="text-right whitespace-nowrap">
+                          {line.credit ? (
+                            <Figure
+                              value={line.credit}
+                              format={outgoing}
+                              onOpen={() => openLine(line)}
+                            />
+                          ) : (
+                            outgoing(0)
+                          )}
+                        </td>
+                        <td className="text-right whitespace-nowrap muted">
+                          {bracketed(line.balance)}
+                        </td>
+                      </tr>
+                    ))
+                  : null}
                 {lines.map((line, index) => (
                   <tr key={`${line.entry_no}-${line.account_code}-${index}`}>
                     <td className="whitespace-nowrap">{formatDate(line.date)}</td>
