@@ -100,9 +100,51 @@ export const BACKEND_ROUTES = {
     list: "/api/asset-classes", // portfolios:read
     create: "/api/asset-classes", // asset_classes:write
     update: (id: string) => `/api/asset-classes/${id}`, // asset_classes:write
+    /**
+     * The universe's Cash Control segment: every custody cash account
+     * consolidated into one statement, from the position as at `as_at` (the
+     * close of business that day) through every debit and credit since, each
+     * named by the asset class that caused it and by the account on the
+     * other side of it. Reads in the book's base currency, since one running
+     * balance cannot span a KES account and a USD one in anything else.
+     *
+     * Served from the universe rather than the accounting hub, so the
+     * segment is read under the same permission as every other segment's
+     * detail instead of needing accounting:read on top of it. The same
+     * control account is still on the hub under accounting:read.
+     */
+    cashControl: (params?: { as_at?: string; to?: string }) => {
+      const query = new URLSearchParams();
+      if (params?.as_at) query.set("as_at", params.as_at);
+      if (params?.to) query.set("to", params.to);
+      const suffix = query.toString();
+      return `/api/asset-classes/cash-control${suffix ? `?${suffix}` : ""}`; // orders:read
+    },
     profitShare: "/api/asset-classes/profit-share", // asset_classes:write
     approveProfitShare: (id: string) => `/api/asset-classes/profit-share/${id}/approve`, // asset_classes:write
     rejectProfitShare: (id: string) => `/api/asset-classes/profit-share/${id}/reject`, // asset_classes:write
+  },
+  /**
+   * The special fund register and its monthly schedule. A special fund is the
+   * one class whose profit the firm does not compute: the fund manager
+   * declares what the holding earned and what it is worth, and the custodian
+   * charges on that declared value, so both are recorded month by month
+   * rather than derived from an order.
+   *
+   * A fund is addressed by the `key` the register hands back — the portfolio
+   * and the fund's own name together.
+   */
+  specialFund: {
+    list: "/api/special-fund", // orders:read
+    schedule: (key: string) =>
+      `/api/special-fund/schedule?key=${encodeURIComponent(key)}`, // orders:read
+    recordMonth: (key: string) =>
+      `/api/special-fund/months?key=${encodeURIComponent(key)}`, // orders:create
+    /** Closing posts the month, so it takes the ledger's own permission. */
+    closeMonth: (key: string) =>
+      `/api/special-fund/months/close?key=${encodeURIComponent(key)}`, // accounting:post
+    settings: (key: string) =>
+      `/api/special-fund/settings?key=${encodeURIComponent(key)}`, // orders:read (GET) / asset_classes:write (PUT)
   },
   /** The Board risk appetite register: the thresholds every gate reads. */
   riskAppetite: {
@@ -278,8 +320,6 @@ export const BACKEND_ROUTES = {
     rollover: (id: string) => `/api/orders/${id}/rollover`, // orders:create
     liquidate: (id: string) => `/api/orders/${id}/liquidate`, // orders:create
     pushProfit: (id: string) => `/api/orders/${id}/push-profit`, // orders:create
-    /** Records what a special fund's manager actually distributed — there is no schedule to push against, only the advice. */
-    specialFundDistribution: (id: string) => `/api/orders/${id}/special-fund-distribution`, // orders:create
     /** One financing facility's repayment schedule, on a reducing balance. */
     repaymentSchedule: (id: string, asOf?: string) =>
       `/api/orders/${id}/repayment-schedule${asOf ? `?as_of=${encodeURIComponent(asOf)}` : ""}`, // orders:read
@@ -308,12 +348,6 @@ export const BACKEND_ROUTES = {
     sukukShareChanges: (id: string) => `/api/orders/${id}/sukuk-share-changes`, // orders:create
     sukukShareChange: (id: string, month: string) =>
       `/api/orders/${id}/sukuk-share-changes/${month}`, // orders:create
-    /** What a special fund currently divides its profit on — the base
-     *  split and any dated renegotiation of it. */
-    specialFundTerms: (id: string) => `/api/orders/${id}/special-fund-terms`, // orders:read
-    specialFundShareChanges: (id: string) => `/api/orders/${id}/special-fund-share-changes`, // orders:create
-    specialFundShareChange: (id: string, month: string) =>
-      `/api/orders/${id}/special-fund-share-changes/${month}`, // orders:create
     delete: (id: string) => `/api/orders/${id}`, // orders:approve
     documents: (id: string) => `/api/orders/${id}/documents`, // orders:read / orders:create
     document: (id: string, documentID: string) =>

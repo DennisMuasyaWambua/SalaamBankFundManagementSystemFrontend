@@ -186,14 +186,20 @@ export function getGeneralLedger(params: { account?: string; from?: string; to?:
 }
 
 /**
- * The Cash segment's control account, from the position as at `as_at` —
- * the close of business that day — with each movement since labelled by the
- * asset class behind it. See CashControlAccount for why it reads in base
- * currency where the per-account statements read in their own.
+ * The universe's Cash Control segment, from the position as at `as_at` — the
+ * close of business that day — through every debit and credit since, each
+ * named by the asset class behind it and the account on the other side of
+ * it. See CashControlAccount for why it reads in base currency where the
+ * per-account statements read in their own.
+ *
+ * Read from the universe's own route rather than the accounting hub's, since
+ * that is where the segment lives: the investment desk reads it under the
+ * same permission as every other segment of the universe, without needing
+ * accounting:read as well.
  */
 export function getCashControlAccount(params: { as_at?: string; to?: string } = {}) {
   return api.get<CashControlAccount>(
-    APP_ROUTES.proxy(BACKEND_ROUTES.accounting.cashControl(params)),
+    APP_ROUTES.proxy(BACKEND_ROUTES.assetClasses.cashControl(params)),
   );
 }
 

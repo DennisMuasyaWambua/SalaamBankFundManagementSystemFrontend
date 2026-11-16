@@ -9,14 +9,18 @@ import { useAuth } from "@/lib/auth/auth-context";
 
 export function Sidebar({
   assetClasses,
+  segments = [],
 }: {
   /** The live investment universe, for the Investment Universe dropdown. */
   assetClasses: { code: string; name: string }[];
+  /** The universe's segments that are not classes on the register — Cash
+   *  Control today. Listed in the same dropdown, after the classes. */
+  segments?: { key: string; name: string }[];
 }) {
   const pathname = usePathname();
   const { can } = useAuth();
 
-  const navigation = buildNavigation(assetClasses);
+  const navigation = buildNavigation(assetClasses, segments);
   const sections = navigation.map((section) => ({
     ...section,
     items: section.items.filter((item) => can(item.permission)),

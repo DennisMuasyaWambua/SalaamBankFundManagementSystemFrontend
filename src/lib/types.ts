@@ -994,6 +994,21 @@ export interface CashControlLine {
   transaction_id: string;
   account_code: string;
   account_name: string;
+  /** The account on the other side of the posting — where a credit went to,
+   *  or where a debit came from. Cash is only ever one half of an entry, so
+   *  this is what makes the line a movement rather than a figure: the same
+   *  credit against Wakala Fixed Deposits is a placement and against Client
+   *  Trust Funds a client taking their money back. Absent where the
+   *  transaction behind the posting has since been removed. */
+  contra_account_code?: string;
+  contra_account_name?: string;
+  /** The order the movement was raised against, as the blotter names it.
+   *  With `asset_class` this is what makes the credit column a list of the
+   *  orders placed into each class. Absent on a movement no order raised —
+   *  a client's own placement arriving, a custody fee, a transfer — which
+   *  is exactly the set of credits that bought nothing. */
+  order_id?: string;
+  order_number?: string;
   /** The order's asset class, or — raised against no order — what the
    *  movement itself is (client funds, a fee, a transfer). */
   asset_class: string;
@@ -1016,6 +1031,10 @@ export interface CashControlAssetClassTotal {
   out: number;
   net: number;
   postings: number;
+  /** The distinct orders this class's credits actually bought, counted once
+   *  however many postings a settlement took. Nought for a class whose
+   *  movements bought nothing, such as a fee or a transfer. */
+  orders_placed: number;
 }
 
 /**
@@ -1266,16 +1285,122 @@ export interface ProfitScheduleFigures {
   firm_share: number;
 }
 
+/* ---- Special funds: the register and the monthly schedule ------------- */
+
 /**
- * What one special fund distribution came to, divided the same way every
- * other asset class's profit is — see RecordSpecialFundDistribution on the
- * Go side. There is no schedule behind it, only the amount the fund manager
- * actually advised.
+ * The four rates one special fund is worked out under. There is no firm-share
+ * rate: SIBK takes the remainder of the net rather than its own percentage,
+ * so the two shares always add back to exactly the net however the rounding
+ * falls.
  */
-export interface SpecialFundDistributionResult {
+export interface SpecialFundRates {
+  /** The custodian's annual charge on the month-end market value; a month
+   *  takes a twelfth of it. */
+  custody_rate_pct: number;
+  excise_duty_pct: number;
+  /** Charged on the custody fee and the excise duty together. */
+  vat_pct: number;
+  client_share_pct: number;
+}
+
+/** One subscription into a fund. */
+export interface SpecialFundPlacement {
   order_id: string;
-  date: string;
-  figures: ProfitScheduleFigures;
+  order_number: string;
+  placement_date: string | null;
+  maturity_date: string | null;
+  /** The subscription in its own currency. */
+  amount: number;
+  currency: string;
+  /** The rate in force the day it was placed, never today's. */
+  usd_rate: number;
+  amount_usd: number;
+}
+
+/**
+ * One holding: a fund within a portfolio. Subscriptions on different dates
+ * are top-ups of that one holding and roll into a single total placed.
+ */
+export interface SpecialFund {
+  /** How the holding is addressed — the portfolio and the fund name together. */
+  key: string;
+  fund_name: string;
+  portfolio_id: string;
+  portfolio_name: string;
+  client_id: string;
+  client_name: string;
+  custodian: string;
+  currency: string;
+  total_placed: number;
+  placements: SpecialFundPlacement[];
+  first_placed?: string;
+  open_months: number;
+  closed_months: number;
+}
+
+export interface SpecialFundRegister {
+  funds: SpecialFund[];
+}
+
+/** One month of a holding's schedule. */
+export interface SpecialFundMonthRow {
+  month: string;
+  label: string;
+  placed_in_month: number;
+  placed_to_date: number;
+  gross_profit: number;
+  market_value: number;
+  /** True where no month-end value has been recorded and the figure above is
+   *  the schedule's own estimate — placed to date plus the month's profit. A
+   *  month cannot be closed while this is true. */
+  market_value_estimated: boolean;
+  custody_fee: number;
+  excise_duty: number;
+  vat: number;
+  /** The three above added together, each rounded as the invoice totals them. */
+  total_custody: number;
+  /** Gross profit less the custody charge; negative on a month that earned
+   *  less than it cost. */
+  net_profit: number;
+  client_share: number;
+  /** The remainder of the net, so the two shares always add back to it. */
+  firm_share: number;
+  basis: string;
+  closed: boolean;
+  closed_at?: string;
+  /** The rates the row was worked out under — the fund's current ones on an
+   *  open month, the ones it was closed on once closed. */
+  rates: SpecialFundRates;
+}
+
+export interface SpecialFundScheduleTotals {
+  placed: number;
+  gross_profit: number;
+  custody_fee: number;
+  excise_duty: number;
+  vat: number;
+  total_custody: number;
+  net_profit: number;
+  client_share: number;
+  firm_share: number;
+}
+
+export interface SpecialFundSchedule {
+  fund: SpecialFund;
+  rates: SpecialFundRates;
+  currency: string;
+  months: SpecialFundMonthRow[];
+  totals: SpecialFundScheduleTotals;
+  /** The first month not yet signed off — the only one that may close next. */
+  next_to_close?: string;
+}
+
+export interface SpecialFundSettingsResult {
+  rates: SpecialFundRates;
+  /** Open months the new rates now apply to. */
+  months_affected: number;
+  /** Closed months, which keep the rates they were closed on. */
+  months_closed: number;
 }
 
 /* ---- Expected income: when the book's profit is next due -------------- */
@@ -1710,15 +1835,6 @@ export interface SukukCouponSchedule {
   total: ProfitScheduleFigures;
   earned_to_date: ProfitScheduleFigures;
   profit_received_to_date: number;
-}
-
-/** What a special fund currently divides its profit on — there is no
- *  schedule to read it off, since it pays over terms this firm does not
- *  set, so this is the only way to see what the next distribution would
- *  apply before it lands. */
-export interface SpecialFundTerms {
-  client_share_pct: number;
-  share_changes: FixedDepositShareChange[];
 }
 
 /** One renegotiation of how a facility's profit divides, and the month it
@@ -3600,10 +3716,29 @@ export interface AssetClassFeasibility {
   error?: string;
 }
 
+/**
+ * One segment of the investment universe that is not a class on the
+ * asset-class register. Cash Control is the one today: it is the account the
+ * classes draw their cash from rather than a class a portfolio may hold, so
+ * it carries no allocation band and takes no part in the 100% feasibility
+ * arithmetic — which is exactly why it cannot simply be seeded as a class.
+ */
+export interface UniverseSegment {
+  /** The segment's stable address, unchanged by a rename. */
+  key: string;
+  name: string;
+  description: string;
+  /** Where the segment's own detail is read from. */
+  endpoint: string;
+}
+
 /** GET /api/asset-classes returns the universe with its feasibility. */
 export interface AssetClassRegister {
   asset_classes: AssetClass[];
   feasibility: AssetClassFeasibility;
+  /** The universe's non-class segments, listed after the register's own
+   *  classes. Returned here so nothing keeps a hardcoded copy of the list. */
+  segments?: UniverseSegment[];
 }
 
 export interface AssetClassPayload {

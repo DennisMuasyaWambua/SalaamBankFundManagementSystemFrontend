@@ -7,11 +7,8 @@ import { Pill } from "@/components/ui/pill";
 import { PERMISSIONS } from "@/lib/api/endpoints";
 import { ApiError } from "@/lib/api/http";
 import {
-  addSpecialFundShareChange,
   addSukukShareChange,
-  fetchSpecialFundTerms,
   fetchSukukCouponSchedule,
-  removeSpecialFundShareChange,
   removeSukukShareChange,
 } from "@/lib/api/operations";
 import { useAuth } from "@/lib/auth/auth-context";
@@ -203,79 +200,6 @@ export function SukukShareSplitButton({
             state={state}
             onAdd={addSukukShareChange}
             onRemove={removeSukukShareChange}
-            onChanged={load}
-          />
-        ) : error ? null : (
-          <p className="muted">Reading the current split…</p>
-        )}
-      </Modal>
-    </>
-  );
-}
-
-export function SpecialFundShareSplitButton({
-  orderID,
-  name,
-  className = "btn-secondary !py-1 !px-2",
-}: {
-  orderID: string;
-  /** What the fund is called, for the dialog's heading. */
-  name: string;
-  className?: string;
-}) {
-  const { can } = useAuth();
-  const [open, setOpen] = useState(false);
-  const [state, setState] = useState<SplitState | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [reloadKey, setReloadKey] = useState(0);
-
-  useEffect(() => {
-    if (!open) return;
-    let cancelled = false;
-    fetchSpecialFundTerms(orderID)
-      .then((terms) => {
-        if (cancelled) return;
-        setState({ clientSharePct: terms.client_share_pct, shareChanges: terms.share_changes ?? [] });
-        setError(null);
-      })
-      .catch((cause) => {
-        if (cancelled) return;
-        setError(cause instanceof ApiError ? cause.message : "The fund's split could not be read");
-      });
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, reloadKey]);
-  const load = () => setReloadKey((key) => key + 1);
-
-  if (!can(PERMISSIONS.ordersCreate)) return null;
-
-  return (
-    <>
-      <button
-        type="button"
-        className={className}
-        onClick={(event) => {
-          event.stopPropagation();
-          setOpen(true);
-        }}
-      >
-        Profit split
-      </button>
-      <Modal
-        open={open}
-        onClose={() => setOpen(false)}
-        title={`Profit split — ${name}`}
-        description="How this fund's next distribution divides between the client and SIBK. A distribution already recorded keeps the split it was posted on."
-      >
-        <FormError message={error} />
-        {state ? (
-          <SplitEditor
-            orderID={orderID}
-            state={state}
-            onAdd={addSpecialFundShareChange}
-            onRemove={removeSpecialFundShareChange}
             onChanged={load}
           />
         ) : error ? null : (

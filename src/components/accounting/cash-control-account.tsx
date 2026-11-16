@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useMemo, useState } from "react";
 import { DrilldownModal, Figure, useDrilldown } from "@/app/(app)/accounting/drilldown";
 import { usePanelData } from "@/app/(app)/accounting/use-panel-data";
@@ -32,6 +33,22 @@ import type { CashControlAccount, CashControlLine } from "@/lib/types";
 
 /** The year-end the control account opens on unless another is chosen. */
 const DEFAULT_AS_AT = "2025-12-31";
+
+/**
+ * The account on the other side of a movement, written out.
+ *
+ * Cash is only ever one half of an entry, so this is the half that says what
+ * the movement was: the same credit of custody cash against Wakala Fixed
+ * Deposits is a placement and against Client Trust Funds a client taking
+ * their money back. A posting whose transaction has since been removed has
+ * no other half left to name, and reads as such rather than as a blank cell.
+ */
+function contraLabel(line: CashControlLine) {
+  if (!line.contra_account_code) return "—";
+  return line.contra_account_name
+    ? `${line.contra_account_code} ${line.contra_account_name}`
+    : line.contra_account_code;
+}
 
 export function CashControlAccountCard() {
   // What the date fields currently read, and what was last actually asked
@@ -86,12 +103,27 @@ export function CashControlAccountCard() {
     if (!data) return;
     downloadCsv(
       `cash-control-account-${data.as_at || "inception"}.csv`,
-      ["Date", "Account", "Asset class", "Category", "Details", "In", "Out", "Balance"],
       [
-        ["", "", "", "", `Opening balance as at ${data.as_at}`, "", "", data.opening_balance],
+        "Date",
+        "Movement",
+        "Order",
+        "Cash account",
+        "Contra account",
+        "Asset class",
+        "Category",
+        "Details",
+        "In",
+        "Out",
+        "Balance",
+      ],
+      [
+        ["", "", "", "", "", "", "", `Opening balance as at ${data.as_at}`, "", "", data.opening_balance],
         ...data.lines.map((line) => [
           line.date,
+          line.movement || line.category,
+          line.order_number ?? "",
           `${line.account_code} ${line.account_name}`,
+          contraLabel(line),
           line.asset_class,
           line.category,
           line.details,
@@ -99,7 +131,7 @@ export function CashControlAccountCard() {
           line.credit,
           line.balance,
         ]),
-        ["", "", "", "", "Closing balance", data.total_debit, data.total_credit, data.closing_balance],
+        ["", "", "", "", "", "", "", "Closing balance", data.total_debit, data.total_credit, data.closing_balance],
       ],
     );
   }
@@ -143,8 +175,12 @@ export function CashControlAccountCard() {
         the close of the date above, then each movement since, named by the asset class that caused
         it. In {currency} — the book&rsquo;s own currency — since one running balance cannot span a
         shilling account and a dollar one, and each line is taken at the rate it was actually posted
-        at rather than revalued at today&rsquo;s. The per-account statements below read in each
-        account&rsquo;s own currency instead, so their figures are the same money told differently.
+        at rather than revalued at today&rsquo;s. The per-account statements under{" "}
+        <Link className="underline" href="/asset-classes/cash">
+          Cash
+        </Link>{" "}
+        read in each account&rsquo;s own currency instead, so their figures are the same money told
+        differently.
       </p>
 
       <ApiErrorPanel error={state.error} forbidden={state.forbidden} />
@@ -185,6 +221,9 @@ export function CashControlAccountCard() {
                   <th className="text-right">In</th>
                   <th className="text-right">Out</th>
                   <th className="text-right">Net</th>
+                  {/* What the class's credits actually bought. Click the row
+                      to see the orders themselves on the movements below. */}
+                  <th className="text-right">Orders placed</th>
                   <th className="text-right">Postings</th>
                 </tr>
               </thead>
@@ -206,12 +245,15 @@ export function CashControlAccountCard() {
                     <td className="text-right whitespace-nowrap">{row.in ? money(row.in) : "—"}</td>
                     <td className="text-right whitespace-nowrap">{row.out ? money(row.out) : "—"}</td>
                     <td className="text-right whitespace-nowrap">{money(row.net)}</td>
+                    <td className="text-right whitespace-nowrap">
+                      {row.orders_placed ? row.orders_placed : "—"}
+                    </td>
                     <td className="text-right whitespace-nowrap">{row.postings}</td>
                   </tr>
                 ))}
                 {data.by_asset_class.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="muted text-center">
+                    <td colSpan={6} className="muted text-center">
                       Nothing has moved on these accounts since {formatDate(data.as_at)}.
                     </td>
                   </tr>
@@ -239,8 +281,17 @@ export function CashControlAccountCard() {
                 <tr>
                   <th>Transaction date</th>
                   <th>Transaction</th>
+                  {/* Which order the money bought. A credit with an order
+                      against it is a placement into the class beside it; a
+                      credit with none bought nothing — a fee, a transfer, a
+                      client taking their money back. */}
+                  <th>Order</th>
                   <th>Description</th>
-                  <th>Account</th>
+                  <th>Cash account</th>
+                  {/* The other half of the entry — see contraLabel. Without
+                      it a column of debits and credits says how much moved
+                      but never what the movement was. */}
+                  <th>Contra account</th>
                   <th className="text-right">Debit (Dr)</th>
                   <th className="text-right">Credit (Cr)</th>
                   <th className="text-right">Balance</th>
@@ -250,7 +301,9 @@ export function CashControlAccountCard() {
                 <tr>
                   <td className="whitespace-nowrap font-semibold">{formatDate(data.as_at)}</td>
                   <td className="whitespace-nowrap font-semibold">Opening Balance</td>
+                  <td />
                   <td className="font-semibold">Opening Balance</td>
+                  <td />
                   <td />
                   <td className="text-right whitespace-nowrap">{outgoing(0)}</td>
                   <td className="text-right whitespace-nowrap">{money(0)}</td>
@@ -264,9 +317,15 @@ export function CashControlAccountCard() {
                     <td className="whitespace-nowrap">
                       <Pill tone="grey">{line.movement || line.category}</Pill>
                     </td>
+                    <td className="whitespace-nowrap">
+                      {line.order_number ? line.order_number : <span className="muted">—</span>}
+                    </td>
                     <td>{line.details}</td>
                     <td className="whitespace-nowrap" title={line.account_name}>
                       {line.account_code}
+                    </td>
+                    <td className="whitespace-nowrap" title={line.contra_account_name}>
+                      {contraLabel(line)}
                     </td>
                     {/* Debit is money in on our own books, which is the
                         convention the Cash segment reads on throughout — a
@@ -299,7 +358,7 @@ export function CashControlAccountCard() {
                 ))}
                 {lines.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="muted text-center">
+                    <td colSpan={9} className="muted text-center">
                       {assetClass
                         ? `No ${assetClass} movement in this period.`
                         : `Nothing has moved on these accounts since ${formatDate(data.as_at)}.`}
@@ -309,7 +368,7 @@ export function CashControlAccountCard() {
               </tbody>
               <tfoot>
                 <tr className="font-semibold">
-                  <td colSpan={4}>
+                  <td colSpan={6}>
                     Closing balance — opening {bracketed(data.opening_balance)} plus what came in,
                     less what went out
                     {assetClass ? " (every class, not just the one shown)" : ""}

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Money } from "@/components/currency/currency-switcher";
@@ -9,10 +10,8 @@ import {
 } from "@/components/investments/profit-schedule";
 import { FacilityScheduleButton } from "@/components/investments/facility-schedule";
 import { OrderCaptureModal } from "@/components/investments/order-capture-modal";
-import { SpecialFundDistributionButton } from "@/components/investments/special-fund-distribution";
-import { SpecialFundShareSplitButton, SukukShareSplitButton } from "@/components/investments/asset-share-split";
+import { SukukShareSplitButton } from "@/components/investments/asset-share-split";
 import { AssetClassProfitShareCard } from "@/components/investments/asset-class-profit-share";
-import { CashControlAccountCard } from "@/components/accounting/cash-control-account";
 import { CashStatements } from "@/components/accounting/cash-statement";
 import { useCurrency } from "@/components/currency/currency-context";
 import { DrilldownModal, useDrilldown } from "@/app/(app)/accounting/drilldown";
@@ -62,9 +61,12 @@ const SUKUK = "sukuk";
 const PRIVATE_CREDIT = "private credit";
 const PRIVATE_FINANCING = "private financing";
 /**
- * The one class whose placements earn over terms this firm does not set —
- * so there is no schedule to push against, only the fund manager's own
- * advice when a distribution lands. See SpecialFundDistributionButton.
+ * The one class whose placements earn over terms this firm does not set, so
+ * there is no schedule to push against here: the fund manager declares what
+ * the holding earned and what it is worth, month by month, against the whole
+ * holding rather than any one subscription. That is recorded, divided and
+ * posted on the fund's own monthly schedule — see /special-fund — which is
+ * why these rows carry a link to it rather than an action of their own.
  */
 const SPECIAL_FUND = "special fund";
 
@@ -188,7 +190,6 @@ function CashByCustodian({
           empty={balances.length === 0 ? "No custodian holds any cash." : "No custodian matches this search."}
         />
       </Card>
-      <CashControlAccountCard />
       {summary.cash_statements && summary.cash_statements.length > 0 ? (
         <Card className="mt-3.5" title="Custody cash statements">
           <p className="muted mt-0">
@@ -608,27 +609,18 @@ const placementColumns = (
         } satisfies Column<AssetClassPlacement>,
       ]
     : []),
-  // A special fund's own equivalent: there is no schedule to open, since it
-  // earns on terms this firm does not set — only the fund manager's own
-  // advice, recorded as it lands. See SpecialFundDistributionButton.
+  // A special fund has no per-placement action: its profit is declared for
+  // the whole holding one month at a time, so it is recorded, divided and
+  // posted on the fund's own monthly schedule instead.
   ...(isSpecialFund
     ? [
         {
           header: "",
           align: "right",
-          cell: (row: AssetClassPlacement) => (
-            <span className="inline-flex items-center gap-1.5">
-              <SpecialFundShareSplitButton
-                orderID={row.order_id}
-                name={row.counterparty || row.instrument_id}
-              />
-              <SpecialFundDistributionButton
-                orderID={row.order_id}
-                name={row.counterparty || row.instrument_id}
-                currency={row.currency || "USD"}
-                onRecorded={onDistributionRecorded}
-              />
-            </span>
+          cell: () => (
+            <Link className="btn-secondary !py-1 !px-2 no-underline" href="/special-fund">
+              Monthly schedule
+            </Link>
           ),
         } satisfies Column<AssetClassPlacement>,
       ]

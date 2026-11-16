@@ -25,13 +25,18 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // Likewise the Investment Universe dropdown: fetched here so it lists
   // exactly what the asset-classes register holds, active classes only, and
   // a failure to reach it costs the dropdown its children, never the app.
+  // The same response carries the universe's non-class segments — Cash
+  // Control — so those are never a second list kept in step by hand.
   const assetClasses = await getFromBackend<AssetClassRegister>(BACKEND_ROUTES.assetClasses.list);
 
   return (
     <AuthProvider user={session.user} permissions={session.permissions}>
       <CurrencyProvider rateSet={fx.data} offer={DISPLAY_CURRENCIES}>
         <div className="flex min-h-screen">
-          <Sidebar assetClasses={assetClasses.data?.asset_classes ?? []} />
+          <Sidebar
+            assetClasses={assetClasses.data?.asset_classes ?? []}
+            segments={assetClasses.data?.segments ?? []}
+          />
           <main className="ml-[255px] w-[calc(100%-255px)] max-lg:ml-[210px] max-lg:w-[calc(100%-210px)]">
             <Topbar />
             <div className="px-7 py-6">{children}</div>
