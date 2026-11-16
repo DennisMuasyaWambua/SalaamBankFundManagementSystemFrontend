@@ -2780,6 +2780,12 @@ export interface DrilldownEntry {
   narrative: string;
   account_code: string;
   account_name: string;
+  /** The account on the other side of this posting — where a credit went to,
+   *  or where a debit came from. A leg on its own says how much moved and
+   *  which account it touched, never which way; this is what makes the row a
+   *  movement. Absent where the transaction behind it has been removed. */
+  contra_account_code?: string;
+  contra_account_name?: string;
   side: string;
   client_id: string;
   client_name: string;

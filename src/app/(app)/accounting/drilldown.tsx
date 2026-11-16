@@ -105,20 +105,75 @@ export function DrilldownModal({
   request: DrilldownRequest | null;
   onClose: () => void;
 }) {
+  // Where the reader has drilled to. A figure opens the first level; every
+  // posting in it can be opened in turn — into the transaction it is one
+  // leg of, the placement that raised it, the account on either side of it —
+  // so following a figure to its origin is a walk rather than a dead end.
+  const [trail, setTrail] = useState<DrilldownRequest[]>([]);
+  const [opened, setOpened] = useState<DrilldownRequest | null>(null);
+
+  // A newly opened figure starts a fresh trail. Adjusting state during the
+  // render that first sees it, rather than in an effect, so the body below
+  // never renders one frame against the previous figure's trail.
+  if (request !== opened) {
+    setOpened(request);
+    setTrail(request ? [request] : []);
+  }
+
+  const current = trail[trail.length - 1] ?? request;
+
   return (
     <Modal
       open={request !== null}
       onClose={onClose}
       size="full"
-      title={request?.title ?? "Behind this figure"}
-      description="Every posting the figure is the sum of, newest first."
+      title={current?.title ?? "Behind this figure"}
+      description="Every posting the figure is the sum of, newest first. Open any posting to follow it further back."
       footer={
-        <button type="button" className="btn-secondary" onClick={onClose}>
-          Close
-        </button>
+        <div className="flex items-center gap-2">
+          {trail.length > 1 ? (
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => setTrail((steps) => steps.slice(0, -1))}
+            >
+              ← Back
+            </button>
+          ) : null}
+          <button type="button" className="btn-secondary" onClick={onClose}>
+            Close
+          </button>
+        </div>
       }
     >
-      {request ? <DrilldownBody request={request} /> : null}
+      {trail.length > 1 ? (
+        <nav className="muted mb-3 flex flex-wrap items-center gap-1">
+          {trail.map((step, index) => (
+            <span key={`${step.title}-${index}`} className="flex items-center gap-1">
+              {index > 0 ? <span aria-hidden>›</span> : null}
+              {index === trail.length - 1 ? (
+                <span className="font-semibold">{step.title}</span>
+              ) : (
+                <button
+                  type="button"
+                  className="underline decoration-dotted underline-offset-4"
+                  onClick={() => setTrail((steps) => steps.slice(0, index + 1))}
+                >
+                  {step.title}
+                </button>
+              )}
+            </span>
+          ))}
+        </nav>
+      ) : null}
+
+      {current ? (
+        <DrilldownBody
+          key={JSON.stringify(current.params)}
+          request={current}
+          onDrill={(next) => setTrail((steps) => [...steps, next])}
+        />
+      ) : null}
     </Modal>
   );
 }
@@ -149,14 +204,58 @@ function withBalances(entries: DrilldownEntry[]): DrilldownRow[] {
  * the request itself, so reopening a different figure refetches rather than
  * showing the last one's entries.
  */
-function DrilldownBody({ request }: { request: DrilldownRequest }) {
+function DrilldownBody({
+  request,
+  onDrill,
+}: {
+  request: DrilldownRequest;
+  onDrill: (next: DrilldownRequest) => void;
+}) {
   const key = JSON.stringify(request.params);
   const load = useCallback(() => getDrilldown(request.params), [key]); // eslint-disable-line react-hooks/exhaustive-deps
   const state = usePanelData<Drilldown>(load);
 
+  // The window the current level was read over, carried into any account
+  // drilled from it: opening an account from a period's figure should show
+  // that period, not the account's whole history.
+  const { from, to } = request.params;
+
+  /** A control that opens the next level down, or plain text with nothing
+   *  behind it — an entry whose transaction is gone has no origin left. */
+  const drillTo = (label: string, next: DrilldownRequest | null, title?: string) => {
+    if (!next) return <span className="muted">{label}</span>;
+    return (
+      <button
+        type="button"
+        className="underline decoration-dotted underline-offset-4 hover:text-[#24504a] text-left"
+        title={title}
+        onClick={() => onDrill(next)}
+      >
+        {label}
+      </button>
+    );
+  };
+
   const columns: Column<DrilldownRow>[] = [
     { header: "Date", cell: (row) => formatDate(row.date) },
-    { header: "JE No.", cell: (row) => row.entry_no },
+    {
+      // The entry opens the whole transaction it is one leg of: both sides
+      // together, in the transaction's own currency. That is the nearest
+      // thing to "where this figure came from" the ledger holds.
+      header: "JE No.",
+      cell: (row) =>
+        drillTo(
+          row.entry_no,
+          row.transaction_id
+            ? {
+                title: `Transaction ${row.reference || row.entry_no}`,
+                caption: row.narrative || undefined,
+                params: { transaction_id: row.transaction_id },
+              }
+            : null,
+          "Show both sides of this transaction",
+        ),
+    },
     { header: "Reference", cell: (row) => row.reference || "—" },
     {
       // An entry whose transaction has since been removed keeps its place in
@@ -167,18 +266,73 @@ function DrilldownBody({ request }: { request: DrilldownRequest }) {
     },
     {
       header: "Account",
-      cell: (row) => (
-        <span title={row.account_name}>
-          {row.account_code}
-          {row.account_name ? ` · ${row.account_name}` : ""}
-        </span>
-      ),
+      cell: (row) =>
+        drillTo(
+          `${row.account_code}${row.account_name ? ` · ${row.account_name}` : ""}`,
+          row.account_code
+            ? {
+                title: `Account ${row.account_code}${row.account_name ? ` · ${row.account_name}` : ""}`,
+                params: { account: row.account_code, from, to },
+              }
+            : null,
+          "Show every posting on this account",
+        ),
+    },
+    {
+      // Which way the money actually went. A leg on its own gives an amount
+      // and one account; the account on the other side is what makes it a
+      // movement — and it opens too, so the money can be followed onward.
+      header: "Movement",
+      cell: (row) => {
+        const arrow = row.side === "DEBIT" ? "←" : "→";
+        const label = row.contra_account_code
+          ? `${arrow} ${row.contra_account_code}${row.contra_account_name ? ` · ${row.contra_account_name}` : ""}`
+          : "—";
+        return drillTo(
+          label,
+          row.contra_account_code
+            ? {
+                title: `Account ${row.contra_account_code}${row.contra_account_name ? ` · ${row.contra_account_name}` : ""}`,
+                params: { account: row.contra_account_code, from, to },
+              }
+            : null,
+          row.side === "DEBIT"
+            ? "Money came from this account — show every posting on it"
+            : "Money went to this account — show every posting on it",
+        );
+      },
     },
     { header: "Narrative", cell: (row) => row.narrative || "—" },
-    { header: "Client", cell: (row) => row.client_name || "—" },
     {
+      header: "Client",
+      cell: (row) =>
+        drillTo(
+          row.client_name || "—",
+          row.client_id
+            ? {
+                title: row.client_name || "Client",
+                params: { client_id: row.client_id, from, to },
+              }
+            : null,
+          "Show every posting for this client",
+        ),
+    },
+    {
+      // The placement that raised the posting in the first place — the
+      // origin a figure is usually being traced back to.
       header: "Placement",
-      cell: (row) => row.order_number || row.counterparty || "—",
+      cell: (row) =>
+        drillTo(
+          row.order_number || row.counterparty || "—",
+          row.order_id
+            ? {
+                title: `Placement ${row.order_number || row.counterparty}`,
+                caption: "Every posting this placement has ever caused.",
+                params: { order_id: row.order_id },
+              }
+            : null,
+          "Show every posting this placement caused",
+        ),
     },
     {
       header: "Debit",
