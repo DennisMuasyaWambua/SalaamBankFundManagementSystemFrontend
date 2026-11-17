@@ -8,10 +8,12 @@ import { Modal } from "@/components/ui/modal";
 import { APP_ROUTES, BACKEND_ROUTES, PERMISSIONS } from "@/lib/api/endpoints";
 import { ApiError, api } from "@/lib/api/http";
 import { createOrder, fetchOrder, listCustodians, listOrderCaptureSpecs, updateOrder } from "@/lib/api/operations";
+import { listLedgerAccounts } from "@/lib/api/accounting";
 import { useAuth } from "@/lib/auth/auth-context";
 import { dateOnly, formatKsh } from "@/lib/format";
 import { computeCounterpartPrice } from "@/lib/sukuk-pricing";
 import type {
+  AccountOption,
   Custodian,
   OrderCaptureField,
   OrderCaptureSpec,
@@ -146,6 +148,7 @@ export function OrderCaptureModal({
   const [maturityDate, setMaturityDate] = useState("");
   const [counterparty, setCounterparty] = useState("");
   const [custodians, setCustodians] = useState<Custodian[]>([]);
+  const [chartAccounts, setChartAccounts] = useState<AccountOption[]>([]);
   const [details, setDetails] = useState<Record<string, string>>({});
   const [rationale, setRationale] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -190,6 +193,17 @@ export function OrderCaptureModal({
     listCustodians()
       .then((rows) => {
         if (!cancelled) setCustodians((rows ?? []).filter((row) => row.active));
+      })
+      .catch(() => undefined);
+
+    listLedgerAccounts()
+      .then((rows) => {
+        if (cancelled) return;
+        setChartAccounts(
+          (rows ?? [])
+            .filter((row) => row.level === "ACCOUNT")
+            .map((row) => ({ code: row.code, name: row.name })),
+        );
       })
       .catch(() => undefined);
 
@@ -510,18 +524,29 @@ export function OrderCaptureModal({
             hint={
               CUSTODY_FEE_CLASSES.has(selectedAsset.trim().toLowerCase())
                 ? "Absa and BOA price their own custody fee onto the order below; any other custodian keeps the class's standard rate."
-                : custodians.length
-                  ? "From the custodian register."
-                  : "No active custodians in the register yet."
+                : "From the custodian register, or any account in the chart of accounts."
             }
           >
             <Select value={counterparty} onChange={(event) => chooseCustodian(event.target.value)}>
               <option value="">Not stated</option>
-              {custodians.map((custodian) => (
-                <option key={custodian.id} value={custodian.name}>
-                  {custodian.name}
-                </option>
-              ))}
+              {custodians.length ? (
+                <optgroup label="Custodian register">
+                  {custodians.map((custodian) => (
+                    <option key={custodian.id} value={custodian.name}>
+                      {custodian.name}
+                    </option>
+                  ))}
+                </optgroup>
+              ) : null}
+              {chartAccounts.length ? (
+                <optgroup label="Chart of accounts">
+                  {chartAccounts.map((account) => (
+                    <option key={account.code} value={`${account.code} - ${account.name}`}>
+                      {account.code} - {account.name}
+                    </option>
+                  ))}
+                </optgroup>
+              ) : null}
             </Select>
           </Field>
 
