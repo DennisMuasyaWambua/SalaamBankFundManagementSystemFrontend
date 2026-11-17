@@ -6,9 +6,20 @@ import { Field, FormError, FormGrid, Input, Select } from "@/components/ui/form"
 import { Modal } from "@/components/ui/modal";
 import { listFunds, updatePortfolio } from "@/lib/api/funds";
 import { ApiError } from "@/lib/api/http";
-import { listCustodians } from "@/lib/api/operations";
-import { dateOnly } from "@/lib/format";
-import type { Custodian, FundView, PortfolioSummary, PortfolioUpdatePayload } from "@/lib/types";
+import {
+  listCustodians,
+  listCustodyCashAccounts,
+  resolveCustodyCashAccount,
+} from "@/lib/api/operations";
+import { dateOnly, formatMoney } from "@/lib/format";
+import type {
+  Custodian,
+  CustodyCashAccountOption,
+  FundView,
+  LedgerAccount,
+  PortfolioSummary,
+  PortfolioUpdatePayload,
+} from "@/lib/types";
 
 /**
  * Editing a portfolio already opened — the descriptive fields, and the
@@ -93,6 +104,7 @@ function EditPortfolioDialog({
 
   const [custodians, setCustodians] = useState<Custodian[]>([]);
   const [funds, setFunds] = useState<FundView[]>([]);
+  const [custodyAccounts, setCustodyAccounts] = useState<CustodyCashAccountOption[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -103,7 +115,62 @@ function EditPortfolioDialog({
     listFunds({ status: "ACTIVE" })
       .then((rows) => setFunds(rows ?? []))
       .catch(() => undefined);
+    listCustodyCashAccounts()
+      .then((rows) => setCustodyAccounts(rows ?? []))
+      .catch(() => undefined);
   }, []);
+
+  // A custodian's name is matched against the same keywords the account
+  // lookup itself keys on (see cashAccountFor on the Go side) — not the
+  // label's own full text, since the register commonly carries only the
+  // abbreviation ("BOA Custody Account") where the label spells the bank
+  // out in full ("Bank of Africa").
+  const LABEL_KEYWORDS: Record<string, string[]> = {
+    Absa: ["absa"],
+    "Bank of Africa": ["boa", "bank of africa"],
+  };
+  function findCustodianByLabel(label: string) {
+    const keywords = LABEL_KEYWORDS[label] ?? [label.toLowerCase()];
+    return custodians.find((custodian) => {
+      const name = custodian.name.toLowerCase();
+      return keywords.some((keyword) => name.includes(keyword));
+    });
+  }
+
+  // Where the placement amount actually sits — the same account the
+  // opening receipt and every order's own draw-down already resolve to
+  // silently (see cashAccountFor on the Go side). Re-read on every
+  // custodian or currency change so the dialog shows the destination that
+  // would apply to whatever is about to be saved, not just what was true
+  // when it was opened.
+  const [cashAccount, setCashAccount] = useState<LedgerAccount | null>(null);
+  const [cashAccountError, setCashAccountError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!custodianID) {
+      setCashAccount(null);
+      setCashAccountError(null);
+      return;
+    }
+    let cancelled = false;
+    resolveCustodyCashAccount({ custodian_id: custodianID, currency })
+      .then((account) => {
+        if (!cancelled) {
+          setCashAccount(account);
+          setCashAccountError(null);
+        }
+      })
+      .catch((cause) => {
+        if (cancelled) return;
+        setCashAccount(null);
+        setCashAccountError(
+          cause instanceof ApiError ? cause.message : "Could not resolve the cash account",
+        );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [custodianID, currency]);
 
   async function submit() {
     setError(null);
@@ -249,6 +316,42 @@ function EditPortfolioDialog({
             <AmountInput value={placement} onChange={(event) => setPlacement(event.target.value)} />
           </Field>
         )}
+
+        <Field
+          label="Held in"
+          full
+          hint={
+            cashAccountError ??
+            (currencyLocked
+              ? `Only ${currency} accounts are offered — the currency this placement was struck in is frozen.`
+              : "Picking an account here sets the custodian and currency it implies — the same pairing its opening receipt and any order's draw-down already post against.")
+          }
+        >
+          <Select
+            value={cashAccount?.code ?? ""}
+            onChange={(event) => {
+              const option = custodyAccounts.find((row) => row.code === event.target.value);
+              if (!option) return;
+              if (!currencyLocked) setCurrency(option.currency);
+              const matched = findCustodianByLabel(option.custodian_label);
+              if (matched) setCustodianID(matched.id);
+            }}
+          >
+            <option value="">Choose an account</option>
+            {custodyAccounts
+              .filter((option) => !currencyLocked || option.currency === currency)
+              .map((option) => (
+                <option key={option.code} value={option.code}>
+                  {option.code} · {option.name}
+                </option>
+              ))}
+          </Select>
+          {cashAccount ? (
+            <p className="muted mt-1 mb-0">
+              {formatMoney(Number(placement) || portfolio.placement_amount || 0, currency)} held here
+            </p>
+          ) : null}
+        </Field>
 
         <Field label="Legacy reference" hint="The hard-copy file this portfolio was captured from.">
           <Input

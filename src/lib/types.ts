@@ -2333,6 +2333,17 @@ export interface LedgerAccount {
   created_at?: string;
 }
 
+/** One account a placement's cash could land in — the custodian and
+ *  currency pairing that already resolves to it, listed out so a picker
+ *  can offer the account directly rather than only what Custodian +
+ *  Currency implies. */
+export interface CustodyCashAccountOption {
+  code: string;
+  name: string;
+  currency: string;
+  custodian_label: string;
+}
+
 export type TransactionType =
   | "RECEIPT"
   | "INVESTMENT"

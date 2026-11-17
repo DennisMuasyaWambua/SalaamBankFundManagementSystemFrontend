@@ -5,9 +5,11 @@ import type {
   AuditLogEntry,
   ClientFixedDepositSchedule,
   Custodian,
+  CustodyCashAccountOption,
   FacilityOutcome,
   FixedDepositProfitSchedule,
   FixedDepositPushResult,
+  LedgerAccount,
   PrivateFinancingRepaymentResult,
   PrivateFinancingSchedule,
   SearchResponse,
@@ -24,6 +26,22 @@ import type {
 
 export function listCustodians() {
   return api.get<Custodian[]>(APP_ROUTES.proxy(BACKEND_ROUTES.custodians.list));
+}
+
+/** Where a placement in this custodian and currency actually lands, ahead
+ *  of posting anything — what a portfolio's own opening receipt and every
+ *  order's draw-down already resolve to silently. */
+export function resolveCustodyCashAccount(params: {
+  custodian_id?: string;
+  custodian?: string;
+  currency: string;
+}) {
+  return api.get<LedgerAccount>(APP_ROUTES.proxy(BACKEND_ROUTES.custodians.cashAccount(params)));
+}
+
+/** Every account that lookup could ever produce, for a direct picker. */
+export function listCustodyCashAccounts() {
+  return api.get<CustodyCashAccountOption[]>(APP_ROUTES.proxy(BACKEND_ROUTES.custodians.cashAccounts));
 }
 
 export function createCustodian(payload: {

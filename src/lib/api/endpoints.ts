@@ -279,6 +279,14 @@ export const BACKEND_ROUTES = {
     list: "/api/custodians", // portfolios:read
     create: "/api/custodians", // portfolios:write
     update: (id: string) => `/api/custodians/${id}`, // portfolios:write
+    /** Where a placement in this custodian and currency actually lands —
+     *  ahead of posting anything. */
+    cashAccount: (params: { custodian_id?: string; custodian?: string; currency: string }) =>
+      `/api/custodians/cash-account?${new URLSearchParams(
+        Object.fromEntries(Object.entries(params).filter(([, v]) => v)) as Record<string, string>,
+      ).toString()}`, // portfolios:read
+    /** Every account that lookup could ever land on, for a direct picker. */
+    cashAccounts: "/api/custodians/cash-accounts", // portfolios:read
   },
   orders: {
     list: "/api/orders", // orders:read
