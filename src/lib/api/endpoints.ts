@@ -395,6 +395,10 @@ export const BACKEND_ROUTES = {
     updateTransaction: (id: string) => `/api/accounting/transactions/${id}`, // accounting:write
     postTransaction: (id: string) => `/api/accounting/transactions/${id}/post`, // accounting:post
     reverseTransaction: (id: string) => `/api/accounting/transactions/${id}/reverse`, // accounting:post
+    /** Reverses the posted transaction and captures its replacement at the
+     *  corrected figure in one call, left pending for a different checker
+     *  to post. */
+    correctTransaction: (id: string) => `/api/accounting/transactions/${id}/correct`, // accounting:post
     overview: "/api/accounting/overview", // accounting:read
     invoices: "/api/accounting/invoices", // accounting:read / accounting:write
     invoicePayment: (id: string) => `/api/accounting/invoices/${id}/payments`, // accounting:write

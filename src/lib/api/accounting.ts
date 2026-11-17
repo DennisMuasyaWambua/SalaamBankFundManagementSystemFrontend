@@ -122,6 +122,35 @@ export function reverseTransaction(transactionID: string, reason?: string) {
   );
 }
 
+export interface TransactionCorrectionPayload {
+  /** Omit to keep the posted amount unchanged. */
+  amount?: number;
+  /** Omit to keep the posted date unchanged. */
+  txn_date?: string;
+  /** Omit to keep the posted narration unchanged. */
+  narration?: string;
+  reason?: string;
+}
+
+export interface TransactionCorrectionResult {
+  reversal: Transaction;
+  replacement: Transaction;
+}
+
+/**
+ * Fixes a posted figure without rewriting it: reverses the original with a
+ * linked contra entry, then captures its replacement at the corrected
+ * amount, date, or narration — left pending for a checker other than
+ * whoever requested this to post. The one-call version of reverse-then-
+ * recapture.
+ */
+export function correctTransaction(transactionID: string, payload: TransactionCorrectionPayload) {
+  return api.post<TransactionCorrectionResult>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.accounting.correctTransaction(transactionID)),
+    payload,
+  );
+}
+
 export function listLedgerAccounts() {
   return api.get<LedgerAccount[]>(APP_ROUTES.proxy(BACKEND_ROUTES.accounting.accounts));
 }

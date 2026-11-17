@@ -1,12 +1,15 @@
 "use client";
 
 import { useCallback, useState, type ReactNode } from "react";
+import { AmountInput } from "@/components/ui/amount-input";
 import { ApiErrorPanel } from "@/components/ui/feedback";
+import { Field, FormError, FormGrid, Input } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
 import { Pill } from "@/components/ui/pill";
 import { DataTable, type Column } from "@/components/ui/table";
-import { getDrilldown } from "@/lib/api/accounting";
-import { formatDate, formatNumber } from "@/lib/format";
+import { correctTransaction, getDrilldown } from "@/lib/api/accounting";
+import { ApiError } from "@/lib/api/http";
+import { dateOnly, formatDate, formatNumber } from "@/lib/format";
 import type { Drilldown, DrilldownEntry } from "@/lib/types";
 import { usePanelData } from "./use-panel-data";
 
@@ -184,6 +187,130 @@ interface DrilldownRow extends DrilldownEntry {
 }
 
 /**
+ * Fixes a posted figure without rewriting it.
+ *
+ * Opens onto the one posting it was clicked from, pre-filled with what is
+ * already on record so an unchanged field stays unchanged — only what is
+ * actually typed over moves. Submitting reverses the original (a linked
+ * contra entry, never an edit in place) and captures its replacement
+ * pending a checker other than whoever requested this, the same separation
+ * an ordinary capture already carries. The two postings this leaves behind
+ * are shown back so the reversal's own reference is on hand if it is ever
+ * asked after.
+ */
+function CorrectPostingButton({ row, onCorrected }: { row: DrilldownRow; onCorrected: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [amount, setAmount] = useState(String(row.amount));
+  const [txnDate, setTxnDate] = useState(dateOnly(row.date));
+  const [narration, setNarration] = useState(row.narrative || "");
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [done, setDone] = useState<{ reversalRef: string; replacementRef: string } | null>(null);
+
+  if (!row.transaction_id) return null;
+
+  async function submit() {
+    setError(null);
+    const newAmount = Number(amount);
+    if (!amount || Number.isNaN(newAmount) || newAmount <= 0) {
+      return setError("Enter a valid amount");
+    }
+    const changedAmount = newAmount !== row.amount;
+    const changedDate = txnDate !== dateOnly(row.date);
+    const changedNarration = narration.trim() !== (row.narrative || "");
+    if (!changedAmount && !changedDate && !changedNarration) {
+      return setError("Change the amount, date, or narration before correcting");
+    }
+
+    setSaving(true);
+    try {
+      const result = await correctTransaction(row.transaction_id, {
+        amount: changedAmount ? newAmount : undefined,
+        txn_date: changedDate ? txnDate : undefined,
+        narration: changedNarration ? narration.trim() : undefined,
+        reason: reason.trim() || undefined,
+      });
+      setDone({
+        reversalRef: result.reversal.reference,
+        replacementRef: result.replacement.reference,
+      });
+      onCorrected();
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "Could not correct this posting");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        className="underline decoration-dotted underline-offset-4 hover:text-[#24504a] text-xs"
+        title="Reverse this posting and capture its replacement, pending a checker's post"
+        onClick={() => setOpen(true)}
+      >
+        Correct
+      </button>
+      {open ? (
+        <Modal
+          open
+          onClose={() => setOpen(false)}
+          title={`Correct ${row.reference || row.entry_no}`}
+          description={
+            done
+              ? "Reversed and replaced. The replacement still needs a checker other than you to post it before it reaches the books."
+              : "Reverses this posting with a linked contra entry and captures its replacement — nothing here is edited in place."
+          }
+          footer={
+            done ? (
+              <button type="button" className="btn-primary" onClick={() => setOpen(false)}>
+                Close
+              </button>
+            ) : (
+              <>
+                <button type="button" className="btn-secondary" onClick={() => setOpen(false)}>
+                  Cancel
+                </button>
+                <button type="button" className="btn-primary" onClick={submit} disabled={saving}>
+                  {saving ? "Correcting…" : "Correct"}
+                </button>
+              </>
+            )
+          }
+        >
+          {done ? (
+            <p className="m-0">
+              Reversal posted as <b>{done.reversalRef}</b>; replacement captured as{" "}
+              <b>{done.replacementRef}</b>, pending.
+            </p>
+          ) : (
+            <>
+              <FormError message={error} />
+              <FormGrid>
+                <Field label="Amount">
+                  <AmountInput value={amount} onChange={(event) => setAmount(event.target.value)} />
+                </Field>
+                <Field label="Date">
+                  <Input type="date" value={txnDate} onChange={(event) => setTxnDate(event.target.value)} />
+                </Field>
+                <Field label="Narration" full>
+                  <Input value={narration} onChange={(event) => setNarration(event.target.value)} />
+                </Field>
+                <Field label="Reason for the correction" full hint="Recorded on the reversal, for the audit trail.">
+                  <Input value={reason} onChange={(event) => setReason(event.target.value)} />
+                </Field>
+              </FormGrid>
+            </>
+          )}
+        </Modal>
+      ) : null}
+    </>
+  );
+}
+
+/**
  * The running balance, accumulated oldest-first and then read back in the
  * order the entries are listed — a statement's own column, rather than a
  * total that only makes sense at the bottom. The newest row's balance is
@@ -347,6 +474,11 @@ function DrilldownBody({
     {
       header: "Balance",
       cell: (row) => formatNumber(row.balance),
+      align: "right",
+    },
+    {
+      header: "",
+      cell: (row) => <CorrectPostingButton row={row} onCorrected={state.reload} />,
       align: "right",
     },
   ];
