@@ -45,21 +45,54 @@ function EditOpeningBalanceButton({
   onAdjusted: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [value, setValue] = useState(String(statement.opening_balance));
+  // The statement's own "from", where one is already set on the page — but
+  // a reader landing on the Cash segment for the first time has no date
+  // range at all, so "Opening balance" there always reads 0 (there is
+  // nothing before an unset start) and there would be nothing to click.
+  // The control stays visible either way; picking a date here is what
+  // decides which day the balance is read as at.
+  const [asAtDate, setAsAtDate] = useState(statement.from ?? "");
+  const [baseline, setBaseline] = useState<number | null>(statement.from ? statement.opening_balance : null);
+  const [loadingBaseline, setLoadingBaseline] = useState(false);
+  const [value, setValue] = useState(statement.from ? String(statement.opening_balance) : "");
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState<string | null>(null);
 
-  if (!statement.from) return null;
+  async function loadBaseline(date: string) {
+    if (!date) {
+      setBaseline(null);
+      setValue("");
+      return;
+    }
+    setLoadingBaseline(true);
+    setError(null);
+    try {
+      const read = await fetchCashStatement(statement.account_code, date, date);
+      setBaseline(read.opening_balance);
+      setValue(String(read.opening_balance));
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "Could not read the balance as at that date");
+      setBaseline(null);
+    } finally {
+      setLoadingBaseline(false);
+    }
+  }
 
   async function submit() {
     setError(null);
+    if (!asAtDate) {
+      return setError("Pick the date to adjust the opening balance as at");
+    }
+    if (baseline === null) {
+      return setError("Still reading the balance as at that date — try again in a moment");
+    }
     const target = Number(value);
     if (value === "" || Number.isNaN(target)) {
       return setError("Enter a valid amount");
     }
-    const delta = Math.round((target - statement.opening_balance) * 100) / 100;
+    const delta = Math.round((target - baseline) * 100) / 100;
     if (delta === 0) {
       return setError("Enter a different opening balance to adjust it");
     }
@@ -69,14 +102,14 @@ function EditOpeningBalanceButton({
       const raising = delta > 0;
       const transaction = await createTransaction({
         txn_type: "JOURNAL",
-        txn_date: statement.from,
+        txn_date: asAtDate,
         currency: statement.currency,
         amount: Math.abs(delta),
         debit_account: raising ? statement.account_code : SUSPENSE_ACCOUNT,
         credit_account: raising ? SUSPENSE_ACCOUNT : statement.account_code,
         narration:
-          `Opening balance adjustment for ${statement.account_name} as at ${statement.from} — ` +
-          `adjusted from ${statement.opening_balance.toLocaleString("en-KE")} to ${target.toLocaleString("en-KE")} ${statement.currency}; ` +
+          `Opening balance adjustment for ${statement.account_name} as at ${asAtDate} — ` +
+          `adjusted from ${baseline.toLocaleString("en-KE")} to ${target.toLocaleString("en-KE")} ${statement.currency}; ` +
           `counter-entry parked in Suspense (${SUSPENSE_ACCOUNT}) ${reason.trim() ? `— ${reason.trim()}` : "pending reclassification"}.`,
       });
       setDone(transaction.reference);
@@ -98,8 +131,12 @@ function EditOpeningBalanceButton({
           // Seeded fresh on every open: a date-range change updates
           // `statement` in the parent without remounting this button, so a
           // value set only once at mount would go stale the moment the
-          // reader picked a different "from".
-          setValue(String(statement.opening_balance));
+          // reader picked a different "from" — and the statement may not
+          // have had one at all yet.
+          const date = statement.from ?? "";
+          setAsAtDate(date);
+          setBaseline(date ? statement.opening_balance : null);
+          setValue(date ? String(statement.opening_balance) : "");
           setReason("");
           setError(null);
           setDone(null);
@@ -116,7 +153,7 @@ function EditOpeningBalanceButton({
           description={
             done
               ? "Captured, pending a checker's post."
-              : "Posts the difference against Suspense, dated at this statement's own start — the postings the current figure is made of are left exactly as they are."
+              : "Posts the difference against Suspense, dated as at the date chosen below — the postings the current figure is made of are left exactly as they are."
           }
           footer={
             done ? (
@@ -128,7 +165,12 @@ function EditOpeningBalanceButton({
                 <button type="button" className="btn-secondary" onClick={() => setOpen(false)}>
                   Cancel
                 </button>
-                <button type="button" className="btn-primary" onClick={submit} disabled={saving}>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={submit}
+                  disabled={saving || loadingBaseline || !asAtDate}
+                >
                   {saving ? "Capturing…" : "Capture adjustment"}
                 </button>
               </>
@@ -143,14 +185,34 @@ function EditOpeningBalanceButton({
             <>
               <FormError message={error} />
               <FormGrid>
-                <Field label="Opening balance as at" hint={statement.from}>
-                  <Input value={statement.from} disabled />
+                <Field
+                  label="Opening balance as at"
+                  hint={
+                    !asAtDate
+                      ? "Pick a date — the account's opening balance across all history is always nought, so there is nothing to adjust without one."
+                      : loadingBaseline
+                        ? "Reading…"
+                        : baseline !== null
+                          ? `Currently ${baseline.toLocaleString("en-KE")} ${statement.currency}`
+                          : undefined
+                  }
+                >
+                  <Input
+                    type="date"
+                    value={asAtDate}
+                    onChange={(event) => {
+                      const date = event.target.value;
+                      setAsAtDate(date);
+                      void loadBaseline(date);
+                    }}
+                  />
                 </Field>
                 <Field label="Should read">
                   <AmountInput
                     value={value}
                     onChange={(event) => setValue(event.target.value)}
                     allowNegative
+                    disabled={!asAtDate || loadingBaseline}
                   />
                 </Field>
                 <Field label="Reason" full hint="Recorded on the adjustment, for the audit trail.">
