@@ -2,15 +2,168 @@
 
 import { useMemo, useState } from "react";
 import { DrilldownModal, Figure, useDrilldown } from "@/app/(app)/accounting/drilldown";
+import { AmountInput } from "@/components/ui/amount-input";
 import { Card } from "@/components/ui/card";
-import { Field, FormError, Input } from "@/components/ui/form";
+import { Field, FormError, FormGrid, Input } from "@/components/ui/form";
+import { Modal } from "@/components/ui/modal";
 import { Pill } from "@/components/ui/pill";
+import { createTransaction } from "@/lib/api/accounting";
 import { BACKEND_ROUTES } from "@/lib/api/endpoints";
 import { APP_ROUTES } from "@/lib/api/endpoints";
 import { api, ApiError } from "@/lib/api/http";
 import { downloadCsv } from "@/lib/csv";
 import { formatDate, formatMoney } from "@/lib/format";
 import type { CashAccountStatement, CashStatementLine } from "@/lib/types";
+
+/** Asset-side suspense — "must clear to zero at month-end" — the nearest
+ *  honest home for a cash account's own unreconciled opening difference
+ *  until someone works out where it truly belongs. The same account
+ *  ledger_backfill.go parks a migration's own unrecoverable cost basis in. */
+const SUSPENSE_ACCOUNT = "1390";
+
+/**
+ * Adjusts a custody cash account's own opening balance to what it should
+ * read.
+ *
+ * The opening balance is not itself a posting — it is the running total of
+ * everything already posted before the statement's own start date — so
+ * there is no single transaction to reverse and recapture the way an
+ * ordinary posting's CorrectPostingButton does. What this does instead is
+ * post one new entry, dated at the statement's own start, for just the
+ * difference: into Suspense if the account needs crediting, out of it if
+ * debiting — exactly the plug a reconciling difference gets anywhere else
+ * in this ledger, left pending for a checker to post. Never a rewrite of
+ * whatever postings the real opening balance is made of; those stay
+ * findable (and individually correctable) through the opening lines this
+ * statement's own drilldown already shows.
+ */
+function EditOpeningBalanceButton({
+  statement,
+  onAdjusted,
+}: {
+  statement: CashAccountStatement;
+  onAdjusted: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState(String(statement.opening_balance));
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
+
+  if (!statement.from) return null;
+
+  async function submit() {
+    setError(null);
+    const target = Number(value);
+    if (value === "" || Number.isNaN(target)) {
+      return setError("Enter a valid amount");
+    }
+    const delta = Math.round((target - statement.opening_balance) * 100) / 100;
+    if (delta === 0) {
+      return setError("Enter a different opening balance to adjust it");
+    }
+
+    setSaving(true);
+    try {
+      const raising = delta > 0;
+      const transaction = await createTransaction({
+        txn_type: "JOURNAL",
+        txn_date: statement.from,
+        currency: statement.currency,
+        amount: Math.abs(delta),
+        debit_account: raising ? statement.account_code : SUSPENSE_ACCOUNT,
+        credit_account: raising ? SUSPENSE_ACCOUNT : statement.account_code,
+        narration:
+          `Opening balance adjustment for ${statement.account_name} as at ${statement.from} — ` +
+          `adjusted from ${statement.opening_balance.toLocaleString("en-KE")} to ${target.toLocaleString("en-KE")} ${statement.currency}; ` +
+          `counter-entry parked in Suspense (${SUSPENSE_ACCOUNT}) ${reason.trim() ? `— ${reason.trim()}` : "pending reclassification"}.`,
+      });
+      setDone(transaction.reference);
+      onAdjusted();
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "Could not capture this adjustment");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        className="underline decoration-dotted underline-offset-4 hover:text-[#24504a]"
+        title="Adjust this account's own opening balance with a plug into Suspense"
+        onClick={() => {
+          // Seeded fresh on every open: a date-range change updates
+          // `statement` in the parent without remounting this button, so a
+          // value set only once at mount would go stale the moment the
+          // reader picked a different "from".
+          setValue(String(statement.opening_balance));
+          setReason("");
+          setError(null);
+          setDone(null);
+          setOpen(true);
+        }}
+      >
+        Edit
+      </button>
+      {open ? (
+        <Modal
+          open
+          onClose={() => setOpen(false)}
+          title={`Opening balance — ${statement.account_name}`}
+          description={
+            done
+              ? "Captured, pending a checker's post."
+              : "Posts the difference against Suspense, dated at this statement's own start — the postings the current figure is made of are left exactly as they are."
+          }
+          footer={
+            done ? (
+              <button type="button" className="btn-primary" onClick={() => setOpen(false)}>
+                Close
+              </button>
+            ) : (
+              <>
+                <button type="button" className="btn-secondary" onClick={() => setOpen(false)}>
+                  Cancel
+                </button>
+                <button type="button" className="btn-primary" onClick={submit} disabled={saving}>
+                  {saving ? "Capturing…" : "Capture adjustment"}
+                </button>
+              </>
+            )
+          }
+        >
+          {done ? (
+            <p className="m-0">
+              Adjustment captured as <b>{done}</b>, pending.
+            </p>
+          ) : (
+            <>
+              <FormError message={error} />
+              <FormGrid>
+                <Field label="Opening balance as at" hint={statement.from}>
+                  <Input value={statement.from} disabled />
+                </Field>
+                <Field label="Should read">
+                  <AmountInput
+                    value={value}
+                    onChange={(event) => setValue(event.target.value)}
+                    allowNegative
+                  />
+                </Field>
+                <Field label="Reason" full hint="Recorded on the adjustment, for the audit trail.">
+                  <Input value={reason} onChange={(event) => setReason(event.target.value)} />
+                </Field>
+              </FormGrid>
+            </>
+          )}
+        </Modal>
+      ) : null}
+    </>
+  );
+}
 
 /**
  * One custody cash account's statement — the investment universe's Cash
@@ -114,7 +267,8 @@ function CashAccountCard({
       <FormError message={error} />
       <div className="flex flex-wrap gap-4 mb-3 muted">
         <span>
-          Opening balance <b>{money(statement.opening_balance)}</b>
+          Opening balance <b>{money(statement.opening_balance)}</b>{" "}
+          <EditOpeningBalanceButton statement={statement} onAdjusted={() => void applyRange(from, to)} />
         </span>
         <span>
           Closing balance <b>{money(statement.closing_balance)}</b>
