@@ -122,6 +122,15 @@ export function reverseTransaction(transactionID: string, reason?: string) {
   );
 }
 
+export interface TransactionCorrectionBreakdownLine {
+  account: string;
+  /** Which side this line's own account sits on; the fixed (non-custody)
+   *  account takes the opposite side for that one line. Omit to default
+   *  to whichever side the custody account itself originally held. */
+  side?: "debit" | "credit";
+  amount: number;
+}
+
 export interface TransactionCorrectionPayload {
   /** Omit to keep the posted amount unchanged. */
   amount?: number;
@@ -130,14 +139,19 @@ export interface TransactionCorrectionPayload {
   /** Omit to keep the posted narration unchanged. */
   narration?: string;
   /** Redirects whichever side of the posting is a custody cash account onto
-   *  a different one; omit to keep the original's own accounts. */
+   *  a different account in the chart; omit to keep the original's own
+   *  accounts. Ignored once breakdown is given. */
   cash_account?: string;
+  /** Splits the corrected amount across several accounts instead of moving
+   *  it onto just one — must add up to the corrected amount exactly. */
+  breakdown?: TransactionCorrectionBreakdownLine[];
   reason?: string;
 }
 
 export interface TransactionCorrectionResult {
   reversal: Transaction;
-  replacement: Transaction;
+  replacement?: Transaction;
+  replacements?: Transaction[];
 }
 
 /**

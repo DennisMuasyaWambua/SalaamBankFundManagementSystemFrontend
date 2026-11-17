@@ -7,11 +7,10 @@ import { Field, FormError, FormGrid, Input, Select } from "@/components/ui/form"
 import { Modal } from "@/components/ui/modal";
 import { Pill } from "@/components/ui/pill";
 import { DataTable, type Column } from "@/components/ui/table";
-import { correctTransaction, getDrilldown } from "@/lib/api/accounting";
+import { correctTransaction, getDrilldown, listLedgerAccounts } from "@/lib/api/accounting";
 import { ApiError } from "@/lib/api/http";
-import { listCustodyCashAccounts } from "@/lib/api/operations";
 import { dateOnly, formatDate, formatNumber } from "@/lib/format";
-import type { CustodyCashAccountOption, Drilldown, DrilldownEntry } from "@/lib/types";
+import type { AccountOption, Drilldown, DrilldownEntry } from "@/lib/types";
 import { usePanelData } from "./use-panel-data";
 
 /**
@@ -125,13 +124,15 @@ export function DrilldownModal({
   }
 
   // Fetched once for the modal's whole lifetime, not per posting — every
-  // CorrectPostingButton offers the same four accounts to redirect a
+  // CorrectPostingButton offers the same whole chart to redirect a
   // custody leg onto.
-  const [custodyAccounts, setCustodyAccounts] = useState<CustodyCashAccountOption[]>([]);
+  const [accounts, setAccounts] = useState<AccountOption[]>([]);
   useEffect(() => {
     if (!request) return;
-    listCustodyCashAccounts()
-      .then((rows) => setCustodyAccounts(rows ?? []))
+    listLedgerAccounts()
+      .then((rows) =>
+        setAccounts((rows ?? []).filter((row) => row.level === "ACCOUNT").map((row) => ({ code: row.code, name: row.name }))),
+      )
       .catch(() => undefined);
   }, [request]);
 
@@ -186,7 +187,7 @@ export function DrilldownModal({
         <DrilldownBody
           key={JSON.stringify(current.params)}
           request={current}
-          custodyAccounts={custodyAccounts}
+          accounts={accounts}
           onDrill={(next) => setTrail((steps) => [...steps, next])}
         />
       ) : null}
@@ -211,23 +212,41 @@ interface DrilldownRow extends DrilldownEntry {
  * are shown back so the reversal's own reference is on hand if it is ever
  * asked after.
  */
+// The accounts cashAccountFor ever resolves to — the only ones a posting's
+// own custody leg can already be, which is what decides which side a
+// redirect or a breakdown may touch, independent of the picker now
+// offering the whole chart to redirect onto.
+const CUSTODY_CASH_CODES = ["1110", "1120", "1130", "1140"];
+
+let correctionRowSeq = 0;
+function nextCorrectionRowId() {
+  correctionRowSeq += 1;
+  return `cor-row-${correctionRowSeq}`;
+}
+
 function CorrectPostingButton({
   row,
-  custodyAccounts,
+  accounts,
   onCorrected,
 }: {
   row: DrilldownRow;
-  custodyAccounts: CustodyCashAccountOption[];
+  accounts: AccountOption[];
   onCorrected: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState(String(row.amount));
   const [txnDate, setTxnDate] = useState(dateOnly(row.date));
   const [narration, setNarration] = useState(row.narrative || "");
+  // Empty means a single redirect (or no account change at all); adding a
+  // row switches to splitting the custody side across several accounts —
+  // the rows must then add up to the amount above exactly.
+  const [breakdown, setBreakdown] = useState<
+    { id: string; code: string; side: "debit" | "credit"; amount: string }[]
+  >([]);
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [done, setDone] = useState<{ reversalRef: string; replacementRef: string } | null>(null);
+  const [done, setDone] = useState<{ reversalRef: string; replacementRefs: string[] } | null>(null);
 
   if (!row.transaction_id) return null;
 
@@ -240,11 +259,7 @@ function CorrectPostingButton({
       ? [row.account_code, row.account_name, row.contra_account_code, row.contra_account_name]
       : [row.contra_account_code, row.contra_account_name, row.account_code, row.account_name];
 
-  // Whichever side is a custody cash account is the one a correction may
-  // redirect — never the asset, income or client-funds side a posting also
-  // carries, which the server refuses the same way if asked to move it.
-  const isCustody = (code: string | undefined) =>
-    Boolean(code) && custodyAccounts.some((option) => option.code === code);
+  const isCustody = (code: string | undefined) => (code ? CUSTODY_CASH_CODES.includes(code) : false);
   const custodySide: "debit" | "credit" | null = isCustody(debitCode)
     ? "debit"
     : isCustody(creditCode)
@@ -253,32 +268,83 @@ function CorrectPostingButton({
   const originalCashCode = custodySide === "debit" ? debitCode : custodySide === "credit" ? creditCode : "";
   const [cashAccount, setCashAccount] = useState(originalCashCode);
 
+  // The fixed (non-custody) side's own line joins these same two totals,
+  // on the side it has always held — a breakdown only ever redistributes
+  // what sits opposite it, never the fixed side itself. Showing it as
+  // part of the same Dr/Cr check is what makes "does this balance" read
+  // the way an ordinary journal voucher does.
+  const fixedSide = custodySide === "debit" ? "credit" : "debit";
+  const newAmountForTotals = Number(amount) || 0;
+  const breakdownDebitTotal = breakdown.reduce(
+    (sum, line) => sum + (line.side === "debit" ? Number(line.amount) || 0 : 0),
+    fixedSide === "debit" ? newAmountForTotals : 0,
+  );
+  const breakdownCreditTotal = breakdown.reduce(
+    (sum, line) => sum + (line.side === "credit" ? Number(line.amount) || 0 : 0),
+    fixedSide === "credit" ? newAmountForTotals : 0,
+  );
+
+  function addBreakdownRow() {
+    setBreakdown((rows) => [
+      ...rows,
+      { id: nextCorrectionRowId(), code: "", side: custodySide ?? "debit", amount: "" },
+    ]);
+  }
+  function removeBreakdownRow(id: string) {
+    setBreakdown((rows) => rows.filter((line) => line.id !== id));
+  }
+  function updateBreakdownRow(id: string, patch: Partial<{ code: string; side: "debit" | "credit"; amount: string }>) {
+    setBreakdown((rows) => rows.map((line) => (line.id === id ? { ...line, ...patch } : line)));
+  }
+
   async function submit() {
     setError(null);
     const newAmount = Number(amount);
     if (!amount || Number.isNaN(newAmount) || newAmount <= 0) {
       return setError("Enter a valid amount");
     }
+    const useBreakdown = breakdown.length > 0;
+    if (useBreakdown) {
+      if (!custodySide) {
+        return setError("This posting does not touch a custody cash account");
+      }
+      if (breakdown.some((line) => !line.code || !line.amount || Number(line.amount) <= 0)) {
+        return setError("Every breakdown line needs an account and a positive amount");
+      }
+      if (Math.round(Math.abs(breakdownDebitTotal - breakdownCreditTotal) * 100) / 100 > 0.01) {
+        return setError(
+          `The breakdown does not balance — total debit ${breakdownDebitTotal.toLocaleString("en-KE")}, total credit ${breakdownCreditTotal.toLocaleString("en-KE")}`,
+        );
+      }
+    }
+
     const changedAmount = newAmount !== row.amount;
     const changedDate = txnDate !== dateOnly(row.date);
     const changedNarration = narration.trim() !== (row.narrative || "");
-    const changedCashAccount = custodySide !== null && cashAccount !== originalCashCode;
-    if (!changedAmount && !changedDate && !changedNarration && !changedCashAccount) {
+    const changedCashAccount = !useBreakdown && custodySide !== null && cashAccount !== originalCashCode;
+    if (!changedAmount && !changedDate && !changedNarration && !changedCashAccount && !useBreakdown) {
       return setError("Change the amount, date, narration, or custody account before correcting");
     }
 
     setSaving(true);
     try {
       const result = await correctTransaction(row.transaction_id, {
-        amount: changedAmount ? newAmount : undefined,
+        amount: changedAmount || useBreakdown ? newAmount : undefined,
         txn_date: changedDate ? txnDate : undefined,
         narration: changedNarration ? narration.trim() : undefined,
-        cash_account: changedCashAccount ? cashAccount : undefined,
+        cash_account: !useBreakdown && changedCashAccount ? cashAccount : undefined,
+        breakdown: useBreakdown
+          ? breakdown.map((line) => ({ account: line.code, side: line.side, amount: Number(line.amount) }))
+          : undefined,
         reason: reason.trim() || undefined,
       });
       setDone({
         reversalRef: result.reversal.reference,
-        replacementRef: result.replacement.reference,
+        replacementRefs: result.replacements?.length
+          ? result.replacements.map((r) => r.reference)
+          : result.replacement
+            ? [result.replacement.reference]
+            : [],
       });
       onCorrected();
     } catch (cause) {
@@ -296,13 +362,13 @@ function CorrectPostingButton({
         title="Reverse this posting and capture its replacement, pending a checker's post"
         onClick={() => setOpen(true)}
       >
-        Correct
+        Edit
       </button>
       {open ? (
         <Modal
           open
           onClose={() => setOpen(false)}
-          title={`Correct ${row.reference || row.entry_no}`}
+          title={`Edit ${row.reference || row.entry_no}`}
           description={
             done
               ? "Reversed and replaced. The replacement still needs a checker other than you to post it before it reaches the books."
@@ -319,7 +385,7 @@ function CorrectPostingButton({
                   Cancel
                 </button>
                 <button type="button" className="btn-primary" onClick={submit} disabled={saving}>
-                  {saving ? "Correcting…" : "Correct"}
+                  {saving ? "Editing…" : "Edit"}
                 </button>
               </>
             )
@@ -327,34 +393,41 @@ function CorrectPostingButton({
         >
           {done ? (
             <p className="m-0">
-              Reversal posted as <b>{done.reversalRef}</b>; replacement captured as{" "}
-              <b>{done.replacementRef}</b>, pending.
+              Reversal posted as <b>{done.reversalRef}</b>; replacement
+              {done.replacementRefs.length === 1 ? " captured as " : "s captured as "}
+              {done.replacementRefs.map((ref, index) => (
+                <b key={ref}>
+                  {index ? ", " : ""}
+                  {ref}
+                </b>
+              ))}
+              , pending.
             </p>
           ) : (
             <>
               <FormError message={error} />
               <p className="muted mt-0 mb-3.5">
-                Dr {custodySide === "debit" ? <b>{cashAccount}</b> : <b>{debitCode}</b>}
-                {custodySide === "debit"
-                  ? ` · ${custodyAccounts.find((option) => option.code === cashAccount)?.name ?? ""}`
+                Dr {custodySide === "debit" && !breakdown.length ? <b>{cashAccount}</b> : <b>{debitCode}</b>}
+                {custodySide === "debit" && !breakdown.length
+                  ? ` · ${accounts.find((option) => option.code === cashAccount)?.name ?? ""}`
                   : debitName
                     ? ` · ${debitName}`
                     : ""}{" "}
-                / Cr {custodySide === "credit" ? <b>{cashAccount}</b> : <b>{creditCode}</b>}
-                {custodySide === "credit"
-                  ? ` · ${custodyAccounts.find((option) => option.code === cashAccount)?.name ?? ""}`
+                / Cr {custodySide === "credit" && !breakdown.length ? <b>{cashAccount}</b> : <b>{creditCode}</b>}
+                {custodySide === "credit" && !breakdown.length
+                  ? ` · ${accounts.find((option) => option.code === cashAccount)?.name ?? ""}`
                   : creditName
                     ? ` · ${creditName}`
                     : ""}
               </p>
-              {custodySide ? (
+              {custodySide && breakdown.length === 0 ? (
                 <Field
                   label="Custody account"
                   full
                   hint="Redirects only this side of the posting — the asset, income, or client-funds side it also carries is left exactly as it is."
                 >
                   <Select value={cashAccount} onChange={(event) => setCashAccount(event.target.value)}>
-                    {custodyAccounts.map((option) => (
+                    {accounts.map((option) => (
                       <option key={option.code} value={option.code}>
                         {option.code} · {option.name}
                       </option>
@@ -372,6 +445,78 @@ function CorrectPostingButton({
                 <Field label="Narration" full>
                   <Input value={narration} onChange={(event) => setNarration(event.target.value)} />
                 </Field>
+              </FormGrid>
+
+              {custodySide ? (
+                <div className="mt-3.5">
+                  <div className="flex items-center justify-between">
+                    <p className="label m-0">
+                      Breakdown (optional) — split the custody side across several accounts
+                    </p>
+                    <button type="button" className="btn-secondary text-xs" onClick={addBreakdownRow}>
+                      + Add line
+                    </button>
+                  </div>
+                  {breakdown.length > 0 ? (
+                    <>
+                      {breakdown.map((line) => (
+                        <div key={line.id} className="flex items-end gap-2 mt-2">
+                          <div className="flex-1">
+                            <Select
+                              value={line.code}
+                              onChange={(event) => updateBreakdownRow(line.id, { code: event.target.value })}
+                            >
+                              <option value="">Choose an account</option>
+                              {accounts.map((option) => (
+                                <option key={option.code} value={option.code}>
+                                  {option.code} · {option.name}
+                                </option>
+                              ))}
+                            </Select>
+                          </div>
+                          <div className="w-28">
+                            <Select
+                              value={line.side}
+                              onChange={(event) =>
+                                updateBreakdownRow(line.id, { side: event.target.value as "debit" | "credit" })
+                              }
+                            >
+                              <option value="debit">Debit</option>
+                              <option value="credit">Credit</option>
+                            </Select>
+                          </div>
+                          <div className="w-36">
+                            <AmountInput
+                              value={line.amount}
+                              onChange={(event) => updateBreakdownRow(line.id, { amount: event.target.value })}
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            className="btn-secondary text-xs"
+                            onClick={() => removeBreakdownRow(line.id)}
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      ))}
+                      <p
+                        className={`mt-2 mb-0 ${
+                          Math.round(Math.abs(breakdownDebitTotal - breakdownCreditTotal) * 100) / 100 > 0.01
+                            ? "text-negative"
+                            : "muted"
+                        }`}
+                      >
+                        Total debit {breakdownDebitTotal.toLocaleString("en-KE")} · total credit{" "}
+                        {breakdownCreditTotal.toLocaleString("en-KE")}
+                        {fixedSide ? ` (includes ${fixedSide === "debit" ? debitCode : creditCode} unchanged)` : ""}
+                      </p>
+                    </>
+                  ) : null}
+                </div>
+              ) : null}
+
+              <FormGrid>
                 <Field label="Reason for the correction" full hint="Recorded on the reversal, for the audit trail.">
                   <Input value={reason} onChange={(event) => setReason(event.target.value)} />
                 </Field>
@@ -407,11 +552,11 @@ function withBalances(entries: DrilldownEntry[]): DrilldownRow[] {
  */
 function DrilldownBody({
   request,
-  custodyAccounts,
+  accounts,
   onDrill,
 }: {
   request: DrilldownRequest;
-  custodyAccounts: CustodyCashAccountOption[];
+  accounts: AccountOption[];
   onDrill: (next: DrilldownRequest) => void;
 }) {
   const key = JSON.stringify(request.params);
@@ -555,7 +700,7 @@ function DrilldownBody({
     {
       header: "",
       cell: (row) => (
-        <CorrectPostingButton row={row} custodyAccounts={custodyAccounts} onCorrected={state.reload} />
+        <CorrectPostingButton row={row} accounts={accounts} onCorrected={state.reload} />
       ),
       align: "right",
     },

@@ -1,14 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { DrilldownModal, Figure, useDrilldown } from "@/app/(app)/accounting/drilldown";
 import { usePanelData } from "@/app/(app)/accounting/use-panel-data";
+import { EditOpeningBalanceButton, type AccountOption } from "@/components/accounting/cash-statement";
 import { Card } from "@/components/ui/card";
 import { ApiErrorPanel } from "@/components/ui/feedback";
 import { Field, Input } from "@/components/ui/form";
 import { Pill } from "@/components/ui/pill";
-import { getCashControlAccount } from "@/lib/api/accounting";
+import { getCashControlAccount, listLedgerAccounts } from "@/lib/api/accounting";
 import { downloadCsv } from "@/lib/csv";
 import { formatDate, formatMoney } from "@/lib/format";
 import type { CashControlAccount, CashControlLine } from "@/lib/types";
@@ -70,6 +71,19 @@ export function CashControlAccountCard() {
   const state = usePanelData<CashControlAccount>(load);
   const data = state.data;
   const loading = state.pending;
+
+  // The whole chart, for the opening-balance editor's own account choice —
+  // not just the accounts this control already consolidates.
+  const [chartAccounts, setChartAccounts] = useState<AccountOption[]>([]);
+  useEffect(() => {
+    listLedgerAccounts()
+      .then((rows) =>
+        setChartAccounts(
+          (rows ?? []).filter((row) => row.level === "ACCOUNT").map((row) => ({ code: row.code, name: row.name })),
+        ),
+      )
+      .catch(() => undefined);
+  }, []);
 
   const apply = () => setApplied({ asAt, to });
 
@@ -195,7 +209,13 @@ export function CashControlAccountCard() {
         <>
           <div className="flex flex-wrap gap-4 mb-3.5 muted">
             <span>
-              Opening balance as at {formatDate(data.as_at)} <b>{money(data.opening_balance)}</b>
+              Opening balance as at {formatDate(data.as_at)} <b>{money(data.opening_balance)}</b>{" "}
+              <EditOpeningBalanceButton
+                accounts={chartAccounts}
+                defaultAccountCode={data.account_codes[0] ?? ""}
+                defaultDate={data.as_at}
+                onAdjusted={state.reload}
+              />
             </span>
             <span>
               Closing balance <b>{money(data.closing_balance)}</b>

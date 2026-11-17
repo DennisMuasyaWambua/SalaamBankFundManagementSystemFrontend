@@ -2333,6 +2333,13 @@ export interface LedgerAccount {
   created_at?: string;
 }
 
+/** A code and a name — what an account picker offers, whether it is
+ *  drawing from the whole chart or from a narrower list. */
+export interface AccountOption {
+  code: string;
+  name: string;
+}
+
 /** One account a placement's cash could land in — the custodian and
  *  currency pairing that already resolves to it, listed out so a picker
  *  can offer the account directly rather than only what Custodian +
