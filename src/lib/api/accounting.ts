@@ -129,6 +129,9 @@ export interface TransactionCorrectionPayload {
   txn_date?: string;
   /** Omit to keep the posted narration unchanged. */
   narration?: string;
+  /** Redirects whichever side of the posting is a custody cash account onto
+   *  a different one; omit to keep the original's own accounts. */
+  cash_account?: string;
   reason?: string;
 }
 

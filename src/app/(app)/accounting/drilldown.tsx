@@ -1,16 +1,17 @@
 "use client";
 
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { AmountInput } from "@/components/ui/amount-input";
 import { ApiErrorPanel } from "@/components/ui/feedback";
-import { Field, FormError, FormGrid, Input } from "@/components/ui/form";
+import { Field, FormError, FormGrid, Input, Select } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
 import { Pill } from "@/components/ui/pill";
 import { DataTable, type Column } from "@/components/ui/table";
 import { correctTransaction, getDrilldown } from "@/lib/api/accounting";
 import { ApiError } from "@/lib/api/http";
+import { listCustodyCashAccounts } from "@/lib/api/operations";
 import { dateOnly, formatDate, formatNumber } from "@/lib/format";
-import type { Drilldown, DrilldownEntry } from "@/lib/types";
+import type { CustodyCashAccountOption, Drilldown, DrilldownEntry } from "@/lib/types";
 import { usePanelData } from "./use-panel-data";
 
 /**
@@ -123,6 +124,17 @@ export function DrilldownModal({
     setTrail(request ? [request] : []);
   }
 
+  // Fetched once for the modal's whole lifetime, not per posting — every
+  // CorrectPostingButton offers the same four accounts to redirect a
+  // custody leg onto.
+  const [custodyAccounts, setCustodyAccounts] = useState<CustodyCashAccountOption[]>([]);
+  useEffect(() => {
+    if (!request) return;
+    listCustodyCashAccounts()
+      .then((rows) => setCustodyAccounts(rows ?? []))
+      .catch(() => undefined);
+  }, [request]);
+
   const current = trail[trail.length - 1] ?? request;
 
   return (
@@ -174,6 +186,7 @@ export function DrilldownModal({
         <DrilldownBody
           key={JSON.stringify(current.params)}
           request={current}
+          custodyAccounts={custodyAccounts}
           onDrill={(next) => setTrail((steps) => [...steps, next])}
         />
       ) : null}
@@ -198,7 +211,15 @@ interface DrilldownRow extends DrilldownEntry {
  * are shown back so the reversal's own reference is on hand if it is ever
  * asked after.
  */
-function CorrectPostingButton({ row, onCorrected }: { row: DrilldownRow; onCorrected: () => void }) {
+function CorrectPostingButton({
+  row,
+  custodyAccounts,
+  onCorrected,
+}: {
+  row: DrilldownRow;
+  custodyAccounts: CustodyCashAccountOption[];
+  onCorrected: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState(String(row.amount));
   const [txnDate, setTxnDate] = useState(dateOnly(row.date));
@@ -219,6 +240,19 @@ function CorrectPostingButton({ row, onCorrected }: { row: DrilldownRow; onCorre
       ? [row.account_code, row.account_name, row.contra_account_code, row.contra_account_name]
       : [row.contra_account_code, row.contra_account_name, row.account_code, row.account_name];
 
+  // Whichever side is a custody cash account is the one a correction may
+  // redirect — never the asset, income or client-funds side a posting also
+  // carries, which the server refuses the same way if asked to move it.
+  const isCustody = (code: string | undefined) =>
+    Boolean(code) && custodyAccounts.some((option) => option.code === code);
+  const custodySide: "debit" | "credit" | null = isCustody(debitCode)
+    ? "debit"
+    : isCustody(creditCode)
+      ? "credit"
+      : null;
+  const originalCashCode = custodySide === "debit" ? debitCode : custodySide === "credit" ? creditCode : "";
+  const [cashAccount, setCashAccount] = useState(originalCashCode);
+
   async function submit() {
     setError(null);
     const newAmount = Number(amount);
@@ -228,8 +262,9 @@ function CorrectPostingButton({ row, onCorrected }: { row: DrilldownRow; onCorre
     const changedAmount = newAmount !== row.amount;
     const changedDate = txnDate !== dateOnly(row.date);
     const changedNarration = narration.trim() !== (row.narrative || "");
-    if (!changedAmount && !changedDate && !changedNarration) {
-      return setError("Change the amount, date, or narration before correcting");
+    const changedCashAccount = custodySide !== null && cashAccount !== originalCashCode;
+    if (!changedAmount && !changedDate && !changedNarration && !changedCashAccount) {
+      return setError("Change the amount, date, narration, or custody account before correcting");
     }
 
     setSaving(true);
@@ -238,6 +273,7 @@ function CorrectPostingButton({ row, onCorrected }: { row: DrilldownRow; onCorre
         amount: changedAmount ? newAmount : undefined,
         txn_date: changedDate ? txnDate : undefined,
         narration: changedNarration ? narration.trim() : undefined,
+        cash_account: changedCashAccount ? cashAccount : undefined,
         reason: reason.trim() || undefined,
       });
       setDone({
@@ -298,9 +334,34 @@ function CorrectPostingButton({ row, onCorrected }: { row: DrilldownRow; onCorre
             <>
               <FormError message={error} />
               <p className="muted mt-0 mb-3.5">
-                Dr <b>{debitCode}</b>{debitName ? ` · ${debitName}` : ""} / Cr <b>{creditCode}</b>
-                {creditName ? ` · ${creditName}` : ""}
+                Dr {custodySide === "debit" ? <b>{cashAccount}</b> : <b>{debitCode}</b>}
+                {custodySide === "debit"
+                  ? ` · ${custodyAccounts.find((option) => option.code === cashAccount)?.name ?? ""}`
+                  : debitName
+                    ? ` · ${debitName}`
+                    : ""}{" "}
+                / Cr {custodySide === "credit" ? <b>{cashAccount}</b> : <b>{creditCode}</b>}
+                {custodySide === "credit"
+                  ? ` · ${custodyAccounts.find((option) => option.code === cashAccount)?.name ?? ""}`
+                  : creditName
+                    ? ` · ${creditName}`
+                    : ""}
               </p>
+              {custodySide ? (
+                <Field
+                  label="Custody account"
+                  full
+                  hint="Redirects only this side of the posting — the asset, income, or client-funds side it also carries is left exactly as it is."
+                >
+                  <Select value={cashAccount} onChange={(event) => setCashAccount(event.target.value)}>
+                    {custodyAccounts.map((option) => (
+                      <option key={option.code} value={option.code}>
+                        {option.code} · {option.name}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              ) : null}
               <FormGrid>
                 <Field label="Amount">
                   <AmountInput value={amount} onChange={(event) => setAmount(event.target.value)} />
@@ -346,9 +407,11 @@ function withBalances(entries: DrilldownEntry[]): DrilldownRow[] {
  */
 function DrilldownBody({
   request,
+  custodyAccounts,
   onDrill,
 }: {
   request: DrilldownRequest;
+  custodyAccounts: CustodyCashAccountOption[];
   onDrill: (next: DrilldownRequest) => void;
 }) {
   const key = JSON.stringify(request.params);
@@ -491,7 +554,9 @@ function DrilldownBody({
     },
     {
       header: "",
-      cell: (row) => <CorrectPostingButton row={row} onCorrected={state.reload} />,
+      cell: (row) => (
+        <CorrectPostingButton row={row} custodyAccounts={custodyAccounts} onCorrected={state.reload} />
+      ),
       align: "right",
     },
   ];
