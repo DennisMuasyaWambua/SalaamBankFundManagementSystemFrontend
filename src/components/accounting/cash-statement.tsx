@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { DrilldownModal, Figure, useDrilldown } from "@/app/(app)/accounting/drilldown";
 import { AmountInput } from "@/components/ui/amount-input";
 import { Card } from "@/components/ui/card";
-import { Field, FormError, FormGrid, Input } from "@/components/ui/form";
+import { Field, FormError, FormGrid, Input, Select } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
 import { Pill } from "@/components/ui/pill";
 import { createTransaction } from "@/lib/api/accounting";
@@ -39,12 +39,22 @@ const SUSPENSE_ACCOUNT = "1390";
  */
 function EditOpeningBalanceButton({
   statement,
+  custodyAccounts,
   onAdjusted,
 }: {
   statement: CashAccountStatement;
+  custodyAccounts: CashAccountStatement[];
   onAdjusted: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  // Which account this adjustment is against — not fixed to the card it
+  // was opened from. A reader fixing an opening balance rarely has only
+  // the one account open on screen in mind, so switching here (rather
+  // than having to close this, switch tabs, and reopen it there) is what
+  // "select which custody account to edit" actually asks for.
+  const [accountCode, setAccountCode] = useState(statement.account_code);
+  const [accountName, setAccountName] = useState(statement.account_name);
+  const [currency, setCurrency] = useState(statement.currency);
   // The statement's own "from", where one is already set on the page — but
   // a reader landing on the Cash segment for the first time has no date
   // range at all, so "Opening balance" there always reads 0 (there is
@@ -60,7 +70,7 @@ function EditOpeningBalanceButton({
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState<string | null>(null);
 
-  async function loadBaseline(date: string) {
+  async function loadBaseline(code: string, date: string) {
     if (!date) {
       setBaseline(null);
       setValue("");
@@ -69,7 +79,7 @@ function EditOpeningBalanceButton({
     setLoadingBaseline(true);
     setError(null);
     try {
-      const read = await fetchCashStatement(statement.account_code, date, date);
+      const read = await fetchCashStatement(code, date, date);
       setBaseline(read.opening_balance);
       setValue(String(read.opening_balance));
     } catch (cause) {
@@ -103,13 +113,13 @@ function EditOpeningBalanceButton({
       const transaction = await createTransaction({
         txn_type: "JOURNAL",
         txn_date: asAtDate,
-        currency: statement.currency,
+        currency,
         amount: Math.abs(delta),
-        debit_account: raising ? statement.account_code : SUSPENSE_ACCOUNT,
-        credit_account: raising ? SUSPENSE_ACCOUNT : statement.account_code,
+        debit_account: raising ? accountCode : SUSPENSE_ACCOUNT,
+        credit_account: raising ? SUSPENSE_ACCOUNT : accountCode,
         narration:
-          `Opening balance adjustment for ${statement.account_name} as at ${asAtDate} — ` +
-          `adjusted from ${baseline.toLocaleString("en-KE")} to ${target.toLocaleString("en-KE")} ${statement.currency}; ` +
+          `Opening balance adjustment for ${accountName} as at ${asAtDate} — ` +
+          `adjusted from ${baseline.toLocaleString("en-KE")} to ${target.toLocaleString("en-KE")} ${currency}; ` +
           `counter-entry parked in Suspense (${SUSPENSE_ACCOUNT}) ${reason.trim() ? `— ${reason.trim()}` : "pending reclassification"}.`,
       });
       setDone(transaction.reference);
@@ -126,7 +136,7 @@ function EditOpeningBalanceButton({
       <button
         type="button"
         className="underline decoration-dotted underline-offset-4 hover:text-[#24504a]"
-        title="Adjust this account's own opening balance with a plug into Suspense"
+        title="Adjust a custody account's own opening balance with a plug into Suspense"
         onClick={() => {
           // Seeded fresh on every open: a date-range change updates
           // `statement` in the parent without remounting this button, so a
@@ -134,6 +144,9 @@ function EditOpeningBalanceButton({
           // reader picked a different "from" — and the statement may not
           // have had one at all yet.
           const date = statement.from ?? "";
+          setAccountCode(statement.account_code);
+          setAccountName(statement.account_name);
+          setCurrency(statement.currency);
           setAsAtDate(date);
           setBaseline(date ? statement.opening_balance : null);
           setValue(date ? String(statement.opening_balance) : "");
@@ -149,7 +162,7 @@ function EditOpeningBalanceButton({
         <Modal
           open
           onClose={() => setOpen(false)}
-          title={`Opening balance — ${statement.account_name}`}
+          title="Opening balance"
           description={
             done
               ? "Captured, pending a checker's post."
@@ -184,7 +197,42 @@ function EditOpeningBalanceButton({
           ) : (
             <>
               <FormError message={error} />
+              {(() => {
+                const target = Number(value);
+                if (baseline === null || value === "" || Number.isNaN(target)) return null;
+                const delta = Math.round((target - baseline) * 100) / 100;
+                if (delta === 0) return null;
+                const raising = delta > 0;
+                const debit = raising ? accountCode : SUSPENSE_ACCOUNT;
+                const debitName = raising ? accountName : "Suspense Account";
+                const credit = raising ? SUSPENSE_ACCOUNT : accountCode;
+                const creditName = raising ? "Suspense Account" : accountName;
+                return (
+                  <p className="muted mt-0 mb-3.5">
+                    Dr <b>{debit}</b> · {debitName} / Cr <b>{credit}</b> · {creditName}
+                  </p>
+                );
+              })()}
               <FormGrid>
+                <Field label="Custody account" full>
+                  <Select
+                    value={accountCode}
+                    onChange={(event) => {
+                      const option = custodyAccounts.find((row) => row.account_code === event.target.value);
+                      if (!option) return;
+                      setAccountCode(option.account_code);
+                      setAccountName(option.account_name);
+                      setCurrency(option.currency);
+                      void loadBaseline(option.account_code, asAtDate);
+                    }}
+                  >
+                    {custodyAccounts.map((option) => (
+                      <option key={option.account_code} value={option.account_code}>
+                        {option.account_code} · {option.account_name}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
                 <Field
                   label="Opening balance as at"
                   hint={
@@ -193,7 +241,7 @@ function EditOpeningBalanceButton({
                       : loadingBaseline
                         ? "Reading…"
                         : baseline !== null
-                          ? `Currently ${baseline.toLocaleString("en-KE")} ${statement.currency}`
+                          ? `Currently ${baseline.toLocaleString("en-KE")} ${currency}`
                           : undefined
                   }
                 >
@@ -203,7 +251,7 @@ function EditOpeningBalanceButton({
                     onChange={(event) => {
                       const date = event.target.value;
                       setAsAtDate(date);
-                      void loadBaseline(date);
+                      void loadBaseline(accountCode, date);
                     }}
                   />
                 </Field>
@@ -253,9 +301,11 @@ function fetchCashStatement(account: string, from: string, to: string) {
 
 function CashAccountCard({
   initial,
+  custodyAccounts,
   onOpenLine,
 }: {
   initial: CashAccountStatement;
+  custodyAccounts: CashAccountStatement[];
   onOpenLine: (line: CashStatementLine) => void;
 }) {
   const [statement, setStatement] = useState(initial);
@@ -330,7 +380,11 @@ function CashAccountCard({
       <div className="flex flex-wrap gap-4 mb-3 muted">
         <span>
           Opening balance <b>{money(statement.opening_balance)}</b>{" "}
-          <EditOpeningBalanceButton statement={statement} onAdjusted={() => void applyRange(from, to)} />
+          <EditOpeningBalanceButton
+            statement={statement}
+            custodyAccounts={custodyAccounts}
+            onAdjusted={() => void applyRange(from, to)}
+          />
         </span>
         <span>
           Closing balance <b>{money(statement.closing_balance)}</b>
@@ -450,7 +504,12 @@ export function CashStatements({ statements }: { statements: CashAccountStatemen
           </button>
         ))}
       </div>
-      <CashAccountCard key={active.account_code} initial={active} onOpenLine={openLine} />
+      <CashAccountCard
+        key={active.account_code}
+        initial={active}
+        custodyAccounts={statements}
+        onOpenLine={openLine}
+      />
       <p className="muted mt-3 mb-0 no-print">
         Click any debit or credit to see where it came from — its order, portfolio and client.
       </p>

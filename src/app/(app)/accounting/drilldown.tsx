@@ -210,6 +210,15 @@ function CorrectPostingButton({ row, onCorrected }: { row: DrilldownRow; onCorre
 
   if (!row.transaction_id) return null;
 
+  // Which side of this posting is which — the correction moves the amount,
+  // never which accounts it runs between, so showing both here (not just
+  // the one this row happens to be the leg of) is what tells a reader
+  // whether they are about to correct the custody account they meant to.
+  const [debitCode, debitName, creditCode, creditName] =
+    row.side === "DEBIT"
+      ? [row.account_code, row.account_name, row.contra_account_code, row.contra_account_name]
+      : [row.contra_account_code, row.contra_account_name, row.account_code, row.account_name];
+
   async function submit() {
     setError(null);
     const newAmount = Number(amount);
@@ -288,6 +297,10 @@ function CorrectPostingButton({ row, onCorrected }: { row: DrilldownRow; onCorre
           ) : (
             <>
               <FormError message={error} />
+              <p className="muted mt-0 mb-3.5">
+                Dr <b>{debitCode}</b>{debitName ? ` · ${debitName}` : ""} / Cr <b>{creditCode}</b>
+                {creditName ? ` · ${creditName}` : ""}
+              </p>
               <FormGrid>
                 <Field label="Amount">
                   <AmountInput value={amount} onChange={(event) => setAmount(event.target.value)} />
