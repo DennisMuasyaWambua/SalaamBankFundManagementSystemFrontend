@@ -6,7 +6,10 @@ import { SESSION_COOKIE } from "./constants";
 export const sessionCookieOptions = {
   httpOnly: true,
   sameSite: "lax" as const,
-  secure: process.env.NODE_ENV === "production",
+  // SESSION_COOKIE_SECURE=false lets a plain-HTTP preprod keep its session cookie
+  secure: process.env.SESSION_COOKIE_SECURE
+    ? process.env.SESSION_COOKIE_SECURE === "true"
+    : process.env.NODE_ENV === "production",
   path: "/",
   maxAge: 60 * 60 * 8,
 };
