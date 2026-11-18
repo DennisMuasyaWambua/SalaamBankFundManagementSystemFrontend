@@ -1,5 +1,6 @@
+import { Money } from "@/components/currency/currency-switcher";
 import { AllocationDonut, type AllocationSegment } from "@/components/ui/charts";
-import { formatKsh, formatNumber, formatPercent } from "@/lib/format";
+import { formatNumber, formatPercent } from "@/lib/format";
 import type { AllocationSlice } from "@/lib/types";
 
 /**
@@ -142,7 +143,7 @@ export function AllocationBreakdown({
               />
               <span className="truncate flex-1">{row.assetClass}</span>
               <span className="tabular-nums whitespace-nowrap" title={`KSh ${formatNumber(row.amount)}`}>
-                {formatKsh(row.amount)}
+                <Money kes={row.amount} />
               </span>
               <span className="tabular-nums whitespace-nowrap text-muted w-11 text-right">
                 {formatPercent(row.share)}
@@ -152,9 +153,14 @@ export function AllocationBreakdown({
         </ul>
       </div>
       <p className="muted mt-2 mb-0">
-        {formatKsh(placed)} placed across {rows.length}{" "}
+        <Money kes={placed} /> placed across {rows.length}{" "}
         {rows.length === 1 ? "asset class" : "asset classes"}
-        {unplaced > RESIDUAL_TOLERANCE ? ` · ${formatKsh(unplaced)} not yet placed` : ""}
+        {unplaced > RESIDUAL_TOLERANCE ? (
+          <>
+            {" · "}
+            <Money kes={unplaced} /> not yet placed
+          </>
+        ) : null}
       </p>
     </div>
   );

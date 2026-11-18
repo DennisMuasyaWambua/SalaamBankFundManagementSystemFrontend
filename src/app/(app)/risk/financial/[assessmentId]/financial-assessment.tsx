@@ -220,7 +220,7 @@ function FiguresPanel({
     >
       <p className="muted mb-3">
         Period {formatDate(assessment.period_from)} to {formatDate(assessment.period_to)}, in{" "}
-        {assessment.currency || "KES"}.
+        {assessment.currency || "USD"}.
       </p>
       <FormGrid>
         {FIGURE_FIELDS.map(([key, label]) => (

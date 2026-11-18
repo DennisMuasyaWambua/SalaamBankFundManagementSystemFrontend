@@ -1,27 +1,45 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { NAVIGATION, type NavItem } from "@/config/navigation";
+import { buildNavigation, type NavItem } from "@/config/navigation";
 import { useAuth } from "@/lib/auth/auth-context";
 
-export function Sidebar() {
+export function Sidebar({
+  assetClasses,
+  segments = [],
+}: {
+  /** The live investment universe, for the Investment Universe dropdown. */
+  assetClasses: { code: string; name: string }[];
+  /** The universe's segments that are not classes on the register — Cash
+   *  Control today. Listed in the same dropdown, after the classes. */
+  segments?: { key: string; name: string }[];
+}) {
   const pathname = usePathname();
   const { can } = useAuth();
 
-  const sections = NAVIGATION.map((section) => ({
+  const navigation = buildNavigation(assetClasses, segments);
+  const sections = navigation.map((section) => ({
     ...section,
     items: section.items.filter((item) => can(item.permission)),
   })).filter((section) => section.items.length > 0);
 
   return (
-    <aside className="fixed top-0 bottom-0 left-0 w-[255px] overflow-auto px-3 py-4 text-[#dce9e7] bg-linear-to-b from-nav to-nav-deep max-lg:w-[210px]">
+    <aside className="fixed top-0 bottom-0 left-0 w-[255px] overflow-auto px-3 py-4 text-nav-text bg-linear-to-b from-nav to-nav-deep max-lg:w-[210px]">
       <Link href="/dashboard" className="block no-underline text-inherit">
         <div className="px-3 py-1.5">
-          <div className="font-extrabold text-xl tracking-[2px]">SALAAM</div>
-          <small className="block text-[#c7d1cf] text-[9px] tracking-[1.5px] font-medium mt-[3px]">
-            INVESTMENT BANK • FUND MANAGEMENT
+          <Image
+            src="/salaam-logo.png"
+            alt="Salaam Investment Bank"
+            width={400}
+            height={154}
+            className="h-9 w-auto rounded"
+            priority
+          />
+          <small className="block text-nav-muted text-[9px] tracking-[1.5px] font-medium mt-[6px]">
+            FUND MANAGEMENT
           </small>
         </div>
       </Link>
@@ -37,7 +55,7 @@ export function Sidebar() {
         ))}
 
         {sections.length === 0 ? (
-          <p className="px-3 mt-6 text-[11px] text-[#a9c2be] leading-relaxed">
+          <p className="px-3 mt-6 text-[11px] text-nav-muted leading-relaxed">
             Your account has no screens assigned yet. An administrator needs to give you a role —
             reload this page once that is done.
           </p>
@@ -46,6 +64,55 @@ export function Sidebar() {
     </aside>
   );
 }
+
+/**
+ * The phase pill's colour, grouping the guide's build order into bands the
+ * eye can scan: the foundations blue, the core build green, the operating
+ * cycle rose, reporting purple, and the dashboard that reads off all of it
+ * neutral. The pill itself names the phase — the colour only bands it.
+ */
+const PHASE_TONE: Record<string, string> = {
+  P1: "bg-[#2f6fd0]",
+  P2: "bg-[#1f8c5c]",
+  P3: "bg-[#1f8c5c]",
+  P4: "bg-[#1f8c5c]",
+  P5: "bg-[#c2407a]",
+  P6: "bg-[#c2407a]",
+  P7: "bg-[#6d55c4]",
+  P8: "bg-[#3c4a63]",
+};
+
+/**
+ * What a row is answerable to, at a glance: the regulation that drives it,
+ * and the phase of the guide's build order that delivers it. A row with
+ * neither is one of the firm's own screens, which the guide never listed —
+ * see config/navigation.ts.
+ */
+  // function NavBadges({ item }: { item: NavItem }) {
+  //   if (!item.cma && !item.phase) return null;
+  //   return (
+  //     <span className="ml-auto flex shrink-0 items-center gap-1">
+  //       {item.cma ? (
+  //         <span
+  //           className="rounded bg-[#b23a63] px-1 py-px text-[8px] font-semibold tracking-wide text-white"
+  //           title="Driven by a Capital Markets Authority regulation"                                      
+  //         >
+  //           CMA
+  //         </span>
+  //       ) : null}
+  //       {item.phase ? (
+  //         <span
+  //           className={`rounded px-1 py-px text-[8px] font-semibold tracking-wide text-white ${
+  //             PHASE_TONE[item.phase] ?? "bg-white/20"
+  //           }`}
+  //           title={`Phase ${item.phase.replace(/^P/, "")} of the guide's build order`}
+  //         >
+  //           {item.phase}
+  //         </span>
+  //       ) : null}
+  //     </span>
+  //   );
+  // }
 
 /** A nav row, with its own sub-dropdown when it has one — expanded by
  *  default whenever the current page is the item itself or one of its
@@ -56,13 +123,33 @@ function NavLink({ item, pathname }: { item: NavItem; pathname: string }) {
   const [openOverride, setOpenOverride] = useState<boolean | null>(null);
   const open = openOverride ?? (active || childActive);
 
+  // A screen the guide names that is not built yet: shown so the structure
+  // reads whole, but inert — a nav row that navigates to a 404 is worse than
+  // one that says plainly it is coming.
+  if (item.planned) {
+    return (
+      <span
+        className="nav-link opacity-40 cursor-default select-none"
+        aria-disabled
+        title={`Not built yet${item.phase ? ` — scheduled in ${item.phase}` : ""}`}
+      >
+        <span className="w-5 inline-block" aria-hidden>
+          {item.icon}
+        </span>
+        <span className="min-w-0 flex-1">{item.label}</span>
+        {/* <NavBadges item={item} /> */}
+      </span>
+    );
+  }
+
   if (!item.children?.length) {
     return (
       <Link href={item.href} className="nav-link no-underline" data-active={active}>
         <span className="w-5 inline-block" aria-hidden>
           {item.icon}
         </span>
-        {item.label}
+        <span className="min-w-0 flex-1">{item.label}</span>
+        {/* <NavBadges item={item} /> */}
       </Link>
     );
   }
@@ -78,7 +165,8 @@ function NavLink({ item, pathname }: { item: NavItem; pathname: string }) {
           <span className="w-5 inline-block" aria-hidden>
             {item.icon}
           </span>
-          {item.label}
+          <span className="min-w-0 flex-1">{item.label}</span>
+          {/* <NavBadges item={item} /> */}
         </Link>
         <button
           type="button"

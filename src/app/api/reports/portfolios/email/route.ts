@@ -1,38 +1,35 @@
-import { NextRequest, NextResponse } from "next/server";
-import { cookies } from "next/headers";
+import { NextResponse } from "next/server";
+import { BACKEND_URL, callBackend } from "@/lib/api/backend";
+import { BACKEND_ROUTES } from "@/lib/api/endpoints";
+import { getSession } from "@/lib/auth/session";
 
-// ASSUMPTION — flagged for review: this guesses at the backend's base URL and
-// how the session token is stored. Once I see src/lib/api/server.ts (which
-// getFromBackend presumably lives in), this should be rewritten to reuse
-// exactly the same base URL and auth-header logic that file already has,
-// rather than duplicating a guess here.
-const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:8080";
-
-export async function POST(request: NextRequest) {
-  const cookieStore = await cookies();
-  // ASSUMPTION: the bearer token is stored in a cookie named "token" or
-  // "session". Adjust this to match however your login flow actually stores
-  // it (see Session in types.ts — token, expires_at, user, permissions).
-  const token = cookieStore.get("token")?.value ?? cookieStore.get("session")?.value;
-
-  if (!token) {
-    return NextResponse.json({ message: "Not signed in" }, { status: 401 });
+// The signing panel actually calls this through /api/proxy/reports/portfolios/email;
+// this dedicated route exists for any caller that wants a JSON response shaped
+// by this app rather than passed through byte for byte.
+export async function POST(request: Request) {
+  const session = await getSession();
+  if (!session) {
+    return NextResponse.json({ message: "Not authenticated" }, { status: 401 });
   }
 
-  const body = await request.text();
+  const payload = await request.json();
 
-  const backendRes = await fetch(`${BACKEND_URL}/api/reports/portfolios/email`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-    },
-    body,
-  });
+  let result;
+  try {
+    result = await callBackend(BACKEND_ROUTES.reports.portfoliosEmail, {
+      method: "POST",
+      body: JSON.stringify(payload),
+      token: session.token,
+    });
+  } catch {
+    return NextResponse.json(
+      { message: `Cannot reach the fund management API at ${BACKEND_URL}. Is the Go service running?` },
+      { status: 502 },
+    );
+  }
 
-  const data = await backendRes.text();
-  return new NextResponse(data, {
-    status: backendRes.status,
-    headers: { "Content-Type": backendRes.headers.get("Content-Type") ?? "application/json" },
+  return new NextResponse(result.body, {
+    status: result.status,
+    headers: { "Content-Type": result.contentType },
   });
 }

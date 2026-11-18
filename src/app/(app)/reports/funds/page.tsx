@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Card } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
 import { ESignPanel } from "@/components/sign/esign-panel";
-import { ReportLetterhead } from "@/components/reports/report-letterhead";
+import { ReportFooter, ReportLetterhead } from "@/components/reports/report-letterhead";
 import { FundStatementView } from "@/components/reports/fund-statement-view";
 import { getFundStatementData } from "@/lib/reports/fund-statement";
 
@@ -20,7 +20,6 @@ export default async function FundReportPage({ searchParams }: FundReportPagePro
 
   return (
     <div id="print-area">
-      <div className="print-footer">Salaam Investment Bank</div>
       <div id={REPORT_TARGET_ID}>
         <ReportLetterhead
           reportTitle={clientId ? "Salaam Client Fund Holdings Report" : "Salaam Fund Holdings Report"}
@@ -34,6 +33,7 @@ export default async function FundReportPage({ searchParams }: FundReportPagePro
           }
         />
         <FundStatementView data={data} />
+        <ReportFooter />
       </div>
 
       <Card title="Authorize & Sign" className="mt-3.5">

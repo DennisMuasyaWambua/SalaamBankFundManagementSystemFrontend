@@ -3,6 +3,7 @@
 import { useCallback, useState } from "react";
 import { DataSourceNote } from "@/components/ui/feedback";
 import { PageHeader } from "@/components/ui/page-header";
+import { ReportLetterhead } from "@/components/reports/report-letterhead";
 import { getAccountingSummary } from "@/lib/api/accounting";
 import { formatKsh } from "@/lib/format";
 import type { AccountingSummary, LedgerAccount, TransactionType } from "@/lib/types";
@@ -13,12 +14,13 @@ import {
   PayablesPanel,
   ReceivablesPanel,
 } from "./billing-panels";
+import { DrilldownModal, Figure, useDrilldown } from "./drilldown";
+import { FundsLedgerPanel, TransactionLedgerPanel, type PortfolioOption } from "./funds-panels";
 import {
-  FundsLedgerPanel,
-  StatementsPanel,
-  TransactionLedgerPanel,
-  type PortfolioOption,
-} from "./funds-panels";
+  ClientStatementsPanel,
+  ComparisonPanel,
+  FirmStatementPanel,
+} from "./period-panels";
 import { AccountingReconciliationPanel, InvestmentAccountingPanel } from "./investment-panels";
 import {
   BalanceSheetPanel,
@@ -38,10 +40,12 @@ const TABS = [
   { key: "payables", label: "Payables" },
   { key: "journals", label: "Journal Entries" },
   { key: "statements", label: "Client Statements" },
+  { key: "sibk", label: "SIBK Statement" },
   { key: "investments", label: "Investment Accounting" },
   { key: "recon", label: "Reconciliation" },
   { key: "gl", label: "General Ledger" },
   { key: "pl", label: "P&L" },
+  { key: "comparison", label: "Comparison" },
   { key: "tb", label: "Trial Balance" },
   { key: "bs", label: "Balance Sheet" },
   { key: "coa", label: "Chart of Accounts" },
@@ -86,6 +90,8 @@ export function AccountingWorkspace({
     setModalOpen(true);
   }
 
+  const activeLabel = TABS.find((item) => item.key === tab)?.label ?? "Accounting";
+
   return (
     <>
       <PageHeader
@@ -113,17 +119,31 @@ export function AccountingWorkspace({
         ))}
       </div>
 
-      {summary ? <KpiStrip summary={summary} /> : null}
+      {/*
+        Every panel's own "PDF / Print" button is a plain window.print() —
+        the print stylesheet (globals.css) hides everything on the page
+        except #print-area, so without this wrapper a printed accounting
+        panel came out entirely blank. The letterhead is screen-hidden and
+        print-only, the same way every other report in the app carries the
+        firm's mark into its PDF; see ReportLetterhead.
+      */}
+      <div id="print-area">
+        <div className="hidden print:block">
+          <ReportLetterhead reportTitle={`Accounting — ${activeLabel}`} />
+        </div>
 
-      <PanelForTab
-        key={`${tab}-${revision}`}
-        tab={tab}
-        portfolios={portfolios}
-        accounts={accounts}
-        onChanged={refresh}
-        onCapture={openCapture}
-        onOpenTab={setTab}
-      />
+        {summary ? <KpiStrip summary={summary} /> : null}
+
+        <PanelForTab
+          key={`${tab}-${revision}`}
+          tab={tab}
+          portfolios={portfolios}
+          accounts={accounts}
+          onChanged={refresh}
+          onCapture={openCapture}
+          onOpenTab={setTab}
+        />
+      </div>
 
       <TransactionModal
         key={modalType ?? "capture"}
@@ -169,7 +189,13 @@ function PanelForTab({
     case "funds":
       return <FundsLedgerPanel portfolios={portfolios} />;
     case "transactions":
-      return <TransactionLedgerPanel portfolios={portfolios} onChanged={onChanged} />;
+      return (
+        <TransactionLedgerPanel
+          portfolios={portfolios}
+          accounts={accounts}
+          onChanged={onChanged}
+        />
+      );
     case "banking":
       return <BankingPanel onDeposit={() => onCapture("JOURNAL")} />;
     case "receivables":
@@ -177,9 +203,20 @@ function PanelForTab({
     case "payables":
       return <PayablesPanel accounts={accounts} />;
     case "journals":
-      return <JournalEntriesPanel accounts={accounts} onAddJournal={() => onCapture("JOURNAL")} />;
+      return (
+        <JournalEntriesPanel
+          accounts={accounts}
+          portfolios={portfolios}
+          onAddJournal={() => onCapture("JOURNAL")}
+          onChanged={onChanged}
+        />
+      );
     case "statements":
-      return <StatementsPanel portfolios={portfolios} />;
+      return <ClientStatementsPanel portfolios={portfolios} />;
+    case "sibk":
+      return <FirmStatementPanel />;
+    case "comparison":
+      return <ComparisonPanel />;
     case "investments":
       return <InvestmentAccountingPanel />;
     case "recon":
@@ -199,30 +236,58 @@ function PanelForTab({
   }
 }
 
+/**
+ * The hub's running totals. Each is the whole book from inception, so each
+ * opens every posting of its own kind — except client funds, which is the
+ * net of all of them and so names no single movement to drill into.
+ */
 function KpiStrip({ summary }: { summary: AccountingSummary }) {
-  const chips: Array<[string, string]> = [
-    ["Client funds", formatKsh(summary.client_funds)],
-    ["Receipts", formatKsh(summary.receipts)],
-    ["Investments", formatKsh(summary.investments)],
-    ["Profit allocated", formatKsh(summary.profit_allocated)],
-    ["Fees", formatKsh(summary.fees)],
-    ["Withdrawals", formatKsh(summary.withdrawals)],
+  const drilldown = useDrilldown();
+
+  const chips: Array<{ label: string; value: number; type?: string }> = [
+    { label: "Client funds", value: summary.client_funds },
+    { label: "Receipts", value: summary.receipts, type: "RECEIPT" },
+    { label: "Investments", value: summary.investments, type: "INVESTMENT" },
+    { label: "Profit allocated", value: summary.profit_allocated, type: "PROFIT" },
+    { label: "Fees", value: summary.fees, type: "FEE" },
+    { label: "Withdrawals", value: summary.withdrawals, type: "WITHDRAWAL" },
   ];
 
   return (
-    <div className="flex gap-2 flex-wrap mb-3.5">
-      {chips.map(([label, value]) => (
-        <div key={label} className="border border-line bg-[#fafcfc] rounded-lg px-3 py-2">
-          <span className="muted">{label}</span>
-          <b className="block text-[15px]">{value}</b>
+    <>
+      <div className="flex gap-2 flex-wrap mb-3.5">
+        {chips.map((chip) => (
+          <div key={chip.label} className="border border-line bg-[#fafcfc] rounded-lg px-3 py-2">
+            <span className="muted">{chip.label}</span>
+            <b className="block text-[15px]">
+              <Figure
+                value={chip.value}
+                format={formatKsh}
+                onOpen={
+                  chip.type
+                    ? () =>
+                        drilldown.open({
+                          title: chip.label,
+                          caption: `Every ${chip.label.toLowerCase()} posting on the book, coming to ${formatKsh(
+                            chip.value,
+                          )}.`,
+                          params: { type: chip.type },
+                        })
+                    : undefined
+                }
+              />
+            </b>
+          </div>
+        ))}
+        <div className="border border-line bg-[#fafcfc] rounded-lg px-3 py-2">
+          <span className="muted">Awaiting posting</span>
+          <b className={`block text-[15px] ${summary.pending_transactions > 0 ? "text-warn" : ""}`}>
+            {summary.pending_transactions}
+          </b>
         </div>
-      ))}
-      <div className="border border-line bg-[#fafcfc] rounded-lg px-3 py-2">
-        <span className="muted">Awaiting posting</span>
-        <b className={`block text-[15px] ${summary.pending_transactions > 0 ? "text-warn" : ""}`}>
-          {summary.pending_transactions}
-        </b>
       </div>
-    </div>
+
+      <DrilldownModal request={drilldown.request} onClose={drilldown.close} />
+    </>
   );
 }

@@ -88,11 +88,23 @@ export function Formula({ children }: { children: ReactNode }) {
   );
 }
 
-export function MetricLine({ label, value }: { label: ReactNode; value: ReactNode }) {
+/**
+ * A label and its figure, the figure on the right. Only a total is bold: a
+ * page where every line is emphasised is a page where nothing is.
+ */
+export function MetricLine({
+  label,
+  value,
+  total = false,
+}: {
+  label: ReactNode;
+  value: ReactNode;
+  total?: boolean;
+}) {
   return (
     <div className="flex justify-between gap-3 py-2 border-b border-[#edf1f3] last:border-b-0">
-      <span>{label}</span>
-      <b>{value}</b>
+      <span className={total ? "font-semibold" : ""}>{label}</span>
+      <span className={`text-right ${total ? "font-semibold" : ""}`}>{value}</span>
     </div>
   );
 }

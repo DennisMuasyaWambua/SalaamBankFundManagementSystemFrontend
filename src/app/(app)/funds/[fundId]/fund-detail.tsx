@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { Fragment, useState } from "react";
+import { Money } from "@/components/currency/currency-switcher";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
 import { Field, FormError, FormGrid, FormSuccess, Input, Select } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
@@ -224,7 +225,7 @@ export function FundDetail({
       <Grid cols={4}>
         <KpiCard
           label="AUM"
-          value={formatMoney(fund.aum, currency)}
+          value={<Money kes={fund.aum_usd} />}
           hint={fund.last_valuation_on ? `As at ${formatDate(fund.last_valuation_on)}` : "Never valued"}
         />
         <KpiCard label="Participants" value={fund.participant_count} hint={fund.fund_type.toLowerCase()} />

@@ -10,6 +10,7 @@ import { DataTable, type Column } from "@/components/ui/table";
 import {
   createBill,
   createInvoice,
+  deleteTransaction,
   getBankMovements,
   getBillingOverview,
   listBills,
@@ -18,6 +19,7 @@ import {
   payBill,
   postTransaction,
   receiveInvoicePayment,
+  reverseTransaction,
 } from "@/lib/api/accounting";
 import { PERMISSIONS } from "@/lib/api/endpoints";
 import { ApiError } from "@/lib/api/http";
@@ -32,10 +34,13 @@ import type {
   LedgerAccount,
   TransactionSummary,
 } from "@/lib/types";
+import { DrilldownModal, Figure, useDrilldown } from "./drilldown";
 import { ExportBar, MetricLine, Panel } from "./panel-shell";
+import type { PortfolioOption } from "./portfolio-option";
+import { TransactionModal } from "./transaction-modal";
 import { usePanelData } from "./use-panel-data";
 
-const CURRENCIES = ["KES", "USD", "GBP", "EUR"];
+const CURRENCIES = ["USD", "KES", "GBP", "EUR"];
 
 function balance(row: { amount: number; paid: number }): number {
   return Math.max(0, row.amount - row.paid);
@@ -43,7 +48,7 @@ function balance(row: { amount: number; paid: number }): number {
 
 /** The document currency is only annotated when it is not the base currency. */
 function amountLabel(value: number, currency: string): string {
-  return currency && currency !== "KES" ? `${formatNumber(value)} ${currency}` : formatKsh(value);
+  return currency && currency !== "USD" ? `${formatNumber(value)} ${currency}` : formatKsh(value);
 }
 
 function accountLabel(accounts: LedgerAccount[], code: string): string {
@@ -173,6 +178,16 @@ export function AccountingOverviewPanel({
 export function BankingPanel({ onDeposit }: { onDeposit: () => void }) {
   const load = useCallback(() => getBankMovements(), []);
   const state = usePanelData<BankMovement[]>(load);
+  const drilldown = useDrilldown();
+
+  const openMovement = (row: BankMovement, label: string, value: number) =>
+    drilldown.open({
+      title: `${label} — ${row.account}`,
+      caption: `Posted on ${formatDate(row.date)} as entry ${row.entry_no}, coming to ${formatKsh(
+        value,
+      )}.`,
+      params: { account: row.account, from: row.date, to: row.date },
+    });
 
   const columns: Column<BankMovement>[] = [
     { header: "Date", cell: (row) => formatDate(row.date) },
@@ -180,16 +195,37 @@ export function BankingPanel({ onDeposit }: { onDeposit: () => void }) {
     { header: "Account", cell: (row) => row.account },
     { header: "Description", cell: (row) => row.narrative || "—" },
     { header: "CCY", cell: (row) => row.currency },
-    { header: "Money In", align: "right", cell: (row) => (row.money_in ? formatKsh(row.money_in) : "—") },
-    { header: "Money Out", align: "right", cell: (row) => (row.money_out ? formatKsh(row.money_out) : "—") },
+    {
+      header: "Money In",
+      align: "right",
+      cell: (row) => (
+        <Figure
+          value={row.money_in}
+          format={formatKsh}
+          onOpen={() => openMovement(row, "Money in", row.money_in)}
+        />
+      ),
+    },
+    {
+      header: "Money Out",
+      align: "right",
+      cell: (row) => (
+        <Figure
+          value={row.money_out}
+          format={formatKsh}
+          onOpen={() => openMovement(row, "Money out", row.money_out)}
+        />
+      ),
+    },
   ];
 
   return (
-    <Panel
-      title="Banking & custodian movements"
-      description="Every posting against a cash account, presented the way a bank statement reads."
-      state={state}
-      actions={
+    <>
+      <Panel
+        title="Banking & custodian movements"
+        description="Every posting against a cash account, presented the way a bank statement reads."
+        state={state}
+        actions={
         <>
           <button type="button" className="btn-secondary" onClick={onDeposit}>
             ＋ Record Deposit
@@ -214,15 +250,18 @@ export function BankingPanel({ onDeposit }: { onDeposit: () => void }) {
         </>
       }
     >
-      {(rows) => (
-        <DataTable
-          columns={columns}
-          rows={rows}
-          rowKey={(row, index) => `${row.entry_no}-${index}`}
-          empty="No cash movements yet."
-        />
-      )}
-    </Panel>
+        {(rows) => (
+          <DataTable
+            columns={columns}
+            rows={rows}
+            rowKey={(row, index) => `${row.entry_no}-${index}`}
+            empty="No cash movements yet."
+          />
+        )}
+      </Panel>
+
+      <DrilldownModal request={drilldown.request} onClose={drilldown.close} />
+    </>
   );
 }
 
@@ -452,65 +491,228 @@ export function PayablesPanel({ accounts }: { accounts: LedgerAccount[] }) {
 
 export function JournalEntriesPanel({
   accounts,
+  portfolios,
   onAddJournal,
+  onChanged,
 }: {
   accounts: LedgerAccount[];
+  /** The capture form needs them; a house journal names none. */
+  portfolios: PortfolioOption[];
   onAddJournal: () => void;
+  onChanged: () => void;
 }) {
-  const { can } = useAuth();
+  const { can, user } = useAuth();
   const canPost = can(PERMISSIONS.accountingPost);
+  const canWrite = can(PERMISSIONS.accountingWrite);
   const load = useCallback(() => listTransactions({ type: "JOURNAL" }), []);
   const state = usePanelData<TransactionSummary[]>(load);
-  const [posting, setPosting] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<TransactionSummary | null>(null);
+  const [deleting, setDeleting] = useState<TransactionSummary[]>([]);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const drilldown = useDrilldown();
 
-  async function post(id: string) {
+  const rows = state.data ?? [];
+
+  /**
+   * Only a pending entry the caller raised can be edited or deleted: once a
+   * checker posts it, it is in the ledger, and the ledger is corrected by
+   * reversal rather than rewritten.
+   */
+  const amendable = (row: TransactionSummary) =>
+    row.status === "PENDING" && row.maker_id === user.id && canWrite;
+
+  const chosen = rows.filter((row) => selected.has(row.id));
+  const chosenAmendable = chosen.filter(amendable);
+
+  function toggle(id: string) {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  }
+
+  async function run(action: () => Promise<unknown>, id: string, failure: string) {
     setError(null);
-    setPosting(id);
+    setBusy(id);
     try {
-      await postTransaction(id);
+      await action();
       state.reload();
+      onChanged();
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : "Could not post the journal");
+      setError(cause instanceof ApiError ? cause.message : failure);
     } finally {
-      setPosting(null);
+      setBusy(null);
     }
   }
 
+  /** Deletes one at a time, so one refusal does not hide the rest. */
+  async function deleteChosen(targets: TransactionSummary[]) {
+    setError(null);
+    setBusy("bulk");
+    const refused: string[] = [];
+    for (const target of targets) {
+      try {
+        await deleteTransaction(target.id);
+      } catch (cause) {
+        refused.push(
+          `${target.reference}: ${cause instanceof ApiError ? cause.message : "could not be deleted"}`,
+        );
+      }
+    }
+    setSelected(new Set());
+    setBusy(null);
+    if (refused.length > 0) setError(refused.join(" · "));
+    state.reload();
+    onChanged();
+  }
+
+  const allAmendable = rows.filter(amendable);
+  const allChosen = allAmendable.length > 0 && allAmendable.every((row) => selected.has(row.id));
+
   const columns: Column<TransactionSummary>[] = [
+    {
+      // Only what can actually be acted on is selectable; a checkbox that
+      // selects a posted entry would promise an action that does not exist.
+      header: "",
+      cell: (row) =>
+        amendable(row) ? (
+          <input
+            type="checkbox"
+            aria-label={`Select ${row.reference}`}
+            checked={selected.has(row.id)}
+            onChange={() => toggle(row.id)}
+          />
+        ) : (
+          <span className="muted" title="Posted entries cannot be edited or deleted">
+            —
+          </span>
+        ),
+    },
     { header: "Journal", cell: (row) => row.reference },
     { header: "Date", cell: (row) => formatDate(row.txn_date) },
     { header: "Narration", cell: (row) => row.narration || "—" },
     { header: "Debit", cell: (row) => accountLabel(accounts, row.debit_account) },
     { header: "Credit", cell: (row) => accountLabel(accounts, row.credit_account) },
-    { header: "Amount", align: "right", cell: (row) => formatKsh(row.base_amount) },
+    {
+      header: "Amount",
+      align: "right",
+      cell: (row) => (
+        <Figure
+          value={row.amount}
+          format={(value) => amountLabel(value, row.currency)}
+          onOpen={
+            // A pending capture has not been written to the journal yet, so
+            // there is nothing behind it to show until a checker posts it.
+            row.status === "PENDING"
+              ? undefined
+              : () =>
+                  drilldown.open({
+                    title: `${row.reference} — journal`,
+                    caption: `Both legs of this entry, posted on ${formatDate(row.txn_date)}.`,
+                    params: { from: row.txn_date, to: row.txn_date, type: "JOURNAL" },
+                  })
+          }
+        />
+      ),
+    },
     { header: "Prepared", cell: (row) => row.maker_name || "—" },
     { header: "Status", cell: (row) => <StatusPill status={row.status} /> },
     {
       header: "Action",
-      cell: (row) =>
-        row.status === "PENDING" ? (
-          <button
-            type="button"
-            className="btn-secondary !py-1 !px-2"
-            disabled={!canPost || posting === row.id}
-            title={canPost ? undefined : `Requires the ${PERMISSIONS.accountingPost} permission`}
-            onClick={() => post(row.id)}
-          >
-            {posting === row.id ? "Posting…" : "Post"}
-          </button>
-        ) : (
-          "—"
-        ),
+      cell: (row) => <JournalActions row={row} />,
     },
   ];
 
+  /**
+   * What can be done to an entry depends entirely on whether it has reached
+   * the ledger. Before posting it is the maker's own draft — theirs to
+   * correct or discard. After posting it is history, and the only correction
+   * is a reversal, which leaves both entries on record.
+   */
+  function JournalActions({ row }: { row: TransactionSummary }) {
+    const working = busy === row.id;
+    const posted = row.status === "POSTED";
+    const ownCapture = row.maker_id === user.id;
+
+    // Why an entry cannot be amended, stated on the button rather than left
+    // for the reader to infer from a row of dashes.
+    const blocked = posted
+      ? "This entry is posted to the ledger. Reverse it instead — a posted entry is never edited or deleted."
+      : row.status === "REVERSED"
+        ? "This entry has been reversed"
+        : !canWrite
+          ? `Requires the ${PERMISSIONS.accountingWrite} permission`
+          : !ownCapture
+            ? "Only whoever captured this entry can amend it"
+            : undefined;
+
+    return (
+      <div className="flex gap-1 justify-end">
+        <button
+          type="button"
+          className="btn-secondary !py-1 !px-2"
+          disabled={blocked !== undefined || working}
+          title={blocked ?? "Correct this entry before a checker posts it"}
+          onClick={() => setEditing(row)}
+        >
+          Edit
+        </button>
+        <button
+          type="button"
+          className="btn-secondary !py-1 !px-2"
+          disabled={blocked !== undefined || working}
+          title={blocked ?? "Discard this entry — it has not reached the ledger"}
+          onClick={() => setDeleting([row])}
+        >
+          Delete
+        </button>
+        {posted ? (
+          <button
+            type="button"
+            className="btn-secondary !py-1 !px-2"
+            disabled={!canPost || working || row.reversal_of_id !== null}
+            title={
+              canPost
+                ? "Back this entry out with a linked contra entry — the correction a posted journal takes"
+                : `Requires the ${PERMISSIONS.accountingPost} permission`
+            }
+            onClick={() =>
+              run(() => reverseTransaction(row.id), row.id, "Could not reverse the journal")
+            }
+          >
+            {working ? "Reversing…" : "Reverse"}
+          </button>
+        ) : row.status === "PENDING" ? (
+          <button
+            type="button"
+            className="btn-secondary !py-1 !px-2"
+            disabled={!canPost || ownCapture || working}
+            title={
+              !canPost
+                ? `Requires the ${PERMISSIONS.accountingPost} permission`
+                : ownCapture
+                  ? "You captured this entry, so you cannot post it"
+                  : undefined
+            }
+            onClick={() => run(() => postTransaction(row.id), row.id, "Could not post the journal")}
+          >
+            {working ? "Posting…" : "Post"}
+          </button>
+        ) : null}
+      </div>
+    );
+  }
+
   return (
-    <Panel
-      title="Journal entries"
-      description="Manual adjustments and accruals. A maker captures the entry; a different person posts it to the ledger."
-      state={state}
-      actions={
+    <>
+      <Panel
+        title="Journal entries"
+        description="Manual adjustments and accruals. A maker captures the entry and may correct or discard it until a different person posts it to the ledger; after that it can only be reversed."
+        state={state}
+        actions={
         <>
           <button type="button" className="btn-primary" onClick={onAddJournal}>
             ＋ New Journal
@@ -536,13 +738,144 @@ export function JournalEntriesPanel({
         </>
       }
     >
-      {(rows) => (
-        <>
-          <FormError message={error} />
-          <DataTable columns={columns} rows={rows} rowKey={(row) => row.id} empty="No journal entries yet." />
-        </>
-      )}
-    </Panel>
+        {(entries) => (
+          <>
+            <FormError message={error} />
+
+            {/*
+              The bar appears only once something is selected, so the table
+              reads normally until there is a bulk action to take. Editing is
+              per-entry by nature — each has its own accounts and amount — so
+              it opens the one selected rather than pretending to amend many.
+            */}
+            {chosen.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-2 mb-3 rounded-lg border border-line bg-[#fafcfc] px-3 py-2">
+                <span className="font-semibold">
+                  {chosen.length} selected
+                  {chosen.length !== chosenAmendable.length
+                    ? ` · ${chosenAmendable.length} can be amended`
+                    : ""}
+                </span>
+                <span className="flex-1" />
+                <button
+                  type="button"
+                  className="btn-secondary !py-1 !px-2"
+                  disabled={chosenAmendable.length !== 1 || busy !== null}
+                  title={
+                    chosenAmendable.length === 1
+                      ? "Edit the selected entry"
+                      : "Select exactly one entry to edit — an entry's accounts and amount are its own"
+                  }
+                  onClick={() => setEditing(chosenAmendable[0])}
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  className="btn-danger !py-1 !px-2"
+                  disabled={chosenAmendable.length === 0 || busy !== null}
+                  title={
+                    chosenAmendable.length > 0
+                      ? "Discard the selected entries"
+                      : "None of the selected entries can be deleted"
+                  }
+                  onClick={() => setDeleting(chosenAmendable)}
+                >
+                  {busy === "bulk" ? "Deleting…" : `Delete ${chosenAmendable.length}`}
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary !py-1 !px-2"
+                  onClick={() => setSelected(new Set())}
+                >
+                  Clear
+                </button>
+              </div>
+            ) : null}
+
+            {allAmendable.length > 0 ? (
+              <label className="muted flex items-center gap-2 mb-2 no-print">
+                <input
+                  type="checkbox"
+                  checked={allChosen}
+                  onChange={() =>
+                    setSelected(allChosen ? new Set() : new Set(allAmendable.map((row) => row.id)))
+                  }
+                />
+                Select all {allAmendable.length} entr{allAmendable.length === 1 ? "y" : "ies"} you
+                can amend
+              </label>
+            ) : null}
+
+            <DataTable
+              columns={columns}
+              rows={entries}
+              rowKey={(row) => row.id}
+              empty="No journal entries yet."
+            />
+          </>
+        )}
+      </Panel>
+
+      <DrilldownModal request={drilldown.request} onClose={drilldown.close} />
+
+      {/* Keyed on the row so opening a different entry reseeds the form. */}
+      <TransactionModal
+        key={editing?.id ?? "none"}
+        open={editing !== null}
+        editing={editing}
+        initialType="JOURNAL"
+        portfolios={portfolios}
+        accounts={accounts}
+        onClose={() => setEditing(null)}
+        onSaved={() => {
+          setEditing(null);
+          state.reload();
+          onChanged();
+        }}
+      />
+
+      <Modal
+        open={deleting.length > 0}
+        onClose={() => setDeleting([])}
+        title={
+          deleting.length === 1
+            ? `Delete ${deleting[0].reference}?`
+            : `Delete ${deleting.length} journal entries?`
+        }
+        description="None of these have been posted, so discarding them leaves no trace in the ledger. The audit trail keeps a record that each was raised and discarded."
+        footer={
+          <>
+            <button type="button" className="btn-secondary" onClick={() => setDeleting([])}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn-danger"
+              disabled={busy !== null}
+              onClick={() => {
+                const targets = deleting;
+                setDeleting([]);
+                void deleteChosen(targets);
+              }}
+            >
+              {deleting.length === 1 ? "Delete entry" : `Delete ${deleting.length} entries`}
+            </button>
+          </>
+        }
+      >
+        <ul className="m-0 pl-4">
+          {deleting.map((entry) => (
+            <li key={entry.id}>
+              <b>{entry.reference}</b> · {amountLabel(entry.amount, entry.currency)} · Dr{" "}
+              {accountLabel(accounts, entry.debit_account)} / Cr{" "}
+              {accountLabel(accounts, entry.credit_account)}
+              {entry.narration ? ` — ${entry.narration}` : ""}
+            </li>
+          ))}
+        </ul>
+      </Modal>
+    </>
   );
 }
 
@@ -577,7 +910,7 @@ function InvoiceModal({
   const [customer, setCustomer] = useState("");
   const [kind, setKind] = useState("");
   const [income, setIncome] = useState(incomeAccounts[0]?.code ?? "");
-  const [currency, setCurrency] = useState("KES");
+  const [currency, setCurrency] = useState("USD");
   const [amount, setAmount] = useState("");
   const [dueDate, setDueDate] = useState("");
   const [description, setDescription] = useState("");
@@ -690,7 +1023,7 @@ function BillModal({
   const [supplier, setSupplier] = useState("");
   const [category, setCategory] = useState("");
   const [expense, setExpense] = useState(expenseAccounts[0]?.code ?? "");
-  const [currency, setCurrency] = useState("KES");
+  const [currency, setCurrency] = useState("USD");
   const [amount, setAmount] = useState("");
   const [dueDate, setDueDate] = useState("");
   const [description, setDescription] = useState("");

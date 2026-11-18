@@ -1,31 +1,28 @@
 import type { Metadata } from "next";
-import { Card, Grid, KpiCard } from "@/components/ui/card";
-import { DataSourceNote } from "@/components/ui/feedback";
+import { ExpectedIncomeCalendar } from "@/components/accounting/expected-income-calendar";
+import { ApiErrorPanel, DataSourceNote } from "@/components/ui/feedback";
 import { ReportLink } from "@/components/ui/gated";
 import { PageHeader } from "@/components/ui/page-header";
-import { DataTable, type Column } from "@/components/ui/table";
-import { MATURITIES, type DemoMaturity } from "@/lib/demo/operations";
+import { BACKEND_ROUTES } from "@/lib/api/endpoints";
+import { getFromBackend } from "@/lib/api/server";
+import type { ExpectedIncomeCalendar as Calendar } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Maturity & Liquidity | Salaam Fund Management" };
 
-const columns: Column<DemoMaturity>[] = [
-  { header: "Investment", cell: (row) => row.investment },
-  { header: "Type", cell: (row) => row.type },
-  { header: "Portfolio", cell: (row) => row.portfolio },
-  { header: "Amount", cell: (row) => row.amount, align: "right" },
-  { header: "Maturity", cell: (row) => row.maturity },
-  { header: "Expected Proceeds", cell: (row) => row.expectedProceeds, align: "right" },
-  {
-    header: "Decision",
-    cell: () => (
-      <button type="button" className="btn-secondary" disabled>
-        Rollover / Redeem
-      </button>
-    ),
-  },
-];
+/**
+ * When the capital itself comes back, as against the profit it earns on the
+ * way — which is the same register read the other way round, on Income &
+ * Corporate Actions.
+ *
+ * A financing facility is deliberately absent: it amortises, so its capital
+ * comes back inside the repayments on that other screen rather than at a
+ * maturity of its own, and listing it in both places would count it twice.
+ */
+export default async function MaturityPage() {
+  const { data, error, forbidden } = await getFromBackend<Calendar>(
+    BACKEND_ROUTES.ledger.expectedIncome("event_type=MATURITY"),
+  );
 
-export default function MaturityPage() {
   return (
     <>
       <PageHeader
@@ -33,21 +30,29 @@ export default function MaturityPage() {
         description="Forward-looking view of redemptions, rollovers and cash requirements."
         actions={
           <>
-            <DataSourceNote endpoint="GET /api/maturities" />
+            <DataSourceNote live endpoint="GET /api/ledger/expected-income" />
             <ReportLink kind="maturity" label="Export Maturity Ladder" />
           </>
         }
       />
 
-      <Grid cols={3}>
-        <KpiCard label="0–30 Days" value="KSh 420M" />
-        <KpiCard label="31–90 Days" value="KSh 680M" />
-        <KpiCard label="90+ Days" value="KSh 1.82B" />
-      </Grid>
+      {data ? (
+        <ExpectedIncomeCalendar
+          calendar={data}
+          noun="maturity"
+          empty="Nothing matures on the current forecast. Rebuild it if placements have been raised since it last ran."
+        />
+      ) : (
+        <ApiErrorPanel error={error ?? "No maturities"} forbidden={forbidden} />
+      )}
 
-      <Card className="mt-3.5">
-        <DataTable columns={columns} rows={MATURITIES} rowKey={(row) => row.investment} />
-      </Card>
+      <p className="muted mt-3.5 mb-0">
+        Each maturity is the placement&rsquo;s own capital falling due on its own maturity date —
+        a deposit&rsquo;s principal, a sukuk&rsquo;s face value — carried at what comes back rather
+        than at a market price. A row still showing after its date is capital that has not been
+        redeemed or rolled: the forecast keeps it in view rather than letting it drop off the
+        calendar.
+      </p>
     </>
   );
 }

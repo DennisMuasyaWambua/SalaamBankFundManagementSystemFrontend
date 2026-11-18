@@ -2,10 +2,11 @@
 
 import { useRouter } from "next/navigation";
 import { useMemo } from "react";
+import { Money } from "@/components/currency/currency-switcher";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
 import { Pill, StatusPill } from "@/components/ui/pill";
 import { DataTable, type Column } from "@/components/ui/table";
-import { formatDate, formatKsh, formatMoney } from "@/lib/format";
+import { formatDate } from "@/lib/format";
 import type { FundView } from "@/lib/types";
 import { NewFundModal } from "./new-fund-modal";
 
@@ -14,7 +15,7 @@ export function FundRegister({ funds }: { funds: FundView[] }) {
 
   const totals = useMemo(
     () => ({
-      aum: funds.reduce((sum, fund) => sum + fund.aum, 0),
+      aum: funds.reduce((sum, fund) => sum + fund.aum_usd, 0),
       active: funds.filter((fund) => fund.status === "ACTIVE").length,
       participants: funds.reduce((sum, fund) => sum + fund.participant_count, 0),
       breaches: funds.reduce(
@@ -38,7 +39,7 @@ export function FundRegister({ funds }: { funds: FundView[] }) {
     { header: "Type", cell: (row) => row.fund_type.toLowerCase() },
     { header: "Status", cell: (row) => <StatusPill status={row.status} /> },
     { header: "Participants", align: "right", cell: (row) => row.participant_count },
-    { header: "AUM", align: "right", cell: (row) => formatMoney(row.aum, row.base_currency) },
+    { header: "AUM", align: "right", cell: (row) => <Money kes={row.aum_usd} /> },
     {
       header: "Last valued",
       cell: (row) => (row.last_valuation_on ? formatDate(row.last_valuation_on) : "Never"),
@@ -62,7 +63,7 @@ export function FundRegister({ funds }: { funds: FundView[] }) {
     <>
       <Grid cols={4}>
         <KpiCard label="Funds" value={funds.length} hint={`${totals.active} active`} />
-        <KpiCard label="Total AUM" value={formatKsh(totals.aum)} hint="From the last final valuation of each" />
+        <KpiCard label="Total AUM" value={<Money kes={totals.aum} />} hint="From the last final valuation of each" />
         <KpiCard label="Participating clients" value={totals.participants} />
         <KpiCard
           label="Classes outside their band"

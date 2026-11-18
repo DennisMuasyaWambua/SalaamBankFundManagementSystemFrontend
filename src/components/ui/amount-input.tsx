@@ -44,18 +44,22 @@ export function AmountInput({
   const ref = useRef<HTMLInputElement>(null);
   // Set on a keystroke, consumed once the re-render with the newly grouped
   // display has happened — the cursor cannot be placed against text that
-  // has not been drawn yet.
-  const pendingDigitsBeforeCursor = useRef<number | null>(null);
+  // has not been drawn yet. Counts digits *and* the decimal point, not just
+  // digits — otherwise a cursor sitting right after "." (with no digits of
+  // its own) restores to the same spot as one sitting right before it, so
+  // every digit typed after the point lands before it instead ("0.31"
+  // scrambles into "031.").
+  const pendingSignificantBeforeCursor = useRef<number | null>(null);
 
   const formatted = groupThousands(value);
 
   useLayoutEffect(() => {
-    const target = pendingDigitsBeforeCursor.current;
+    const target = pendingSignificantBeforeCursor.current;
     if (target === null) return;
-    pendingDigitsBeforeCursor.current = null;
+    pendingSignificantBeforeCursor.current = null;
     const el = ref.current;
     if (!el) return;
-    const position = positionAfterDigits(formatted, target);
+    const position = positionAfterSignificant(formatted, target);
     el.setSelectionRange(position, position);
   }, [formatted]);
 
@@ -63,7 +67,7 @@ export function AmountInput({
     const el = event.target;
     const displayed = el.value;
     const cursor = el.selectionStart ?? displayed.length;
-    pendingDigitsBeforeCursor.current = countDigits(displayed, cursor);
+    pendingSignificantBeforeCursor.current = countSignificant(displayed, cursor);
 
     // The caller only ever reads event.target.value, so the raw digits are
     // written back into the same event before it is handed on: everything
@@ -119,22 +123,24 @@ function groupThousands(raw: string): string {
   return (negative ? "-" : "") + grouped + fracPart;
 }
 
-function countDigits(text: string, upTo: number): number {
+/** Digits and the decimal point both count — the point is a typed character
+ * the cursor can sit after just as much as any digit. */
+function countSignificant(text: string, upTo: number): number {
   let count = 0;
   for (let i = 0; i < upTo && i < text.length; i++) {
-    if (text[i] >= "0" && text[i] <= "9") count++;
+    if ((text[i] >= "0" && text[i] <= "9") || text[i] === ".") count++;
   }
   return count;
 }
 
-/** Where the cursor lands once `digitTarget` digits precede it. */
-function positionAfterDigits(text: string, digitTarget: number): number {
-  if (digitTarget <= 0) return text.startsWith("-") ? 1 : 0;
+/** Where the cursor lands once `target` digits-or-the-point precede it. */
+function positionAfterSignificant(text: string, target: number): number {
+  if (target <= 0) return text.startsWith("-") ? 1 : 0;
   let count = 0;
   for (let i = 0; i < text.length; i++) {
-    if (text[i] >= "0" && text[i] <= "9") {
+    if ((text[i] >= "0" && text[i] <= "9") || text[i] === ".") {
       count++;
-      if (count === digitTarget) return i + 1;
+      if (count === target) return i + 1;
     }
   }
   return text.length;

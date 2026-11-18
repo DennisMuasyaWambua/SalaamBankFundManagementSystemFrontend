@@ -2,11 +2,14 @@
 
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
+import { Money } from "@/components/currency/currency-switcher";
+import { useCurrency } from "@/components/currency/currency-context";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
 import { Field, FormError, FormGrid, FormSuccess, Input, Select, Textarea } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
 import { Pill } from "@/components/ui/pill";
 import { DataTable, type Column } from "@/components/ui/table";
+import { slugForAssetClassCode } from "@/config/asset-classes";
 import { PERMISSIONS } from "@/lib/api/endpoints";
 import { createAssetClass, updateAssetClass } from "@/lib/api/funds";
 import { ApiError } from "@/lib/api/http";
@@ -27,6 +30,7 @@ export function AssetClassRegister({
 }) {
   const router = useRouter();
   const { can } = useAuth();
+  const { currency } = useCurrency();
   const [editing, setEditing] = useState<AssetClass | "new" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -55,6 +59,11 @@ export function AssetClassRegister({
     { header: "Minimum", align: "right", cell: (row) => `${row.min_allocation_pct}%` },
     { header: "Target", align: "right", cell: (row) => `${row.strategic_target_pct}%` },
     { header: "Maximum", align: "right", cell: (row) => `${row.max_allocation_pct}%` },
+    {
+      header: `Amount placed (${currency})`,
+      align: "right",
+      cell: (row) => <Money kes={row.amount_kes} />,
+    },
     {
       header: "Status",
       cell: (row) => <Pill tone={row.active ? "green" : "grey"}>{row.active ? "Active" : "Retired"}</Pill>,
@@ -114,11 +123,18 @@ export function AssetClassRegister({
               "These bands cannot be balanced to 100%. Widen a maximum or lower a minimum, or no allocation will ever validate."}
           </p>
         ) : null}
+        <p className="muted mt-0 mb-3">
+          Amount placed is every approved order tagged with that class, book-wide, converted from
+          whatever currency it was placed in to {currency} at today&apos;s published rate — switch
+          currency at the top of the page to see it in another. Click a class to see the individual
+          placements behind the total.
+        </p>
         <DataTable
           columns={columns}
           rows={classes}
           rowKey={(row) => row.id}
           empty="No asset classes yet."
+          onRowClick={(row) => router.push(`/asset-classes/${slugForAssetClassCode(row.code)}`)}
         />
       </Card>
 

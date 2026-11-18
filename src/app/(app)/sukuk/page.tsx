@@ -32,7 +32,7 @@ export default function SukukPage() {
         actions={
           <>
             <DataSourceNote endpoint="GET /api/sukuk" />
-            <OrderCaptureModal label="＋ Buy / Sell Sukuk" title="Sukuk Trade Capture" assetClass="Sukuk" lockAssetClass counterpartyLabel="ISIN / issuer" />
+            <OrderCaptureModal label="＋ Buy / Sell Sukuk" title="Sukuk Trade Capture" assetClass="Sukuk" lockAssetClass />
           </>
         }
       />

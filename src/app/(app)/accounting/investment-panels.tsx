@@ -13,6 +13,7 @@ import type {
   AccountingReconciliation,
   InvestmentAccountingRow,
 } from "@/lib/types";
+import { DrilldownModal, Figure, useDrilldown } from "./drilldown";
 import { ExportBar, MetricLine, Panel } from "./panel-shell";
 import { usePanelData } from "./use-panel-data";
 
@@ -22,7 +23,7 @@ const ASSET_CLASSES = [
   "Wakala Fixed Deposit",
   "Property",
   "Special Fund",
-  "Private Financing",
+  "Private Credit",
 ];
 
 /* ---- Investment accounting ---- */
@@ -33,6 +34,16 @@ export function InvestmentAccountingPanel() {
 
   const load = useCallback(() => getInvestmentAccounting(filter), [filter]);
   const state = usePanelData<InvestmentAccountingRow[]>(load);
+  const drilldown = useDrilldown();
+
+  // Every figure on a row belongs to one trade, so each opens that trade's
+  // own postings — the legs the cost, the accrual and the receipt came from.
+  const openTrade = (row: InvestmentAccountingRow, label: string, value: number) =>
+    drilldown.open({
+      title: `${label} — ${row.instrument}`,
+      caption: `Every posting against this trade, coming to ${formatNumber(value)} ${label.toLowerCase()}.`,
+      params: { order_id: row.order_id },
+    });
 
   const columns: Column<InvestmentAccountingRow>[] = [
     { header: "Instrument", cell: (row) => row.instrument },
@@ -42,22 +53,44 @@ export function InvestmentAccountingPanel() {
     { header: "Trade Date", cell: (row) => formatDate(row.trade_date) },
     { header: "Maturity", cell: (row) => (row.maturity_date ? formatDate(row.maturity_date) : "Undated") },
     { header: "GL Account", cell: (row) => row.ledger_account },
-    { header: "Cost", cell: (row) => formatNumber(row.cost), align: "right" },
+    {
+      header: "Cost",
+      cell: (row) => <Figure value={row.cost} onOpen={() => openTrade(row, "Cost", row.cost)} />,
+      align: "right",
+    },
     { header: "Rate / Price", cell: (row) => (row.rate ? formatNumber(row.rate) : "—"), align: "right" },
     {
       header: "Accrued Profit",
       align: "right",
-      cell: (row) =>
-        row.accrued_profit ? (
-          <span title={row.accrual_basis}>{formatNumber(row.accrued_profit)}</span>
-        ) : (
-          <span className="muted" title={row.accrual_basis}>
-            —
-          </span>
-        ),
+      cell: (row) => (
+        <span title={row.accrual_basis}>
+          <Figure
+            value={row.accrued_profit}
+            onOpen={() => openTrade(row, "Accrued profit", row.accrued_profit)}
+          />
+        </span>
+      ),
     },
-    { header: "Profit Received", cell: (row) => formatNumber(row.profit_received), align: "right" },
-    { header: "Outstanding", cell: (row) => formatNumber(row.outstanding), align: "right" },
+    {
+      header: "Profit Received",
+      cell: (row) => (
+        <Figure
+          value={row.profit_received}
+          onOpen={() => openTrade(row, "Profit received", row.profit_received)}
+        />
+      ),
+      align: "right",
+    },
+    {
+      header: "Outstanding",
+      cell: (row) => (
+        <Figure
+          value={row.outstanding}
+          onOpen={() => openTrade(row, "Outstanding", row.outstanding)}
+        />
+      ),
+      align: "right",
+    },
     { header: "Order", cell: (row) => <StatusPill status={row.order_status} /> },
     { header: "Accounting", cell: (row) => <StatusPill status={row.accounting_status} /> },
   ];
@@ -138,10 +171,12 @@ export function InvestmentAccountingPanel() {
         )}
       </Panel>
 
+      <DrilldownModal request={drilldown.request} onClose={drilldown.close} />
+
       <Card title="How these figures are derived" className="mt-3.5">
         <MetricLine
           label="Accrued profit"
-          value="Actual/365 on the placement rate, capped at maturity — deposits and financing only"
+          value="Actual/365 on the placement rate, capped at maturity — deposits, financing and sukuk"
         />
         <MetricLine
           label="Profit received"
@@ -152,10 +187,10 @@ export function InvestmentAccountingPanel() {
           value={<span className="text-warn">Not measured — needs a price feed</span>}
         />
         <p className="muted mt-3 mb-0">
-          A sukuk&apos;s price field holds a clean price rather than a rate, so accruing off it would
-          be wrong; those rows show no accrual instead of a figure that looks calculated. Realised
-          and unrealised gains are omitted for the same reason — reporting them as zero would read
-          as &ldquo;no gain&rdquo; rather than &ldquo;not measured&rdquo;.
+          Property and a special fund carry no rate field of their own, so those rows show no
+          accrual instead of a figure that merely looks calculated. Realised and unrealised gains
+          are omitted everywhere for the same reason — both need a market price, and reporting
+          them as zero would read as &ldquo;no gain&rdquo; rather than &ldquo;not measured&rdquo;.
         </p>
       </Card>
     </>

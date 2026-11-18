@@ -8,10 +8,13 @@ import { Pill, StatusPill } from "@/components/ui/pill";
 import { BACKEND_ROUTES } from "@/lib/api/endpoints";
 import { getFromBackend } from "@/lib/api/server";
 import { clientDisplayName, formatDate } from "@/lib/format";
-import type { ClientKyc, ClientProfile, Eligibility } from "@/lib/types";
+import { stageLabel } from "@/lib/onboarding";
+import type { AmlAssessmentView, ClientKyc, ClientProfile, Eligibility } from "@/lib/types";
 import { ClientDocuments } from "./client-documents";
-import { DecisionActions, DeleteClientButton } from "./decision-actions";
+import { DeleteClientButton } from "./decision-actions";
 import { EditClientButton, KycPanel } from "./kyc-panel";
+import { OnboardingActions } from "./onboarding-actions";
+import { OnboardingProgress } from "./onboarding-progress";
 import { RiskPanel } from "./risk-panel";
 
 export const metadata: Metadata = { title: "Client | Salaam Fund Management" };
@@ -24,10 +27,11 @@ export const metadata: Metadata = { title: "Client | Salaam Fund Management" };
  */
 export default async function ClientPage({ params }: { params: Promise<{ clientId: string }> }) {
   const { clientId } = await params;
-  const [profile, kyc, eligibility] = await Promise.all([
+  const [profile, kyc, eligibility, amlRisk] = await Promise.all([
     getFromBackend<ClientProfile>(BACKEND_ROUTES.clients.detail(clientId)),
     getFromBackend<ClientKyc>(BACKEND_ROUTES.clients.kyc(clientId)),
     getFromBackend<Eligibility>(BACKEND_ROUTES.clients.eligibility(clientId)),
+    getFromBackend<AmlAssessmentView[]>(BACKEND_ROUTES.amlRisk.forClient(clientId)),
   ]);
 
   if (profile.forbidden || !profile.data) {
@@ -51,7 +55,7 @@ export default async function ClientPage({ params }: { params: Promise<{ clientI
     <>
       <PageHeader
         title={name}
-        description={`${titleCase(client.client_type)} client · ${hardCopy ? `pre-existing, captured from hard-copy file${client.legacy_file_reference ? ` ${client.legacy_file_reference}` : ""}` : "onboarded here"} · account officer ${client.account_officer?.name ?? "—"}`}
+        description={`${client.client_number ? `${client.client_number} · ` : ""}${titleCase(client.client_type)} client · ${hardCopy ? `pre-existing, captured from hard-copy file${client.legacy_file_reference ? ` ${client.legacy_file_reference}` : ""}` : "onboarded here"} · account officer ${client.account_officer?.name ?? "—"}`}
         actions={
           <>
             <DataSourceNote live endpoint={`GET /api/clients/${clientId}`} />
@@ -63,6 +67,8 @@ export default async function ClientPage({ params }: { params: Promise<{ clientI
           </>
         }
       />
+
+      <OnboardingProgress client={client} />
 
       <Grid cols={4}>
         <KpiCard
@@ -100,7 +106,11 @@ export default async function ClientPage({ params }: { params: Promise<{ clientI
       </Grid>
 
       <div className="mt-3.5">
-        <RiskPanel clientID={clientId} eligibility={eligibility.data} />
+        <RiskPanel
+          clientID={clientId}
+          eligibility={eligibility.data}
+          amlAssessments={amlRisk.data ?? []}
+        />
       </div>
 
       {assessment && assessment.alerts.length > 0 ? (
@@ -138,6 +148,7 @@ export default async function ClientPage({ params }: { params: Promise<{ clientI
                 ["Full legal name", individual?.full_legal_name],
                 ["Date of birth", formatDate(individual?.date_of_birth)],
                 ["Nationality", individual?.nationality],
+                ["Residency", residencyLabel(individual?.residency_status)],
                 ["KRA PIN", individual?.kra_pin],
                 ["National ID / passport", individual?.id_passport_number],
                 ["Issuing authority & date", individual?.issuing_authority_and_date],
@@ -325,6 +336,18 @@ export default async function ClientPage({ params }: { params: Promise<{ clientI
                     ? `Pre-existing client, hard-copy file ${client.legacy_file_reference || "—"}`
                     : "Onboarded through the system",
                 ],
+                [
+                  "Local or foreign",
+                  client.client_origin === "FOREIGN" ? (
+                    <Pill key="origin" tone="blue">
+                      {isIndividual ? "Foreign — non-resident" : "Foreign — incorporated abroad"}
+                    </Pill>
+                  ) : (
+                    <Pill key="origin" tone="grey">
+                      {isIndividual ? "Local — resident" : "Local — incorporated in Kenya"}
+                    </Pill>
+                  ),
+                ],
                 ...(hardCopy
                   ? ([
                       ["Originally onboarded", formatDate(client.original_onboarding_date)],
@@ -332,10 +355,23 @@ export default async function ClientPage({ params }: { params: Promise<{ clientI
                   : []),
                 ["Remarks", client.remarks],
                 ["Decision", <StatusPill key="status" status={client.onboarding_status} />],
+                ...(hardCopy
+                  ? []
+                  : ([["Onboarding stage", stageLabel(client.onboarding_stage)]] as Array<
+                      [string, ReactNode]
+                    >)),
+                ...(client.agreement_recorded_at
+                  ? ([
+                      ["Client agreement", client.agreement_reference],
+                      ["Agreement signed by", client.agreement_signatory],
+                      ["Agreement executed", formatDate(client.agreement_executed_on)],
+                      ["Customer mandate", client.mandate_reference],
+                    ] as Array<[string, ReactNode]>)
+                  : []),
               ]}
             />
             <div className="mt-3">
-              <DecisionActions
+              <OnboardingActions
                 client={client}
                 kyc={assessment}
                 eligibility={eligibility.data}
@@ -412,6 +448,17 @@ function horizonLabel(value: string | undefined): string | undefined {
       return "Medium-term (1–5 years)";
     case "LONG_TERM":
       return "Long-term (more than 5 years)";
+    default:
+      return value || undefined;
+  }
+}
+
+function residencyLabel(value: string | undefined): string | undefined {
+  switch (value) {
+    case "RESIDENT":
+      return "Resident";
+    case "FOREIGN_NATIONAL":
+      return "Foreign national";
     default:
       return value || undefined;
   }

@@ -6,8 +6,20 @@ import { Field, FormError, FormGrid, Input, Select } from "@/components/ui/form"
 import { Modal } from "@/components/ui/modal";
 import { listFunds, updatePortfolio } from "@/lib/api/funds";
 import { ApiError } from "@/lib/api/http";
-import { listCustodians } from "@/lib/api/operations";
-import type { Custodian, FundView, PortfolioSummary, PortfolioUpdatePayload } from "@/lib/types";
+import {
+  listCustodians,
+  listCustodyCashAccounts,
+  resolveCustodyCashAccount,
+} from "@/lib/api/operations";
+import { dateOnly, formatMoney } from "@/lib/format";
+import type {
+  Custodian,
+  CustodyCashAccountOption,
+  FundView,
+  LedgerAccount,
+  PortfolioSummary,
+  PortfolioUpdatePayload,
+} from "@/lib/types";
 
 /**
  * Editing a portfolio already opened — the descriptive fields, and the
@@ -70,20 +82,29 @@ function EditPortfolioDialog({
   const [custodianID, setCustodianID] = useState(portfolio.custodian_id ?? "");
   const [fundID, setFundID] = useState(portfolio.fund_id ?? "");
   const [legacyReference, setLegacyReference] = useState(portfolio.legacy_reference ?? "");
-  const [inceptionDate, setInceptionDate] = useState(portfolio.inception_date ?? "");
+  const [inceptionDate, setInceptionDate] = useState(dateOnly(portfolio.inception_date));
 
-  // Currency and the placement amount feed every order and allocation figure,
-  // so once anything has been placed against them they are read here rather
-  // than offered as fields to change.
-  const financialsLocked =
-    (portfolio.current_allocation_version ?? 0) > 0 || (portfolio.orders?.length ?? 0) > 0;
-  const [currency, setCurrency] = useState(portfolio.currency ?? "KES");
+  // Currency is frozen once an allocation has been saved against it, or the
+  // opening cash receipt has already posted in it — a currency change at
+  // that point would need every historical FX conversion redone, not one
+  // entry. The placement amount is only ever frozen outright by a saved
+  // allocation; editing it once the opening receipt has posted (the usual
+  // case — it posts in the same transaction as the portfolio's own
+  // creation) instead posts a correcting ledger entry for the difference,
+  // so it stays editable. Raising an order on its own locks neither — an
+  // order carries its own amount, not a share of the portfolio's declared
+  // total. Both flags are the server's own authoritative answer (see
+  // GetPortfolioSummary) rather than guessed from what else is on record.
+  const currencyLocked = Boolean(portfolio.currency_locked);
+  const placementLocked = Boolean(portfolio.placement_amount_locked);
+  const [currency, setCurrency] = useState(portfolio.currency ?? "USD");
   const [placement, setPlacement] = useState(
     portfolio.placement_amount != null ? String(portfolio.placement_amount) : "",
   );
 
   const [custodians, setCustodians] = useState<Custodian[]>([]);
   const [funds, setFunds] = useState<FundView[]>([]);
+  const [custodyAccounts, setCustodyAccounts] = useState<CustodyCashAccountOption[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -94,12 +115,67 @@ function EditPortfolioDialog({
     listFunds({ status: "ACTIVE" })
       .then((rows) => setFunds(rows ?? []))
       .catch(() => undefined);
+    listCustodyCashAccounts()
+      .then((rows) => setCustodyAccounts(rows ?? []))
+      .catch(() => undefined);
   }, []);
+
+  // A custodian's name is matched against the same keywords the account
+  // lookup itself keys on (see cashAccountFor on the Go side) — not the
+  // label's own full text, since the register commonly carries only the
+  // abbreviation ("BOA Custody Account") where the label spells the bank
+  // out in full ("Bank of Africa").
+  const LABEL_KEYWORDS: Record<string, string[]> = {
+    Absa: ["absa"],
+    "Bank of Africa": ["boa", "bank of africa"],
+  };
+  function findCustodianByLabel(label: string) {
+    const keywords = LABEL_KEYWORDS[label] ?? [label.toLowerCase()];
+    return custodians.find((custodian) => {
+      const name = custodian.name.toLowerCase();
+      return keywords.some((keyword) => name.includes(keyword));
+    });
+  }
+
+  // Where the placement amount actually sits — the same account the
+  // opening receipt and every order's own draw-down already resolve to
+  // silently (see cashAccountFor on the Go side). Re-read on every
+  // custodian or currency change so the dialog shows the destination that
+  // would apply to whatever is about to be saved, not just what was true
+  // when it was opened.
+  const [cashAccount, setCashAccount] = useState<LedgerAccount | null>(null);
+  const [cashAccountError, setCashAccountError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!custodianID) {
+      setCashAccount(null);
+      setCashAccountError(null);
+      return;
+    }
+    let cancelled = false;
+    resolveCustodyCashAccount({ custodian_id: custodianID, currency })
+      .then((account) => {
+        if (!cancelled) {
+          setCashAccount(account);
+          setCashAccountError(null);
+        }
+      })
+      .catch((cause) => {
+        if (cancelled) return;
+        setCashAccount(null);
+        setCashAccountError(
+          cause instanceof ApiError ? cause.message : "Could not resolve the cash account",
+        );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [custodianID, currency]);
 
   async function submit() {
     setError(null);
     if (!name.trim()) return setError("The portfolio needs a name");
-    if (!financialsLocked && (!placement || Number(placement) <= 0)) {
+    if (!placementLocked && (!placement || Number(placement) <= 0)) {
       return setError("Enter what is being placed");
     }
 
@@ -130,8 +206,10 @@ function EditPortfolioDialog({
       clear.push("inception_date");
     }
 
-    if (!financialsLocked) {
+    if (!currencyLocked) {
       payload.currency = currency;
+    }
+    if (!placementLocked) {
       payload.placement_amount = Number(placement);
     }
 
@@ -202,35 +280,78 @@ function EditPortfolioDialog({
           </Select>
         </Field>
 
-        {financialsLocked ? (
-          <>
-            <Field
-              label="Currency"
-              hint="Frozen: an allocation has been saved or an order raised against this placement."
-            >
-              <p className="m-0 font-semibold">{portfolio.currency ?? "KES"}</p>
-            </Field>
-            <Field label="Placement amount" hint="Frozen for the same reason.">
-              <p className="m-0 font-semibold">
-                {(portfolio.placement_amount ?? 0).toLocaleString("en-KE")}
-              </p>
-            </Field>
-          </>
+        {currencyLocked ? (
+          <Field
+            label="Currency"
+            hint="Frozen: an allocation has been saved against this placement, or its opening cash receipt has already posted to the ledger in it."
+          >
+            <p className="m-0 font-semibold">{portfolio.currency ?? "USD"}</p>
+          </Field>
         ) : (
-          <>
-            <Field label="Currency">
-              <Select value={currency} onChange={(event) => setCurrency(event.target.value)}>
-                <option>KES</option>
-                <option>USD</option>
-                <option>GBP</option>
-                <option>EUR</option>
-              </Select>
-            </Field>
-            <Field label="Placement amount">
-              <AmountInput value={placement} onChange={(event) => setPlacement(event.target.value)} />
-            </Field>
-          </>
+          <Field label="Currency">
+            <Select value={currency} onChange={(event) => setCurrency(event.target.value)}>
+              <option>KES</option>
+              <option>USD</option>
+              <option>GBP</option>
+              <option>EUR</option>
+            </Select>
+          </Field>
         )}
+
+        {placementLocked ? (
+          <Field label="Placement amount" hint="Frozen: an allocation has been saved against this placement.">
+            <p className="m-0 font-semibold">
+              {(portfolio.placement_amount ?? 0).toLocaleString("en-KE")}
+            </p>
+          </Field>
+        ) : (
+          <Field
+            label="Placement amount"
+            hint={
+              currencyLocked
+                ? "Correcting this posts the difference as its own ledger entry — the original opening receipt is never rewritten."
+                : undefined
+            }
+          >
+            <AmountInput value={placement} onChange={(event) => setPlacement(event.target.value)} />
+          </Field>
+        )}
+
+        <Field
+          label="Held in"
+          full
+          hint={
+            cashAccountError ??
+            (currencyLocked
+              ? `Only ${currency} accounts are offered — the currency this placement was struck in is frozen.`
+              : "Picking an account here sets the custodian and currency it implies — the same pairing its opening receipt and any order's draw-down already post against.")
+          }
+        >
+          <Select
+            value={cashAccount?.code ?? ""}
+            onChange={(event) => {
+              const option = custodyAccounts.find((row) => row.code === event.target.value);
+              if (!option) return;
+              if (!currencyLocked) setCurrency(option.currency);
+              const matched = findCustodianByLabel(option.custodian_label);
+              if (matched) setCustodianID(matched.id);
+            }}
+          >
+            <option value="">Choose an account</option>
+            {custodyAccounts
+              .filter((option) => !currencyLocked || option.currency === currency)
+              .map((option) => (
+                <option key={option.code} value={option.code}>
+                  {option.code} · {option.name}
+                </option>
+              ))}
+          </Select>
+          {cashAccount ? (
+            <p className="muted mt-1 mb-0">
+              {formatMoney(Number(placement) || portfolio.placement_amount || 0, currency)} held here
+            </p>
+          ) : null}
+        </Field>
 
         <Field label="Legacy reference" hint="The hard-copy file this portfolio was captured from.">
           <Input

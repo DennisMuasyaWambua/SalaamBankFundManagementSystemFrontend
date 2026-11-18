@@ -54,7 +54,7 @@ export function NewPortfolioWizard() {
   const [name, setName] = useState("");
   const [mandate, setMandate] = useState(MANDATES[0]);
   const [placement, setPlacement] = useState("");
-  const [currency, setCurrency] = useState("KES");
+  const [currency, setCurrency] = useState("USD");
   const [custodianID, setCustodianID] = useState("");
   const [ipsID, setIpsID] = useState("");
   const [fundID, setFundID] = useState("");

@@ -69,7 +69,7 @@ export function NewFundModal() {
   const [fundType, setFundType] = useState("PENSION");
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
-  const [currency, setCurrency] = useState("KES");
+  const [currency, setCurrency] = useState("USD");
   const [custodianID, setCustodianID] = useState("");
   const [inception, setInception] = useState("");
   const [valuationDate, setValuationDate] = useState(() => new Date().toISOString().slice(0, 10));

@@ -1,11 +1,22 @@
 @import "tailwindcss";
 
-/* Design tokens ported from the approved prototype (index.html). */
+/* Design tokens ported from the approved prototype (index.html).
+
+   The nav family is the firm's own, read off salaaminvestments.com in its
+   light theme: navy #003280 for the bar, #001f55 at the foot of its
+   gradient (their footer), #0045a4 for the brand blue a row lifts to, and
+   #f8ba8d — the warm accent their call-to-action buttons carry — marking
+   the row you are on. */
 @theme {
-  --color-nav: #092f2c;
-  --color-nav-deep: #062522;
-  --color-nav-hover: #14584f;
-  --color-nav-2: #104b45;
+  --color-nav: #003280;
+  --color-nav-deep: #001f55;
+  --color-nav-hover: #0045a4;
+  --color-nav-2: #0045a4;
+  --color-nav-accent: #f8ba8d;
+  /* Text on the navy: their --light-blue for a row, --footer-disc for the
+     quieter labels beneath one. */
+  --color-nav-text: #d6e4f7;
+  --color-nav-muted: #9aafd0;
   --color-gold: #b7792b;
   --color-bg: #f4f6f8;
   --color-card: #ffffff;
@@ -172,6 +183,27 @@ body {
   background: #fafcfc;
 }
 
+/* A totalled table — the profit schedule — closes with its own footing. */
+.table tfoot td {
+  border-top: 2px solid var(--color-line);
+  border-bottom: 0;
+  background: #fbfcfc;
+}
+
+/* The widest report tables carry a dozen money columns — the profit statement
+   breaks every tax and fee out into its own. Tightening the cells fits them
+   all on screen at once, rather than leaving the right-hand ones behind a
+   sideways scroll where a reader never finds them. */
+.table-dense th,
+.table-dense td {
+  padding: 6px 5px;
+  font-size: 10px;
+}
+/* Headings wrap so a long one costs two lines rather than a column's width. */
+.table-dense th {
+  white-space: normal;
+}
+
 .table tr:target {
   scroll-margin-top: 90px;
 }
@@ -229,6 +261,19 @@ body {
   margin-bottom: 8px;
 }
 
+/* The prototype's own formula callout — a worked calculation stated
+   outright rather than left for a reader to infer from the columns. */
+.formula {
+  background: #f7faf9;
+  border: 1px solid #dce9e6;
+  border-radius: 9px;
+  padding: 12px;
+  font-weight: 600;
+  text-align: center;
+  color: #244b45;
+  font-size: 12px;
+}
+
 .progress {
   height: 8px;
   background: #edf1f3;
@@ -255,11 +300,41 @@ body {
   font-weight: 700;
 }
 
+/* Segmented control — one set of columns at a time, as on the profit
+   schedule's gross / expenses / sharing steps. */
+.seg {
+  display: inline-flex;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  overflow: hidden;
+  background: #fff;
+}
+.seg button {
+  border: 0;
+  background: #fff;
+  padding: 8px 12px;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 650;
+  color: var(--color-text);
+  white-space: nowrap;
+}
+.seg button + button {
+  border-left: 1px solid var(--color-line);
+}
+.seg button:hover:not([data-active="true"]) {
+  background: #f6f8fa;
+}
+.seg button[data-active="true"] {
+  background: var(--color-nav-2);
+  color: #fff;
+}
+
 .nav-link {
   width: 100%;
   border: 0;
   background: transparent;
-  color: #d9e5e3;
+  color: var(--color-nav-text);
   padding: 10px 12px;
   text-align: left;
   border-radius: 7px;
@@ -274,9 +349,14 @@ body {
   background: var(--color-nav-hover);
   color: #fff;
 }
+/* The page you are on carries the firm's warm accent down its edge, the way
+   the live site underlines the section you are in. */
+.nav-link[data-active="true"] {
+  box-shadow: inset 3px 0 0 var(--color-nav-accent);
+}
 
 .nav-section {
-  color: #89aaa5;
+  color: var(--color-nav-muted);
   font-size: 9px;
   letter-spacing: 1.4px;
   padding: 17px 12px 6px;
@@ -446,24 +526,31 @@ body {
     grid-template-columns: repeat(6, 1fr);
   }
 }
-.selection-values span {
+/* Only the card itself and its direct label/value — never a descendant
+   selector, which would also catch whatever the cell's own content nests
+   inside it (a pill, a muted reference line) and turn each of those into
+   its own little bordered box, squeezed inside a card too short for it. */
+.selection-values > span {
+  display: block;
   padding: 7px 8px;
   background: #fff;
   border: 1px solid #e3ebe7;
   border-radius: 6px;
   min-width: 0;
+  height: auto;
 }
-.selection-values small {
+.selection-values > span > small {
   display: block;
   color: #8b9691;
   font-size: 9px;
 }
-.selection-values b {
+.selection-values > span > b {
   display: block;
+  margin-top: 2px;
   font-size: 11px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow: visible;
+  white-space: normal;
+  word-break: break-word;
 }
 }
 
@@ -478,8 +565,10 @@ body {
    header and footer. */
 
 /* Printing ------------------------------------------------------
-   The report pages (#print-area) print only their own content, with
-   "Salaam Investment Bank" repeated in the bottom margin of every page. */
+   The report pages (#print-area) print only their own content. The head of a
+   report carries the firm's mark alone; where the firm is registered and how
+   to reach it sit in the bottom margin of every printed page, the way a
+   letterhead's own footer carries them. */
 
 .print-footer {
   display: none;
@@ -487,13 +576,25 @@ body {
 
 @media print {
   @page {
-    margin: 12mm 12mm 16mm;
+    /* Landscape: the reports carry wide, many-columned tables — the profit
+       statement alone runs to a dozen money columns — and portrait drops the
+       right-hand ones off the edge of the page. */
+    size: A4 landscape;
+    /* Deeper than the old 14mm: the footer is now the firm's particulars
+       rather than one line of its name. */
+    margin: 10mm 10mm 20mm;
 
     @bottom-center {
-      content: "Salaam Investment Bank";
-      font-size: 10px;
-      color: #6b7280;
+      content: "Salaam Investment Bank (K) Ltd · Britam Tower, 19th Floor, Hospital Road, Upperhill, P.O. BOX 1405 - 00100, Nairobi, Kenya";
+      font-size: 8px;
+      color: #1b3f8b;
     }
+  }
+
+  /* @page already repeats the particulars in the bottom margin of every
+     page; the on-screen block would print them once more at the end. */
+  .report-footer {
+    display: none !important;
   }
 
   .no-print {
@@ -530,10 +631,58 @@ body {
 
   .card {
     box-shadow: none;
+  }
+
+  /* Keeping a whole card together is right for a small summary tile, but a
+     card wrapping a long table is the common case on a report — a general
+     ledger or a transaction listing can run to hundreds of rows, far taller
+     than a page. Avoiding a break inside it then does the opposite of what
+     was intended: the whole card, table and all, is pushed onto the next
+     page rather than split, leaving everything after the page's header a
+     blank gap the height of the page. A card with no table in it is still
+     kept whole — a KPI tile or a small client card reads badly split. */
+  .card:not(:has(table)) {
+    break-inside: avoid;
+  }
+
+  /* The title and its description stay with whatever follows them rather
+     than being left alone at the foot of a page with the table starting
+     fresh on the next. */
+  .card-title {
+    break-after: avoid;
+  }
+
+  /* A table that scrolls sideways on screen has to print whole: left as a
+     scroll container it is cropped at the page edge, losing the columns that
+     happen to fall past it rather than carrying them onto another page. */
+  .overflow-x-auto,
+  .overflow-y-auto,
+  .overflow-auto {
+    overflow: visible !important;
+  }
+
+  /* Fitted to the page rather than cropped. Labels wrap to whatever width is
+     left over; figures never do, since a wrapped number cannot be read. */
+  .table {
+    table-layout: auto;
+  }
+  .table thead {
+    display: table-header-group;
+  }
+  /* One row never splits across a page break — a row cut mid-way reads as
+     two half-rows rather than one, on either side of the break. */
+  .table tr {
     break-inside: avoid;
   }
   .table td,
   .table th {
-    font-size: 10px;
+    font-size: 9px;
+    padding: 3px 4px !important;
+    white-space: normal !important;
+  }
+  /* Figures never wrap — a number split over two lines cannot be read. A
+     heading may, and wrapping those is what buys the figures their width. */
+  .table td.text-right {
+    white-space: nowrap !important;
   }
 }

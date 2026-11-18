@@ -2,6 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
+import { AmlQuestions } from "@/components/clients/aml-questions";
+import { AmlScorePanel } from "@/components/clients/aml-score-panel";
 import { FileDropZone, queueFile, type QueuedFile } from "@/components/ui/file-drop";
 import {
   Field,
@@ -17,19 +19,30 @@ import { addBankAccount, createClient, updateClient, uploadKycDocument } from "@
 import { PERMISSIONS } from "@/lib/api/endpoints";
 import { ApiError } from "@/lib/api/http";
 import { useAuth } from "@/lib/auth/auth-context";
+import { countryOptions } from "@/lib/countries";
 import type {
+  AmlAnswers,
   BeneficialOwnerPayload,
   ClientFormPayload,
+  ClientOrigin,
   ClientProfile,
   ClientType,
+  ExpectedProduct,
   InvestmentHorizon,
   InvestmentObjectiveName,
   KycDocumentType,
   OnboardingSource,
   OnboardingStatus,
   RiskTolerance,
+  SourceOfFundsCategory,
+  TransactionPattern,
 } from "@/lib/types";
-import { KYC_APPROVAL_THRESHOLD } from "@/lib/types";
+import {
+  EXPECTED_PRODUCTS,
+  KYC_APPROVAL_THRESHOLD,
+  SOURCE_OF_FUNDS_CATEGORIES,
+  TRANSACTION_PATTERNS,
+} from "@/lib/types";
 
 /*
  * The CLIENT ONBOARDING FORM, section by section. Section 1 picks the client
@@ -85,7 +98,7 @@ const OBJECTIVES: Array<{ value: InvestmentObjectiveName; label: string }> = [
     value: "Income Generation",
     label: "Income generation (dividends, profit)",
   },
-  { value: "Capital Preservation", label: "Capital preservation" },
+  { value: "Capital Preservation", label: "Capital preservation" },                                                                 
   { value: "Diversification", label: "Diversification" },
   { value: "Short-term Speculation", label: "Short-term speculation" },
   { value: "Other", label: "Other (please specify)" },
@@ -158,6 +171,8 @@ type Owner = {
   id_passport_number: string;
   residential_address: string;
   ownership_percentage: string;
+  /** Feeds Political Exposure: any one owner being a PEP is enough. */
+  is_pep: boolean;
 };
 
 let ownerSeq = 0;
@@ -169,6 +184,7 @@ const newOwner = (): Owner => ({
   id_passport_number: "",
   residential_address: "",
   ownership_percentage: "",
+  is_pep: false,
 });
 
 /**
@@ -188,15 +204,33 @@ type DocumentSlot = {
   expires?: boolean;
 };
 
-function documentSlots(clientType: ClientType, owners: Owner[]): DocumentSlot[] {
+/**
+ * The copies a client of this type and origin is asked for. It mirrors the
+ * service's own checklist: a KRA PIN certificate is a Kenyan tax registration
+ * and a CR12 comes from the Kenyan registry, so a foreign client is offered
+ * neither slot — an upload against one would be refused anyway, and a slot
+ * that cannot be filled reads as a file that can never be completed.
+ */
+function documentSlots(
+  clientType: ClientType,
+  origin: ClientOrigin,
+  owners: Owner[],
+): DocumentSlot[] {
+  const foreign = origin === "FOREIGN";
+  const kraSlot: DocumentSlot[] = foreign
+    ? []
+    : [{ key: "kra", type: "KRA PIN Certificate", label: "KRA PIN certificate" }];
+
   if (clientType === "INDIVIDUAL") {
     return [
-      { key: "kra", type: "KRA PIN Certificate", label: "KRA PIN certificate" },
+      ...kraSlot,
       {
         key: "id",
         type: "National ID / Passport",
-        label: "Copy of national ID / passport",
-        hint: "Front and back of the ID, or the passport's bio page. Enter the expiry so monitoring can watch it.",
+        label: foreign ? "Copy of passport" : "Copy of national ID / passport",
+        hint: foreign
+          ? "The passport's bio page. Enter the expiry so monitoring can watch it."
+          : "Front and back of the ID, or the passport's bio page. Enter the expiry so monitoring can watch it.",
         expires: true,
       },
       {
@@ -208,14 +242,21 @@ function documentSlots(clientType: ClientType, owners: Owner[]): DocumentSlot[] 
     ];
   }
   return [
-    { key: "kra", type: "KRA PIN Certificate", label: "KRA PIN certificate" },
-    {
-      key: "cr12",
-      type: "CR12",
-      label: "CR12",
-      hint: "Enter the date the CR12 is treated as stale so monitoring can flag it.",
-      expires: true,
-    },
+    ...kraSlot,
+    foreign
+      ? {
+          key: "coi",
+          type: "Certificate of Incorporation",
+          label: "Certificate of incorporation",
+          hint: "From the registrar of the country the company is incorporated in, in place of a CR12.",
+        }
+      : {
+          key: "cr12",
+          type: "CR12",
+          label: "CR12",
+          hint: "Enter the date the CR12 is treated as stale so monitoring can flag it.",
+          expires: true,
+        },
     ...owners.map((owner, index) => ({
       key: `director:${owner.uid}`,
       type: "Director / Beneficial Owner ID" as const,
@@ -243,6 +284,9 @@ const EMPTY_BANK = {
 type TextFields = Omit<
   ClientFormPayload,
   | "client_type"
+  // Picked in Section 1 and kept in its own state, since the residency
+  // answer in Section 2 sets it too.
+  | "client_origin"
   | "onboarding_source"
   | "beneficial_owners"
   | "bank_account"
@@ -255,6 +299,13 @@ type TextFields = Omit<
   | "company_seal_affixed"
   | "terms_accepted"
   | "onboarding_status"
+  // AML/CFT/CPF inputs kept in their own state: is_pep is a checkbox,
+  // expected_activity_amount a number, same reason as the fields above.
+  | "is_pep"
+  | "expected_activity_amount"
+  // Answers to the senior risk desk's questions: a map keyed by factor code,
+  // rendered from the risk model rather than written out on the form.
+  | "aml_answers"
   // Not a field on the form but the list of fields an edit emptied, worked
   // out from what the form held when it opened.
   | "clear"
@@ -268,6 +319,7 @@ function initialText(): Record<TextField, string> {
     full_legal_name: "",
     date_of_birth: "",
     nationality: "",
+    residency_status: "",
     id_passport_number: "",
     issuing_authority_and_date: "",
     residential_address: "",
@@ -297,6 +349,10 @@ function initialText(): Record<TextField, string> {
     nature_of_business: "",
     kra_pin: "",
     source_of_funds: "",
+    source_of_funds_category: "",
+    expected_product: "",
+    transaction_countries: "",
+    transaction_pattern: "",
     other_objective: "",
     prior_investment_experience: "",
     declaration_signatory_name: "",
@@ -308,6 +364,15 @@ function initialText(): Record<TextField, string> {
     legacy_file_reference: "",
     original_onboarding_date: "",
   };
+}
+
+/** Renders a classification code ("BUSINESS_INCOME") the way a reader would say it. */
+function titleCaseOption(value: string): string {
+  return value
+    .toLowerCase()
+    .split("_")
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
 }
 
 function Section({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
@@ -348,6 +413,7 @@ function Checkbox({
 /** What the form starts from: blank for a new client, the file for an existing one. */
 type FormState = {
   clientType: ClientType;
+  origin: ClientOrigin;
   source: OnboardingSource;
   text: Record<TextField, string>;
   owners: Owner[];
@@ -360,11 +426,16 @@ type FormState = {
   sealAffixed: boolean;
   termsAccepted: boolean;
   status: OnboardingStatus;
+  isPEP: boolean;
+  expectedActivityAmount: string;
+  /** Answers to the senior risk desk's questions, keyed by factor code. */
+  amlAnswers: AmlAnswers;
 };
 
 function blankState(): FormState {
   return {
     clientType: "INDIVIDUAL",
+    origin: "LOCAL",
     source: "NEW",
     text: initialText(),
     owners: [],
@@ -377,6 +448,9 @@ function blankState(): FormState {
     sealAffixed: false,
     termsAccepted: false,
     status: "PENDING",
+    isPEP: false,
+    expectedActivityAmount: "",
+    amlAnswers: {},
   };
 }
 
@@ -391,6 +465,7 @@ function stateFrom(client: ClientProfile): FormState {
   put("full_legal_name", individual?.full_legal_name);
   put("date_of_birth", individual?.date_of_birth);
   put("nationality", individual?.nationality);
+  put("residency_status", individual?.residency_status);
   put("id_passport_number", individual?.id_passport_number);
   put("issuing_authority_and_date", individual?.issuing_authority_and_date);
   put("residential_address", individual?.residential_address);
@@ -420,6 +495,10 @@ function stateFrom(client: ClientProfile): FormState {
   put("nature_of_business", corporate?.nature_of_business);
   put("kra_pin", individual?.kra_pin ?? corporate?.kra_pin);
   put("source_of_funds", individual?.source_of_funds ?? corporate?.source_of_funds);
+  put("source_of_funds_category", client.aml_profile?.source_of_funds_category);
+  put("expected_product", client.aml_profile?.expected_product);
+  put("transaction_countries", client.aml_profile?.transaction_countries);
+  put("transaction_pattern", client.aml_profile?.transaction_pattern);
   put(
     "other_objective",
     client.investment_goals?.find((goal) => goal.objective_name === "Other")?.details,
@@ -438,6 +517,7 @@ function stateFrom(client: ClientProfile): FormState {
   const knownRisks: string[] = RISK_LEVELS.map((option) => option.value);
   return {
     clientType: (client.client_type as ClientType) || "INDIVIDUAL",
+    origin: (client.client_origin as ClientOrigin) || "LOCAL",
     source: client.onboarding_source === "HARD_COPY" ? "HARD_COPY" : "NEW",
     text,
     owners: (corporate?.beneficial_owners ?? []).map((owner) => ({
@@ -451,6 +531,7 @@ function stateFrom(client: ClientProfile): FormState {
         owner.ownership_percentage === undefined || owner.ownership_percentage === null
           ? ""
           : String(owner.ownership_percentage),
+      is_pep: owner.is_pep ?? false,
     })),
     objectives: new Set(
       (client.investment_goals ?? []).map((goal) => goal.objective_name as InvestmentObjectiveName),
@@ -467,6 +548,16 @@ function stateFrom(client: ClientProfile): FormState {
     sealAffixed: client.company_seal_affixed ?? false,
     termsAccepted: client.terms_accepted ?? false,
     status: (client.onboarding_status as OnboardingStatus) || "PENDING",
+    isPEP: client.aml_profile?.is_pep ?? false,
+    amlAnswers: Object.fromEntries(
+      (client.aml_answers ?? []).map((answer) => [answer.factor_code, answer.value]),
+    ) as AmlAnswers,
+    expectedActivityAmount:
+      client.aml_profile?.expected_activity_amount === undefined ||
+      client.aml_profile?.expected_activity_amount === null ||
+      client.aml_profile?.expected_activity_amount === 0
+        ? ""
+        : String(client.aml_profile.expected_activity_amount),
   };
 }
 
@@ -544,6 +635,7 @@ export function ClientFormModal({
 
   // Section 1
   const [clientType, setClientType] = useState<ClientType>(initial.clientType);
+  const [origin, setOrigin] = useState<ClientOrigin>(initial.origin);
   const [source, setSource] = useState<OnboardingSource>(initial.source);
   // Every text blank of Sections 2–3 and Parts B–D
   const [text, setText] = useState<Record<TextField, string>>(initial.text);
@@ -562,6 +654,18 @@ export function ClientFormModal({
   const [authorisedConfirmed, setAuthorisedConfirmed] = useState(initial.authorisedConfirmed);
   const [sealAffixed, setSealAffixed] = useState(initial.sealAffixed);
   const [termsAccepted, setTermsAccepted] = useState(initial.termsAccepted);
+  // AML/CFT/CPF inputs: fixed classification buckets, not risk judgements —
+  // saving the form recomputes the customer's AML/CFT/CPF assessment from
+  // whichever of these, and the text ones above, are filled in.
+  const [isPEP, setIsPEP] = useState(initial.isPEP);
+  // Answers to the questions the senior risk officer added, keyed by factor
+  // code. An empty string is "not stated", which the API reads as clearing
+  // the answer — so an edit that blanks one puts the factor back to its
+  // default rating rather than leaving the old answer behind.
+  const [amlAnswers, setAmlAnswers] = useState<AmlAnswers>(initial.amlAnswers);
+  const [expectedActivityAmount, setExpectedActivityAmount] = useState(
+    initial.expectedActivityAmount,
+  );
   // Part D
   const [status, setStatus] = useState<OnboardingStatus>(initial.status);
   // Part D documents checklist: queued copies per slot, and the description
@@ -633,7 +737,7 @@ export function ClientFormModal({
   /** Sends every copy not yet uploaded, one at a time; returns how many failed. */
   async function uploadQueued(clientId: string): Promise<number> {
     let failures = 0;
-    for (const slot of documentSlots(clientType, owners)) {
+    for (const slot of documentSlots(clientType, origin, owners)) {
       for (const item of queued[slot.key] ?? []) {
         if (item.status === "uploaded") continue;
         const description = slot.describeEach ? descriptions[item.id]?.trim() : slot.description;
@@ -705,17 +809,20 @@ export function ClientFormModal({
 
     const bankFilled = Object.values(bank).some((value) => value.trim());
     const ownersFilled = owners.filter((owner) =>
-      Object.values(owner).some((value) => value.trim()),
+      Object.values(owner).some((value) => (typeof value === "string" ? value.trim() : value)),
     );
 
-    // A new client cannot be approved before the copies are filed, so the
-    // approval is held back and sent after the uploads.
-    const holdApproval = source === "NEW" && status === "ACTIVE";
+    // A client onboarded here has their decision made by the process, so this
+    // form never sends one: it would be refused, and the form has no business
+    // overwriting where the file has got to. A pre-existing client is still
+    // recorded directly, decision and all.
+    const recordsDecision = source === "HARD_COPY";
 
     return {
       client_type: clientType,
+      client_origin: origin,
       onboarding_source: source,
-      ...filled,
+      ...(filled as Partial<ClientFormPayload>),
       ...(isIndividual
         ? {}
         : {
@@ -728,6 +835,7 @@ export function ClientFormModal({
               ownership_percentage: owner.ownership_percentage.trim()
                 ? Number(owner.ownership_percentage)
                 : 0,
+              is_pep: owner.is_pep,
             })),
             authorised_signatory_confirmed: authorisedConfirmed,
             company_seal_affixed: sealAffixed,
@@ -739,7 +847,12 @@ export function ClientFormModal({
       has_prior_investment_experience: hasExperience,
       declaration_accepted: declarationAccepted,
       terms_accepted: termsAccepted,
-      onboarding_status: holdApproval ? "PENDING" : status,
+      ...(recordsDecision ? { onboarding_status: status } : {}),
+      is_pep: isPEP,
+      ...(expectedActivityAmount.trim()
+        ? { expected_activity_amount: Number(expectedActivityAmount) }
+        : {}),
+      ...(Object.keys(amlAnswers).length > 0 ? { aml_answers: amlAnswers } : {}),
     };
   }
 
@@ -804,7 +917,9 @@ export function ClientFormModal({
         const client = await createClient(body);
         clientId = client.client_id;
         setCreatedId(clientId);
-        approveAfter = source === "NEW" && status === "ACTIVE";
+        // Only a pre-existing client is approved from this form; one
+        // onboarded here is approved by the process, from their own page.
+        approveAfter = source === "HARD_COPY" && status === "ACTIVE";
         setApprovalPending(approveAfter);
       }
       const failures = await uploadQueued(clientId);
@@ -912,6 +1027,31 @@ export function ClientFormModal({
                 </Select>
               </Field>
               <Field
+                label="Local or foreign"
+                hint={
+                  origin === "FOREIGN"
+                    ? "A foreign client is not asked for a KRA PIN. A foreign company files its own registrar's certificate of incorporation in place of a CR12."
+                    : clientType === "INDIVIDUAL"
+                      ? "Follows the residency recorded in Section 2; change it there or here."
+                      : "A company incorporated in Kenya. Its file is held to a KRA PIN and a CR12."
+                }
+              >
+                <Select
+                  id="onboarding-client_origin"
+                  value={origin}
+                  onChange={(event) => setOrigin(event.target.value as ClientOrigin)}
+                >
+                  <option value="LOCAL">
+                    {clientType === "INDIVIDUAL" ? "Local — resident" : "Local — incorporated in Kenya"}
+                  </option>
+                  <option value="FOREIGN">
+                    {clientType === "INDIVIDUAL"
+                      ? "Foreign — non-resident"
+                      : "Foreign — incorporated outside Kenya"}
+                  </option>
+                </Select>
+              </Field>
+              <Field
                 label="Onboarding"
                 hint={SOURCES.find((option) => option.value === source)?.hint}
               >
@@ -957,7 +1097,36 @@ export function ClientFormModal({
                   <Input type="date" {...field("date_of_birth")} />
                 </Field>
                 <Field label="Nationality">
-                  <Input {...field("nationality")} />
+                  <Select {...field("nationality")}>
+                    <option value="">Not stated</option>
+                    {countryOptions(text.nationality).map((country) => (
+                      <option key={country} value={country}>
+                        {country}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field
+                  label="Residency"
+                  hint="Sets local or foreign in Section 1, which decides the documents asked for."
+                >
+                  <Select
+                    {...field("residency_status")}
+                    onChange={(event) => {
+                      field("residency_status").onChange(event);
+                      // The same question, asked where the form already asks
+                      // it: a foreign national is a foreign client, and the
+                      // Section 1 answer follows rather than being typed
+                      // twice. It stays editable there for the foreign
+                      // national resident in Kenya, who does hold a KRA PIN.
+                      if (event.target.value === "FOREIGN_NATIONAL") setOrigin("FOREIGN");
+                      if (event.target.value === "RESIDENT") setOrigin("LOCAL");
+                    }}
+                  >
+                    <option value="">Select…</option>
+                    <option value="RESIDENT">Resident</option>
+                    <option value="FOREIGN_NATIONAL">Foreign national</option>
+                  </Select>
                 </Field>
                 <Field label="KRA PIN">
                   <Input {...field("kra_pin")} />
@@ -1030,7 +1199,14 @@ export function ClientFormModal({
                   <Input type="date" {...field("date_of_incorporation")} />
                 </Field>
                 <Field label="Place of incorporation">
-                  <Input {...field("place_of_incorporation")} />
+                  <Select {...field("place_of_incorporation")}>
+                    <option value="">Not stated</option>
+                    {countryOptions(text.place_of_incorporation).map((country) => (
+                      <option key={country} value={country}>
+                        {country}
+                      </option>
+                    ))}
+                  </Select>
                 </Field>
                 <Field label="Registered office address" full>
                   <Input {...field("registered_office_address")} />
@@ -1115,14 +1291,21 @@ export function ClientFormModal({
                         />
                       </Field>
                       <Field label="Nationality">
-                        <Input
+                        <Select
                           value={owner.nationality}
                           onChange={(event) =>
                             updateOwner(index, {
                               nationality: event.target.value,
                             })
                           }
-                        />
+                        >
+                          <option value="">Not stated</option>
+                          {countryOptions(owner.nationality).map((country) => (
+                            <option key={country} value={country}>
+                              {country}
+                            </option>
+                          ))}
+                        </Select>
                       </Field>
                       <Field label="KRA PIN">
                         <Input
@@ -1168,6 +1351,12 @@ export function ClientFormModal({
                         />
                       </Field>
                     </FormGrid>
+                    <Checkbox
+                      checked={owner.is_pep}
+                      onChange={(checked) => updateOwner(index, { is_pep: checked })}
+                    >
+                      This director / beneficial owner is a politically exposed person.
+                    </Checkbox>
                   </div>
                 ))}
               </div>
@@ -1289,6 +1478,123 @@ export function ClientFormModal({
             </FormGrid>
           </Section>
 
+          <Section
+            title="AML / CFT / CPF risk inputs"
+            note="Fixed classification buckets, not risk judgements — the risk desk sets what each one counts for on the AML Risk Model screen. Saving this form computes the customer's AML/CFT/CPF assessment from whichever of these are filled in."
+          >
+            <Checkbox id="onboarding-is_pep" checked={isPEP} onChange={setIsPEP}>
+              {isIndividual
+                ? "The client is a politically exposed person."
+                : "The primary contact is a politically exposed person."}
+              {!isIndividual
+                ? " Each director/beneficial owner has their own flag below."
+                : ""}
+            </Checkbox>
+            <FormGrid>
+              <Field label="Source of funds category">
+                <Select
+                  value={text.source_of_funds_category}
+                  onChange={(event) =>
+                    setText((current) => ({
+                      ...current,
+                      source_of_funds_category: event.target.value as SourceOfFundsCategory | "",
+                    }))
+                  }
+                >
+                  <option value="">Not classified</option>
+                  {SOURCE_OF_FUNDS_CATEGORIES.map((value) => (
+                    <option key={value} value={value}>
+                      {titleCaseOption(value)}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Product expected at onboarding">
+                <Select
+                  value={text.expected_product}
+                  onChange={(event) =>
+                    setText((current) => ({
+                      ...current,
+                      expected_product: event.target.value as ExpectedProduct | "",
+                    }))
+                  }
+                >
+                  <option value="">Not stated</option>
+                  {EXPECTED_PRODUCTS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field
+                label="Expected annual activity (KES)"
+                hint="What the client expects to place or move through the firm in a year."
+              >
+                <Input
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={expectedActivityAmount}
+                  onChange={(event) => setExpectedActivityAmount(event.target.value)}
+                />
+              </Field>
+              <Field label="How the client expects to transact">
+                <Select
+                  value={text.transaction_pattern}
+                  onChange={(event) =>
+                    setText((current) => ({
+                      ...current,
+                      transaction_pattern: event.target.value as TransactionPattern | "",
+                    }))
+                  }
+                >
+                  <option value="">Not stated</option>
+                  {TRANSACTION_PATTERNS.map((value) => (
+                    <option key={value} value={value}>
+                      {titleCaseOption(value)}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field
+                label="Other countries funds will move through"
+                full
+                hint="Besides the country of residence/incorporation above. Comma-separated."
+              >
+                <Input {...field("transaction_countries")} placeholder="e.g. Uganda, Tanzania" />
+              </Field>
+            </FormGrid>
+
+            <AmlQuestions
+              answers={amlAnswers}
+              onChange={(factorCode, value) =>
+                setAmlAnswers((current) => ({ ...current, [factorCode]: value }))
+              }
+            />
+
+            <AmlScorePanel
+              input={{
+                client_type: clientType,
+                // The factor reads one country: whichever of the two this
+                // client type's section is showing.
+                country: isIndividual
+                  ? text.nationality
+                  : text.place_of_incorporation,
+                is_pep: isPEP,
+                beneficial_owner_is_pep: !isIndividual && owners.some((owner) => owner.is_pep),
+                source_of_funds_category: text.source_of_funds_category,
+                expected_product: text.expected_product,
+                transaction_countries: text.transaction_countries,
+                expected_activity_amount: expectedActivityAmount.trim()
+                  ? Number(expectedActivityAmount)
+                  : 0,
+                transaction_pattern: text.transaction_pattern,
+                aml_answers: amlAnswers,
+              }}
+            />
+          </Section>
+
           {/* ---- PART B: DECLARATIONS AND AUTHORIZATIONS ---- */}
           <Section
             title={`Part B · Declaration by ${isIndividual ? "the individual client" : "the authorised signatory"}`}
@@ -1371,29 +1677,38 @@ export function ClientFormModal({
               <Field label="Remarks" full>
                 <Textarea rows={2} {...field("remarks")} />
               </Field>
-              <Field
-                label="Decision"
-                full
-                hint={
-                  source === "HARD_COPY"
-                    ? "Approval needs the Part B and Part C signatures recorded above. A hard-copy client is gated on neither KYC nor screening."
-                    : editing
-                      ? `Approval needs the Part B and Part C signatures, a file scoring ${KYC_APPROVAL_THRESHOLD}% on the KYC checklist, and a cleared compliance screening.`
-                      : `A new client is saved as pending: approval also needs a file scoring ${KYC_APPROVAL_THRESHOLD}% and a cleared compliance screening, which is run from their page once Part C is signed.`
-                }
-              >
-                <Select
-                  id="onboarding-onboarding_status"
-                  value={status}
-                  onChange={(event) => setStatus(event.target.value as OnboardingStatus)}
+              {source === "HARD_COPY" ? (
+                <Field
+                  label="Decision"
+                  full
+                  hint="Approval needs the Part B and Part C signatures recorded above. A pre-existing client is recorded rather than onboarded, so it is gated on neither KYC nor screening."
                 >
-                  {STATUSES.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
+                  <Select
+                    id="onboarding-onboarding_status"
+                    value={status}
+                    onChange={(event) => setStatus(event.target.value as OnboardingStatus)}
+                  >
+                    {STATUSES.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              ) : (
+                // A client onboarded here is approved by the process, not on
+                // this form: the officer submits the file, compliance screens
+                // and assesses it, legal approves and finance activates.
+                // Offering a decision to pick here would promise something the
+                // service refuses.
+                <Field label="Decision" full>
+                  <p className="muted mt-0 mb-0">
+                    Saved as pending. Once the file is complete, submit it for screening from the
+                    client&rsquo;s page — compliance screens and assesses them, legal approves, and
+                    finance executes the agreement and activates the client.
+                  </p>
+                </Field>
+              )}
             </FormGrid>
           </Section>
         </fieldset>
@@ -1413,7 +1728,7 @@ export function ClientFormModal({
             }
           >
             <div className="grid grid-cols-1 gap-3">
-              {documentSlots(clientType, owners).map((slot) => (
+              {documentSlots(clientType, origin, owners).map((slot) => (
                 <FileDropZone
                   key={slot.key}
                   label={slot.label}

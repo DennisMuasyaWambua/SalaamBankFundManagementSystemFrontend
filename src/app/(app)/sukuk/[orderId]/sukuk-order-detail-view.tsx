@@ -1,0 +1,162 @@
+"use client";
+
+import type { ReactNode } from "react";
+import { Card, Grid, KpiCard, SplitGrid } from "@/components/ui/card";
+import { StatusPill } from "@/components/ui/pill";
+import { formatDate, formatMoney, formatNumber, formatPercent } from "@/lib/format";
+import type { SukukOrderDetail } from "@/lib/types";
+
+/**
+ * The pricing sheet behind one sukuk order, laid out the way the prototype
+ * shows it: price & value, the accrued profit that bridges clean and dirty,
+ * and the coupon profile the holding earns going forward.
+ */
+export function SukukOrderDetailView({ detail }: { detail: SukukOrderDetail }) {
+  const b = detail.breakdown;
+  const ccy = detail.currency;
+  const sideWord = detail.side.toUpperCase() === "SELL" ? "sale" : "purchase";
+  const paidOrReceived = detail.side.toUpperCase() === "SELL" ? "Received" : "Paid";
+
+  return (
+    <>
+      {b.warnings && b.warnings.length ? (
+        <div className="mb-3.5 flex flex-col gap-2">
+          {b.warnings.map((warning, i) => (
+            <p
+              key={i}
+              className="text-[11px] text-negative bg-[#fde7e7] border border-[#f3cccc] rounded-md px-3 py-2 m-0"
+            >
+              ⚠ {warning}
+            </p>
+          ))}
+        </div>
+      ) : null}
+
+      <Grid cols={4}>
+        <KpiCard label="Face value" value={formatMoney(detail.face_value, ccy)} />
+        <KpiCard
+          label="Clean value"
+          value={formatMoney(b.clean_value, ccy)}
+          hint={`${formatPercent(b.clean_price_pct, 3)} of nominal`}
+        />
+        <KpiCard
+          label={`Dirty (settlement) amount ${paidOrReceived.toLowerCase()}`}
+          value={formatMoney(b.dirty_amount, ccy)}
+          hint={`${formatPercent(b.dirty_price_pct, 3)} of nominal`}
+        />
+        <KpiCard label="Coupon rate" value={formatPercent(detail.coupon_rate_pct, 2)} />
+      </Grid>
+
+      <Card className="mt-3.5" title="Identity">
+        <Grid cols={4}>
+          <Field label="Issuer" value={detail.issuer || "—"} />
+          <Field label="ISIN" value={detail.isin} />
+          <Field label="Transaction" value={<StatusPill status={detail.side} />} />
+          <Field label="Status" value={<StatusPill status={detail.status} />} />
+          <Field label="Portfolio" value={detail.portfolio_name || detail.portfolio_id} />
+          <Field label="Client" value={detail.client_name || detail.client_id} />
+          <Field label="Custodian" value={detail.custodian} />
+          <Field label="Order number" value={detail.order_number || "—"} />
+          <Field label="Coupon frequency" value={detail.coupon_frequency || "—"} />
+          <Field label="Maturity" value={formatDate(detail.maturity_date)} />
+        </Grid>
+      </Card>
+
+      <SplitGrid className="mt-3.5">
+        <Card title="Price & value">
+          <MetricLine
+            label="Pricing basis"
+            value={b.pricing_basis}
+          />
+          <MetricLine label="Clean price (%)" value={formatNumber(round3(b.clean_price_pct))} />
+          <MetricLine label="Clean value" value={formatMoney(b.clean_value, ccy)} />
+          <MetricLine
+            label={b.premium_discount < 0 ? "Discount to nominal" : "Premium over nominal"}
+            value={formatMoney(Math.abs(b.premium_discount), ccy)}
+          />
+          <MetricLine label="Current yield" value={formatPercent(b.current_yield_pct, 4)} />
+          {b.yield_to_maturity_pct ? (
+            <MetricLine
+              label="Yield to maturity"
+              value={formatPercent(b.yield_to_maturity_pct, 4)}
+            />
+          ) : null}
+
+          <div className="label border-t border-line pt-3 mt-3">
+            Accrued profit &amp; dirty (settlement) price
+          </div>
+          <MetricLine label="Last coupon date" value={formatDate(b.last_coupon_date)} />
+          <MetricLine label="Trade / settlement date" value={formatDate(b.trade_date)} />
+          <MetricLine label={`Days accrued (${b.day_count_basis})`} value={formatNumber(b.days_accrued)} />
+          <MetricLine
+            label={`Accrued profit at ${sideWord}`}
+            value={formatMoney(b.accrued_profit, ccy)}
+            hint={b.accrued_is_override ? "per source" : undefined}
+          />
+          <MetricLine
+            label={`Dirty (settlement) amount ${paidOrReceived.toLowerCase()}`}
+            value={formatMoney(b.dirty_amount, ccy)}
+            highlight
+          />
+          <MetricLine label="Dirty price (%)" value={formatNumber(round3(b.dirty_price_pct))} />
+        </Card>
+
+        <Card title={`Profit going forward (post-${sideWord})`}>
+          <MetricLine label="Next coupon date" value={formatDate(b.next_coupon_date)} />
+          <MetricLine
+            label="Full coupon receivable"
+            value={formatMoney(b.full_coupon_receivable, ccy)}
+          />
+          <MetricLine
+            label="Of which: recovery of accrued profit paid"
+            value={formatMoney(b.accrued_recovery, ccy)}
+          />
+          <MetricLine
+            label="Of which: own profit earned in first period"
+            value={formatMoney(b.own_profit_first_period, ccy)}
+          />
+          <MetricLine
+            label="Steady-state avg monthly profit"
+            value={formatMoney(b.steady_state_monthly, ccy)}
+          />
+          <MetricLine label="Annual coupon income" value={formatMoney(b.annual_coupon_income, ccy)} />
+        </Card>
+      </SplitGrid>
+    </>
+  );
+}
+
+function round3(value: number): number {
+  return Math.round(value * 1000) / 1000;
+}
+
+function Field({ label, value }: { label: string; value: ReactNode }) {
+  return (
+    <div>
+      <div className="label">{label}</div>
+      <div>{value}</div>
+    </div>
+  );
+}
+
+function MetricLine({
+  label,
+  value,
+  hint,
+  highlight = false,
+}: {
+  label: string;
+  value: ReactNode;
+  hint?: string;
+  highlight?: boolean;
+}) {
+  return (
+    <div className="flex items-baseline justify-between gap-3 py-1.5 border-b border-line last:border-b-0">
+      <span className="text-[12px]">{label}</span>
+      <span className={`text-[12px] font-semibold text-right ${highlight ? "text-positive" : ""}`}>
+        {value}
+        {hint ? <div className="muted text-[11px] font-normal">{hint}</div> : null}
+      </span>
+    </div>
+  );
+}

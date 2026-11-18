@@ -3,17 +3,24 @@ import { APP_ROUTES, BACKEND_ROUTES } from "./endpoints";
 import type {
   AccountingReconciliation,
   AccountingSummary,
+  BalanceBreakdown,
   BalanceSheet,
   BankMovement,
   Bill,
   BillingOverview,
+  CashControlAccount,
+  ClientPeriodStatement,
   ClientStatement,
+  Drilldown,
+  FirmStatement,
   FundsLedger,
   GeneralLedgerRow,
   InvestmentAccountingRow,
   Invoice,
   LedgerAccount,
+  PeriodComparison,
   ProfitAndLoss,
+  StatementPeriod,
   Transaction,
   TransactionSummary,
   TrialBalance,
@@ -78,6 +85,29 @@ export function createTransaction(payload: CreateTransactionPayload) {
 }
 
 /** Posting is the checker's action; the backend refuses the maker's own. */
+/**
+ * Corrects a capture that has not been posted. The service refuses once a
+ * checker has posted it — a posted entry is reversed, never edited — and
+ * refuses anyone but the maker who captured it.
+ */
+export function updateTransaction(transactionID: string, payload: CreateTransactionPayload) {
+  return api.patch<Transaction>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.accounting.updateTransaction(transactionID)),
+    payload,
+  );
+}
+
+/**
+ * Discards a capture raised in error. Refused once it has been posted — a
+ * posted entry is reversed, never deleted — and refused to anyone but the
+ * maker who raised it.
+ */
+export function deleteTransaction(transactionID: string) {
+  return api.delete<void>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.accounting.updateTransaction(transactionID)),
+  );
+}
+
 export function postTransaction(transactionID: string) {
   return api.post<Transaction>(
     APP_ROUTES.proxy(BACKEND_ROUTES.accounting.postTransaction(transactionID)),
@@ -92,18 +122,90 @@ export function reverseTransaction(transactionID: string, reason?: string) {
   );
 }
 
+export interface TransactionCorrectionBreakdownLine {
+  account: string;
+  /** Which side this line's own account sits on; the fixed (non-custody)
+   *  account takes the opposite side for that one line. Omit to default
+   *  to whichever side the custody account itself originally held. */
+  side?: "debit" | "credit";
+  amount: number;
+}
+
+export interface TransactionCorrectionPayload {
+  /** Omit to keep the posted amount unchanged. */
+  amount?: number;
+  /** Omit to keep the posted date unchanged. */
+  txn_date?: string;
+  /** Omit to keep the posted narration unchanged. */
+  narration?: string;
+  /** Redirects whichever side of the posting is a custody cash account onto
+   *  a different account in the chart; omit to keep the original's own
+   *  accounts. Ignored once breakdown is given. */
+  cash_account?: string;
+  /** Splits the corrected amount across several accounts instead of moving
+   *  it onto just one — must add up to the corrected amount exactly. */
+  breakdown?: TransactionCorrectionBreakdownLine[];
+  reason?: string;
+}
+
+export interface TransactionCorrectionResult {
+  reversal: Transaction;
+  replacement?: Transaction;
+  replacements?: Transaction[];
+}
+
+/**
+ * Fixes a posted figure without rewriting it: reverses the original with a
+ * linked contra entry, then captures its replacement at the corrected
+ * amount, date, or narration — left pending for a checker other than
+ * whoever requested this to post. The one-call version of reverse-then-
+ * recapture.
+ */
+export function correctTransaction(transactionID: string, payload: TransactionCorrectionPayload) {
+  return api.post<TransactionCorrectionResult>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.accounting.correctTransaction(transactionID)),
+    payload,
+  );
+}
+
 export function listLedgerAccounts() {
   return api.get<LedgerAccount[]>(APP_ROUTES.proxy(BACKEND_ROUTES.accounting.accounts));
 }
 
-export function createLedgerAccount(payload: {
-  code: string;
+export interface LedgerAccountPayload {
+  code?: string;
   name: string;
   type: string;
+  /** Defaults to ACCOUNT server-side when omitted. */
+  level?: string;
+  /** Required for a GROUP or ACCOUNT — the heading it sits under. */
+  parent_code?: string;
+  /** Defaults from type (DR for Asset/Expense, CR otherwise) when omitted. */
+  normal_balance?: string;
+  /** Defaults from type (IS for Income/Expense, BS otherwise) when omitted. */
+  statement?: string;
   sub_ledger?: string;
   currency?: string;
-}) {
+  notes?: string;
+}
+
+export function createLedgerAccount(payload: LedgerAccountPayload) {
   return api.post<LedgerAccount>(APP_ROUTES.proxy(BACKEND_ROUTES.accounting.accounts), payload);
+}
+
+/** Renames or reclassifies an account in place. The code — what everything
+ * else addresses it by — cannot change. */
+export function updateLedgerAccount(code: string, payload: LedgerAccountPayload) {
+  return api.patch<LedgerAccount>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.accounting.account(code)),
+    payload,
+  );
+}
+
+/** Refused by the backend once anything — a posted entry, a captured transaction,
+ * the posting engine itself — has ever addressed the account by its code. */
+export function deleteLedgerAccount(code: string) {
+  return api.delete<void>(APP_ROUTES.proxy(BACKEND_ROUTES.accounting.account(code)));
 }
 
 export function getFundsLedger(query: TransactionQuery = {}) {
@@ -129,6 +231,24 @@ export function getGeneralLedger(params: { account?: string; from?: string; to?:
   return api.get<GeneralLedgerRow[]>(withQuery(BACKEND_ROUTES.accounting.journal, params));
 }
 
+/**
+ * The universe's Cash Control segment, from the position as at `as_at` — the
+ * close of business that day — through every debit and credit since, each
+ * named by the asset class behind it and the account on the other side of
+ * it. See CashControlAccount for why it reads in base currency where the
+ * per-account statements read in their own.
+ *
+ * Read from the universe's own route rather than the accounting hub's, since
+ * that is where the segment lives: the investment desk reads it under the
+ * same permission as every other segment of the universe, without needing
+ * accounting:read as well.
+ */
+export function getCashControlAccount(params: { as_at?: string; to?: string } = {}) {
+  return api.get<CashControlAccount>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.assetClasses.cashControl(params)),
+  );
+}
+
 export function getTrialBalance(params: { from?: string; to?: string } = {}) {
   return api.get<TrialBalance>(withQuery(BACKEND_ROUTES.accounting.trialBalance, params));
 }
@@ -144,6 +264,78 @@ export function getBalanceSheet(asAt?: string) {
 export function getAccountingReconciliation() {
   return api.get<AccountingReconciliation>(
     APP_ROUTES.proxy(BACKEND_ROUTES.accounting.reconciliation),
+  );
+}
+
+/**
+ * The client statement as a run of periods with a running balance. An empty
+ * client id reads the whole book, every profit line naming its own client.
+ */
+export function getClientPeriodStatement(params: {
+  client_id?: string;
+  portfolio_id?: string;
+  from?: string;
+  to?: string;
+  period?: StatementPeriod;
+}) {
+  return api.get<ClientPeriodStatement>(
+    withQuery(BACKEND_ROUTES.accounting.statementPeriods, params),
+  );
+}
+
+/**
+ * How a client-funds balance as of one date was arrived at: the same
+ * control formula the period statement's Opening and Closing settle on,
+ * with the profit line opened out to the placements that earned it.
+ */
+export function getBalanceBreakdown(params: {
+  client_id?: string;
+  portfolio_id?: string;
+  as_of: string;
+}) {
+  return api.get<BalanceBreakdown>(
+    withQuery(BACKEND_ROUTES.accounting.balanceBreakdown, params),
+  );
+}
+
+export function getFirmStatement(params: {
+  from?: string;
+  to?: string;
+  period?: StatementPeriod;
+} = {}) {
+  return api.get<FirmStatement>(withQuery(BACKEND_ROUTES.accounting.firmStatement, params));
+}
+
+export function getPeriodComparison(params: {
+  from?: string;
+  to?: string;
+  period?: StatementPeriod;
+} = {}) {
+  return api.get<PeriodComparison>(withQuery(BACKEND_ROUTES.accounting.comparison, params));
+}
+
+/** The postings behind one figure. Every filter is optional and they compound.
+ *  accounts is for a figure summed across more than one account at once —
+ *  "Cash by custodian"'s own total for one bank, say — and is ignored once
+ *  account is also given. */
+export function getDrilldown(params: {
+  account?: string;
+  accounts?: string[];
+  side?: string;
+  transaction_id?: string;
+  client_id?: string;
+  portfolio_id?: string;
+  order_id?: string;
+  type?: string;
+  from?: string;
+  to?: string;
+}) {
+  const { accounts, ...rest } = params;
+  return api.get<Drilldown>(
+    withQuery(BACKEND_ROUTES.accounting.drilldown, {
+      ...rest,
+      accounts: accounts && accounts.length > 0 ? accounts.join(",") : undefined,
+    }),
   );
 }
 

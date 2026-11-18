@@ -18,7 +18,7 @@ import {
 } from "@/lib/api/risk";
 import { useAuth } from "@/lib/auth/auth-context";
 import { formatDate, formatKsh } from "@/lib/format";
-import type { Eligibility, KycException } from "@/lib/types";
+import type { AmlAssessmentView, Eligibility, KycException } from "@/lib/types";
 
 /**
  * Where this client stands against the portfolio gate, on the client's own
@@ -37,9 +37,12 @@ const RATING_TONES: Record<string, PillTone> = {
 export function RiskPanel({
   clientID,
   eligibility,
+  amlAssessments = [],
 }: {
   clientID: string;
   eligibility: Eligibility | null;
+  /** The client's AML/CFT/CPF assessments, newest first. */
+  amlAssessments?: AmlAssessmentView[];
 }) {
   const router = useRouter();
   const { can } = useAuth();
@@ -62,6 +65,14 @@ export function RiskPanel({
   const canScreen = can(PERMISSIONS.complianceRiskScreen);
   const canRequestException = can(PERMISSIONS.kycExceptionRequest);
   const { kyc, compliance, financial } = eligibility;
+
+  // The one that counts is the latest reviewed; failing that, whatever is
+  // still open, so the panel can offer to carry on with it.
+  const reviewedAml = amlAssessments.find((row) => row.status === "REVIEWED");
+  const openAml = amlAssessments.find(
+    (row) => row.status === "DRAFT" || row.status === "SUBMITTED",
+  );
+  const currentAml = reviewedAml ?? openAml ?? amlAssessments[0];
 
   async function beginScreening() {
     setStarting(true);
@@ -103,6 +114,11 @@ export function RiskPanel({
                 href={`/risk/financial/${financial.assessment_id}`}
               >
                 Open the assessment
+              </Link>
+            ) : null}
+            {currentAml ? (
+              <Link className="btn-secondary no-underline" href={`/risk/aml/${currentAml.id}`}>
+                Open the AML assessment
               </Link>
             ) : null}
             {!eligibility.advisory && !kyc.met && canRequestException ? (
@@ -156,6 +172,32 @@ export function RiskPanel({
             ]
               .filter(Boolean)
               .join(" · ")}
+          />
+          <Row
+            met={Boolean(reviewedAml)}
+            advisory={eligibility.advisory}
+            title={
+              reviewedAml
+                ? `AML/CFT/CPF assessment — ${reviewedAml.risk_level.toLowerCase()} risk`
+                : openAml
+                  ? `AML/CFT/CPF assessment — ${openAml.status.toLowerCase()}`
+                  : "AML/CFT/CPF assessment — not yet computed"
+            }
+            detail={
+              reviewedAml
+                ? [
+                    `Score ${reviewedAml.total_score.toFixed(2)} of 12`,
+                    reviewedAml.due_diligence,
+                    reviewedAml.next_review_date
+                      ? `review ${formatDate(reviewedAml.next_review_date)}`
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")
+                : openAml
+                  ? "Computed from the client's file; reviewed before onboarding is approved"
+                  : "Computed automatically once the client's details are saved"
+            }
           />
           <Row
             met={financial.met}

@@ -136,6 +136,16 @@ export default function ReportsPage() {
             </Link>
           }
         />
+
+        <MenuCard
+          title="CMA Capital Adequacy"
+          description="SIBK's own Risk-Based Capital Adequacy return, filed with the Capital Markets Authority each period."
+          action={
+            <Link href="/reports/cma" className="btn-secondary no-underline inline-block">
+              Open
+            </Link>
+          }
+        />
       </div>
 
       <p className="muted mt-4">

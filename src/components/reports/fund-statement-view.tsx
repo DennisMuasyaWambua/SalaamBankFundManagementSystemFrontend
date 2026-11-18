@@ -1,5 +1,6 @@
 import { Card } from "@/components/ui/card";
 import type { FundBlock, FundStatementData, HoldingRow } from "@/lib/reports/fund-statement";
+import type { FundUnitHolderStatement } from "@/lib/types";
 import {
   Band,
   DynamicTable,
@@ -11,6 +12,110 @@ import {
   fmt,
   pct,
 } from "@/components/reports/statement-parts";
+
+/**
+ * The fund divided among the people who own it. A fund stands in the book as
+ * one client — one name, one set of portfolios — but the money behind it is
+ * its unit holders', in proportion to the units each of them holds. This is
+ * the table that says who holds what, what a unit is worth, and whose share
+ * of the fund's profit is whose.
+ *
+ * The firm's own share comes off before any of this: what is divided here is
+ * what the fund distributes, not what it grossed.
+ */
+function UnitHolderTable({ statement }: { statement: FundUnitHolderStatement }) {
+  if (statement.holders.length === 0) {
+    return <p className="muted">No unit holder is recorded against this fund.</p>;
+  }
+
+  const units = (value: number) =>
+    value.toLocaleString("en-GB", { minimumFractionDigits: 0, maximumFractionDigits: 6 });
+
+  return (
+    <>
+      <div className="mb-3 grid grid-cols-2 gap-x-6 gap-y-2 text-[12px] md:grid-cols-4">
+        <div>
+          <div className="label">Unit price</div>
+          <div className="font-medium">
+            {fmt(statement.unit_price)}
+            {statement.indicative ? <span className="muted"> · indicative</span> : null}
+          </div>
+        </div>
+        <div>
+          <div className="label">Units in issue</div>
+          <div className="font-medium">{units(statement.total_units)}</div>
+        </div>
+        <div>
+          <div className="label">Net asset value</div>
+          <div className="font-medium">{fmt(statement.net_asset_value)}</div>
+        </div>
+        <div>
+          <div className="label">Profit to divide</div>
+          <div className="font-medium">{fmt(statement.distributable)}</div>
+        </div>
+      </div>
+
+      <table className="table">
+        <thead>
+          <tr>
+            <th>Unit holder</th>
+            <th className="text-right">Units</th>
+            <th className="text-right">% of fund</th>
+            <th className="text-right">Unit price</th>
+            <th className="text-right">Value</th>
+            <th className="text-right">Share of profit</th>
+            <th className="text-right">Earned to date</th>
+            <th>Joined</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {statement.holders.map((holder) => (
+            <tr key={holder.client_id}>
+              <td>{holder.client_name || holder.client_id}</td>
+              <td className="text-right">{units(holder.units)}</td>
+              <td className="text-right">{pct(holder.participation_pct)}</td>
+              <td className="text-right">{fmt(holder.unit_price)}</td>
+              <td className="text-right">{fmt(holder.value)}</td>
+              <td className="text-right font-medium">{fmt(holder.profit_share)}</td>
+              <td className="text-right">{fmt(holder.profit_share_to_date)}</td>
+              <td>
+                {holder.joined_on}
+                {holder.joined_in_period ? <span className="muted"> · new</span> : null}
+              </td>
+              <td>
+                {holder.active
+                  ? "Holding"
+                  : `Exited ${holder.exited_on ?? ""}`.trim()}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr className="font-semibold">
+            <td>Total — {statement.holder_count} holder(s)</td>
+            <td className="text-right">{units(statement.total_units)}</td>
+            <td className="text-right">{pct(100)}</td>
+            <td />
+            <td className="text-right">{fmt(statement.net_asset_value)}</td>
+            <td className="text-right">{fmt(statement.distributable)}</td>
+            <td className="text-right">{fmt(statement.distributable_to_date)}</td>
+            <td />
+            <td />
+          </tr>
+        </tfoot>
+      </table>
+
+      <p className="muted mt-2 text-[11px]">
+        Units and value are in {statement.currency}, priced at the valuation of{" "}
+        {statement.valuation_date || "no final valuation yet"}. Profit is in{" "}
+        {statement.profit_currency} and is each holder&rsquo;s share of what the fund distributes
+        after the firm&rsquo;s own share — projected over the placements&rsquo; full terms, with
+        &ldquo;earned to date&rdquo; the part already run as at {statement.as_of}.
+      </p>
+    </>
+  );
+}
 
 function HoldingsTable({ holdings, fundName, total }: { holdings: HoldingRow[]; fundName: string; total: number }) {
   const groups = new Map<string, HoldingRow[]>();
@@ -121,9 +226,15 @@ function FundSection({ fund, scoped }: { fund: FundBlock; scoped: boolean }) {
         </div>
       ) : null}
 
-      <h4 className="mb-2 text-[12px] font-semibold">{scoped ? "Client participation" : "Participating clients"}</h4>
+      <h4 className="mb-2 text-[12px] font-semibold">
+        {scoped ? "Your unit holding" : "Unit holders"}
+      </h4>
       <div className="mb-4 break-inside-avoid">
-        <DynamicTable rows={fund.participants} empty="No participating clients recorded." />
+        {fund.unitHolders ? (
+          <UnitHolderTable statement={fund.unitHolders} />
+        ) : (
+          <DynamicTable rows={fund.participants} empty="No participating clients recorded." />
+        )}
       </div>
 
       <h4 className="mb-2 text-[12px] font-semibold">Holdings</h4>

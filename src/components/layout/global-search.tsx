@@ -39,7 +39,10 @@ function hrefFor(hit: SearchHit): { group: string; href: string } {
     case "custodian":
       return { group: "Custodians", href: "/portfolios" + anchor };
     case "order":
-      return hit.asset_class === "Private Financing"
+      // "Private Financing" is the name the class went by before it was
+      // renamed; orders raised under it are still on the book and still
+      // belong on the facilities page.
+      return hit.asset_class === "Private Credit" || hit.asset_class === "Private Financing"
         ? { group: "Financing", href: "/financing" + anchor }
         : { group: "Orders", href: "/orders" + anchor };
     case "transaction":
@@ -70,7 +73,11 @@ export function GlobalSearch() {
 
   // Screens the signed-in role can reach, matched on the label.
   const screens = useMemo<NavItem[]>(
-    () => NAVIGATION.flatMap((section) => section.items).filter((item) => can(item.permission)),
+    () =>
+      NAVIGATION.flatMap((section) => section.items).filter(
+        // A planned screen has nowhere to go, so it is not offered here.
+        (item) => !item.planned && can(item.permission),
+      ),
     [can],
   );
 

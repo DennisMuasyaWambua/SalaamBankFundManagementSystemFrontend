@@ -2,10 +2,12 @@
 
 import { useCallback, useState } from "react";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
+import { Modal } from "@/components/ui/modal";
 import { StatusPill } from "@/components/ui/pill";
 import { DataTable, type Column } from "@/components/ui/table";
 import { FilterSelect, SearchInput, Toolbar } from "@/components/ui/toolbar";
 import {
+  deleteTransaction,
   getClientStatement,
   getFundsLedger,
   listTransactions,
@@ -17,27 +19,36 @@ import { ApiError } from "@/lib/api/http";
 import { useAuth } from "@/lib/auth/auth-context";
 import { downloadCsv } from "@/lib/csv";
 import { formatDate, formatKsh, formatNumber } from "@/lib/format";
-import type { FundsLedger, FundsLedgerRow, StatementLine, TransactionSummary } from "@/lib/types";
+import type {
+  FundsLedger,
+  FundsLedgerRow,
+  LedgerAccount,
+  StatementLine,
+  TransactionSummary,
+} from "@/lib/types";
+import { DrilldownModal, Figure, useDrilldown } from "./drilldown";
 import { ExportBar, Formula, Panel } from "./panel-shell";
+import { PortfolioOption } from "./portfolio-option";
+import { TransactionModal } from "./transaction-modal";
 import { usePanelData } from "./use-panel-data";
 
-/** A ledger column shows a blank rather than a zero for movements it did not carry. */
-function amount(value: number): string {
-  return value === 0 ? "—" : formatNumber(value);
-}
+export type { PortfolioOption };
 
-const TXN_TYPES = ["All Types", "RECEIPT", "INVESTMENT", "PROFIT", "FEE", "WITHDRAWAL", "TRANSFER", "JOURNAL"];
+const TXN_TYPES = [
+  "All Types",
+  "RECEIPT",
+  "INVESTMENT",
+  "PROFIT",
+  "PROFIT_RECEIVED",
+  "FEE",
+  "WITHDRAWAL",
+  "TRANSFER",
+  "JOURNAL",
+];
 const TXN_STATUSES = ["All Status", "PENDING", "POSTED", "REVERSED"];
 
 function selected(value: string): string | undefined {
   return value.startsWith("All ") ? undefined : value;
-}
-
-export interface PortfolioOption {
-  id: string;
-  name: string;
-  clientId: string;
-  clientName: string;
 }
 
 /* ---- Client funds ledger ---- */
@@ -52,6 +63,29 @@ export function FundsLedgerPanel({ portfolios }: { portfolios: PortfolioOption[]
     [portfolioId, type],
   );
   const state = usePanelData<FundsLedger>(load);
+  const drilldown = useDrilldown();
+
+  // One row is a single posted movement, so each of its columns opens that
+  // movement's own day on its own portfolio — what else landed beside it.
+  const openRow = (row: FundsLedgerRow, label: string, value: number) =>
+    drilldown.open({
+      title: `${label} — ${row.reference}`,
+      caption: `Posted on ${formatDate(row.date)} against ${
+        row.portfolio_name || "this portfolio"
+      }, coming to ${formatNumber(value)}.`,
+      params: {
+        portfolio_id: row.portfolio_id,
+        type: row.txn_type,
+        from: row.date,
+        to: row.date,
+      },
+    });
+
+  const movement = (label: string, pick: (row: FundsLedgerRow) => number): Column<FundsLedgerRow> => ({
+    header: label,
+    cell: (row) => <Figure value={pick(row)} onOpen={() => openRow(row, label, pick(row))} />,
+    align: "right",
+  });
 
   const columns: Column<FundsLedgerRow>[] = [
     { header: "Date", cell: (row) => formatDate(row.date) },
@@ -60,14 +94,56 @@ export function FundsLedgerPanel({ portfolios }: { portfolios: PortfolioOption[]
     { header: "Type", cell: (row) => <StatusPill status={row.txn_type} /> },
     { header: "Reference", cell: (row) => row.reference },
     { header: "CCY", cell: (row) => row.currency },
-    { header: "Receipts", cell: (row) => amount(row.receipts), align: "right" },
-    { header: "Investments", cell: (row) => amount(row.investments), align: "right" },
-    { header: "Profit", cell: (row) => amount(row.profit), align: "right" },
-    { header: "Fees", cell: (row) => amount(row.fees), align: "right" },
-    { header: "Withdrawals", cell: (row) => amount(row.withdrawals), align: "right" },
-    { header: "Transfers", cell: (row) => amount(row.transfers), align: "right" },
-    { header: "Closing", cell: (row) => formatNumber(row.closing), align: "right" },
+    movement("Receipts", (row) => row.receipts),
+    movement("Investments", (row) => row.investments),
+    movement("Profit", (row) => row.profit),
+    movement("Fees", (row) => row.fees),
+    movement("Withdrawals", (row) => row.withdrawals),
+    movement("Transfers", (row) => row.transfers),
+    {
+      // The running balance of the portfolio, not a movement — so it opens
+      // everything posted on that portfolio up to and including this day.
+      header: "Closing",
+      cell: (row) => (
+        <Figure
+          value={row.closing}
+          onOpen={() =>
+            drilldown.open({
+              title: `Balance — ${row.portfolio_name || "portfolio"}`,
+              caption: `Everything posted on this portfolio up to ${formatDate(
+                row.date,
+              )}, which is the ${formatNumber(row.closing)} it stood at.`,
+              params: { portfolio_id: row.portfolio_id, to: row.date },
+            })
+          }
+        />
+      ),
+      align: "right",
+    },
   ];
+
+  const totalChip = (label: string, value: number, type?: string) => (
+    <KpiCard
+      label={label}
+      value={
+        <Figure
+          value={value}
+          format={formatKsh}
+          onOpen={
+            type
+              ? () =>
+                  drilldown.open({
+                    title: label,
+                    caption: `Every ${label.toLowerCase()} posting behind this total.`,
+                    params: { portfolio_id: portfolioId, type },
+                  })
+              : undefined
+          }
+        />
+      }
+      tone={label === "Withdrawals" ? "negative" : label === "Receipts" || label === "Profit" ? "positive" : undefined}
+    />
+  );
 
   return (
     <>
@@ -97,16 +173,18 @@ export function FundsLedgerPanel({ portfolios }: { portfolios: PortfolioOption[]
               empty="No posted movements yet. Capture a transaction and have a checker post it."
             />
             <Grid cols={6} className="mt-3.5">
-              <KpiCard label="Receipts" value={formatKsh(ledger.totals.receipts)} tone="positive" />
-              <KpiCard label="Investments" value={formatKsh(ledger.totals.investments)} />
-              <KpiCard label="Profit" value={formatKsh(ledger.totals.profit)} tone="positive" />
-              <KpiCard label="Fees" value={formatKsh(ledger.totals.fees)} />
-              <KpiCard label="Withdrawals" value={formatKsh(ledger.totals.withdrawals)} tone="negative" />
-              <KpiCard label="Closing funds" value={formatKsh(ledger.totals.closing)} />
+              {totalChip("Receipts", ledger.totals.receipts, "RECEIPT")}
+              {totalChip("Investments", ledger.totals.investments, "INVESTMENT")}
+              {totalChip("Profit", ledger.totals.profit, "PROFIT")}
+              {totalChip("Fees", ledger.totals.fees, "FEE")}
+              {totalChip("Withdrawals", ledger.totals.withdrawals, "WITHDRAWAL")}
+              {totalChip("Closing funds", ledger.totals.closing)}
             </Grid>
           </>
         )}
       </Panel>
+
+      <DrilldownModal request={drilldown.request} onClose={drilldown.close} />
 
       <div className="card mt-3.5">
         <h3 className="card-title">Client funds control formula</h3>
@@ -127,9 +205,12 @@ export function FundsLedgerPanel({ portfolios }: { portfolios: PortfolioOption[]
 
 export function TransactionLedgerPanel({
   portfolios,
+  accounts,
   onChanged,
 }: {
   portfolios: PortfolioOption[];
+  /** Needed by the edit form, which lets a journal name both its accounts. */
+  accounts: LedgerAccount[];
   onChanged: () => void;
 }) {
   const { can, user } = useAuth();
@@ -141,6 +222,9 @@ export function TransactionLedgerPanel({
   const [portfolio, setPortfolio] = useState("All Portfolios");
   const [actionError, setActionError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [editing, setEditing] = useState<TransactionSummary | null>(null);
+  const [deleting, setDeleting] = useState<TransactionSummary | null>(null);
+  const drilldown = useDrilldown();
 
   const portfolioId = portfolios.find((option) => option.name === portfolio)?.id;
   const load = useCallback(
@@ -186,7 +270,27 @@ export function TransactionLedgerPanel({
     { header: "Type", cell: (row) => <StatusPill status={row.txn_type} /> },
     { header: "Narration", cell: (row) => row.narration || "—" },
     { header: "CCY", cell: (row) => row.currency },
-    { header: "Amount", cell: (row) => formatNumber(row.amount), align: "right" },
+    {
+      header: "Amount",
+      cell: (row) => (
+        <Figure
+          value={row.amount}
+          onOpen={
+            // Only a posted movement has reached the journal; a pending
+            // capture has nothing behind it to show yet.
+            row.status === "POSTED"
+              ? () =>
+                  drilldown.open({
+                    title: `${row.reference} — ${row.txn_type}`,
+                    caption: `What this movement posted on ${formatDate(row.txn_date)}.`,
+                    params: { from: row.txn_date, to: row.txn_date, type: row.txn_type },
+                  })
+              : undefined
+          }
+        />
+      ),
+      align: "right",
+    },
     {
       header: "GL",
       cell: (row) => (
@@ -208,25 +312,51 @@ export function TransactionLedgerPanel({
 
     if (row.status === "PENDING") {
       // The service refuses a maker posting their own capture; saying so on the
-      // button is clearer than letting the click fail.
+      // button is clearer than letting the click fail. The mirror of that rule
+      // is the edit: a capture is the maker's own to correct, and only until a
+      // checker posts it.
       const ownCapture = row.maker_id === user.id;
       const blocked = !canPost || ownCapture;
       return (
-        <button
-          type="button"
-          className="btn-secondary text-[10px] px-2 py-1"
-          disabled={blocked || busy}
-          title={
-            !canPost
-              ? `Requires the ${PERMISSIONS.accountingPost} permission`
-              : ownCapture
-                ? "You captured this transaction, so you cannot post it"
-                : undefined
-          }
-          onClick={() => run(() => postTransaction(row.id), row.id)}
-        >
-          {busy ? "Posting…" : "Post"}
-        </button>
+        <div className="flex gap-1 justify-end">
+          {ownCapture ? (
+            <>
+              <button
+                type="button"
+                className="btn-secondary text-[10px] px-2 py-1"
+                disabled={busy}
+                title="Correct this capture before a checker posts it"
+                onClick={() => setEditing(row)}
+              >
+                Edit
+              </button>
+              <button
+                type="button"
+                className="btn-secondary text-[10px] px-2 py-1"
+                disabled={busy}
+                title="Discard this capture — it has not reached the ledger"
+                onClick={() => setDeleting(row)}
+              >
+                Delete
+              </button>
+            </>
+          ) : null}
+          <button
+            type="button"
+            className="btn-secondary text-[10px] px-2 py-1"
+            disabled={blocked || busy}
+            title={
+              !canPost
+                ? `Requires the ${PERMISSIONS.accountingPost} permission`
+                : ownCapture
+                  ? "You captured this transaction, so you cannot post it"
+                  : undefined
+            }
+            onClick={() => run(() => postTransaction(row.id), row.id)}
+          >
+            {busy ? "Posting…" : "Post"}
+          </button>
+        </div>
       );
     }
 
@@ -248,11 +378,12 @@ export function TransactionLedgerPanel({
   }
 
   return (
-    <Panel
-      title="Central Transaction Ledger"
-      description="One capture per movement. Posting writes the journal entries; a reversal adds a linked contra entry rather than editing history."
-      state={state}
-      actions={
+    <>
+      <Panel
+        title="Central Transaction Ledger"
+        description="One capture per movement. A pending capture is the maker's own to correct; posting writes the journal entries, after which a reversal adds a linked contra entry rather than editing history."
+        state={state}
+        actions={
         <ExportBar
           onCsv={() =>
             downloadCsv(
@@ -302,15 +433,68 @@ export function TransactionLedgerPanel({
         </>
       }
     >
-      {() => (
-        <DataTable
-          columns={columns}
-          rows={rows}
-          rowKey={(row) => row.id}
-          empty="No transactions match these filters."
-        />
-      )}
-    </Panel>
+        {() => (
+          <DataTable
+            columns={columns}
+            rows={rows}
+            rowKey={(row) => row.id}
+            empty="No transactions match these filters."
+          />
+        )}
+      </Panel>
+
+      <DrilldownModal request={drilldown.request} onClose={drilldown.close} />
+
+      {/* Keyed on the row so opening a different capture reseeds the form. */}
+      <TransactionModal
+        key={editing?.id ?? "none"}
+        open={editing !== null}
+        editing={editing}
+        portfolios={portfolios}
+        accounts={accounts}
+        onClose={() => setEditing(null)}
+        onSaved={() => {
+          setEditing(null);
+          state.reload();
+          onChanged();
+        }}
+      />
+
+      <Modal
+        open={deleting !== null}
+        onClose={() => setDeleting(null)}
+        title={deleting ? `Delete ${deleting.reference}?` : "Delete capture"}
+        description="Nothing has been posted against this capture, so discarding it leaves no trace in the ledger. The audit trail keeps a record that it was raised and discarded."
+        footer={
+          <>
+            <button type="button" className="btn-secondary" onClick={() => setDeleting(null)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn-danger"
+              disabled={busyId !== null}
+              onClick={() => {
+                const target = deleting;
+                if (!target) return;
+                setDeleting(null);
+                void run(() => deleteTransaction(target.id), target.id);
+              }}
+            >
+              Delete capture
+            </button>
+          </>
+        }
+      >
+        {deleting ? (
+          <p className="m-0">
+            {deleting.txn_type} · {deleting.currency} {formatNumber(deleting.amount)} · Dr{" "}
+            {deleting.debit_account} / Cr {deleting.credit_account}
+            {deleting.narration ? ` — ${deleting.narration}` : ""}
+          </p>
+        ) : null}
+      </Modal>
+    </>
   );
 }
 
@@ -328,16 +512,86 @@ export function StatementsPanel({ portfolios }: { portfolios: PortfolioOption[] 
     [clientId, from, to],
   );
   const state = usePanelData(load);
+  const drilldown = useDrilldown();
+
+  const openLine = (row: StatementLine, label: string, value: number) =>
+    drilldown.open({
+      title: `${label} — ${row.reference}`,
+      caption: `${row.transaction} posted on ${formatDate(row.date)}, coming to ${formatNumber(
+        value,
+      )}.`,
+      params: { client_id: clientId, from: row.date, to: row.date },
+    });
 
   const columns: Column<StatementLine>[] = [
     { header: "Date", cell: (row) => formatDate(row.date) },
     { header: "Transaction", cell: (row) => row.transaction },
     { header: "Reference", cell: (row) => row.reference },
     { header: "CCY", cell: (row) => row.currency },
-    { header: "Debit", cell: (row) => amount(row.debit), align: "right" },
-    { header: "Credit", cell: (row) => amount(row.credit), align: "right" },
-    { header: "Balance", cell: (row) => formatNumber(row.balance), align: "right" },
+    {
+      header: "Debit",
+      cell: (row) => <Figure value={row.debit} onOpen={() => openLine(row, "Debit", row.debit)} />,
+      align: "right",
+    },
+    {
+      header: "Credit",
+      cell: (row) => (
+        <Figure value={row.credit} onOpen={() => openLine(row, "Credit", row.credit)} />
+      ),
+      align: "right",
+    },
+    {
+      // The running balance, so it opens everything up to that day rather
+      // than the single movement on it.
+      header: "Balance",
+      cell: (row) => (
+        <Figure
+          value={row.balance}
+          onOpen={() =>
+            drilldown.open({
+              title: "Balance",
+              caption: `Everything posted on this client's funds up to ${formatDate(
+                row.date,
+              )}, which is the ${formatNumber(row.balance)} it stood at.`,
+              params: { client_id: clientId, to: row.date },
+            })
+          }
+        />
+      ),
+      align: "right",
+    },
   ];
+
+  const statementTotal = (
+    label: string,
+    value: number,
+    type?: string,
+    tone?: "positive" | "negative",
+  ) => (
+    <KpiCard
+      key={label}
+      label={label}
+      tone={tone}
+      value={
+        <Figure
+          value={value}
+          format={formatKsh}
+          onOpen={
+            type
+              ? () =>
+                  drilldown.open({
+                    title: label,
+                    caption: `Every ${label.toLowerCase()} posting on this client between ${formatDate(
+                      from,
+                    )} and ${formatDate(to)}.`,
+                    params: { client_id: clientId, type, from, to },
+                  })
+              : undefined
+          }
+        />
+      }
+    />
+  );
 
   if (clients.length === 0) {
     return (
@@ -409,14 +663,14 @@ export function StatementsPanel({ portfolios }: { portfolios: PortfolioOption[] 
         statement ? (
           <>
             <Grid cols={4}>
-              <KpiCard label="Opening funds" value={formatKsh(statement.opening)} />
-              <KpiCard label="Receipts" value={formatKsh(statement.receipts)} tone="positive" />
-              <KpiCard label="Investments" value={formatKsh(-statement.investments)} />
-              <KpiCard label="Profit" value={formatKsh(statement.profit)} tone="positive" />
-              <KpiCard label="Fees" value={formatKsh(-statement.fees)} />
-              <KpiCard label="Withdrawals" value={formatKsh(-statement.withdrawals)} tone="negative" />
-              <KpiCard label="Transfers" value={formatKsh(statement.transfers)} />
-              <KpiCard label="Closing funds" value={formatKsh(statement.closing)} />
+              {statementTotal("Opening funds", statement.opening)}
+              {statementTotal("Receipts", statement.receipts, "RECEIPT", "positive")}
+              {statementTotal("Investments", -statement.investments, "INVESTMENT")}
+              {statementTotal("Profit", statement.profit, "PROFIT", "positive")}
+              {statementTotal("Fees", -statement.fees, "FEE")}
+              {statementTotal("Withdrawals", -statement.withdrawals, "WITHDRAWAL", "negative")}
+              {statementTotal("Transfers", statement.transfers, "TRANSFER")}
+              {statementTotal("Closing funds", statement.closing)}
             </Grid>
 
             <div className="mt-3.5">
@@ -437,6 +691,8 @@ export function StatementsPanel({ portfolios }: { portfolios: PortfolioOption[] 
                 empty="No movements in this period."
               />
             </div>
+
+            <DrilldownModal request={drilldown.request} onClose={drilldown.close} />
           </>
         ) : null
       }
@@ -445,7 +701,7 @@ export function StatementsPanel({ portfolios }: { portfolios: PortfolioOption[] 
 }
 
 /** The statement picker lists clients, which are reachable through portfolios. */
-function dedupeClients(portfolios: PortfolioOption[]): PortfolioOption[] {
+export function dedupeClients(portfolios: PortfolioOption[]): PortfolioOption[] {
   const seen = new Map<string, PortfolioOption>();
   for (const portfolio of portfolios) {
     if (portfolio.clientId && !seen.has(portfolio.clientId)) seen.set(portfolio.clientId, portfolio);

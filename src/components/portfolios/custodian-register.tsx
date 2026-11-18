@@ -35,7 +35,17 @@ export function CustodianRegister({ custodians }: { custodians: Custodian[] }) {
         row.active ? <Pill tone="green">Active</Pill> : <Pill tone="grey">Inactive</Pill>,
     },
     ...(editable
-      ? [{ header: "", cell: (row: Custodian) => <ActiveToggle custodian={row} /> } as Column<Custodian>]
+      ? [
+          {
+            header: "",
+            cell: (row: Custodian) => (
+              <span className="flex gap-2 justify-end">
+                <RenameButton custodian={row} />
+                <ActiveToggle custodian={row} />
+              </span>
+            ),
+          } as Column<Custodian>,
+        ]
       : []),
   ];
 
@@ -46,6 +56,69 @@ export function CustodianRegister({ custodians }: { custodians: Custodian[] }) {
       rowKey={(row) => row.id}
       empty="No custodians in the register yet. Add the institutions that hold client assets so portfolios can name them."
     />
+  );
+}
+
+function RenameButton({ custodian }: { custodian: Custodian }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState(custodian.name);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  async function onSave() {
+    setError(null);
+    if (!name.trim()) return setError("Enter the custodian's name");
+    setPending(true);
+    try {
+      await updateCustodian(custodian.id, { name: name.trim() });
+      setOpen(false);
+      router.refresh();
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "Could not rename the custodian");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        className="btn-secondary"
+        onClick={() => {
+          setName(custodian.name);
+          setError(null);
+          setOpen(true);
+        }}
+      >
+        Rename
+      </button>
+
+      <Modal
+        open={open}
+        onClose={() => setOpen(false)}
+        title={`Rename ${custodian.name}`}
+        description="Renamed here, renamed everywhere: every portfolio carrying this custodian, and every placement whose counterparty names it, is updated to match, so the name stays one and the same in the reports."
+        footer={
+          <>
+            <button type="button" className="btn-secondary" onClick={() => setOpen(false)}>
+              Cancel
+            </button>
+            <button type="button" className="btn-primary" onClick={onSave} disabled={pending}>
+              {pending ? "Saving…" : "Save"}
+            </button>
+          </>
+        }
+      >
+        <FormGrid>
+          <Field label="Institution name" full>
+            <Input value={name} onChange={(event) => setName(event.target.value)} />
+          </Field>
+        </FormGrid>
+        <FormError message={error} />
+      </Modal>
+    </>
   );
 }
 
