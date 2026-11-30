@@ -113,10 +113,12 @@ export const BACKEND_ROUTES = {
      * detail instead of needing accounting:read on top of it. The same
      * control account is still on the hub under accounting:read.
      */
-    cashControl: (params?: { as_at?: string; to?: string }) => {
+    cashControl: (params?: { as_at?: string; to?: string; portfolio_id?: string; client_id?: string }) => {
       const query = new URLSearchParams();
       if (params?.as_at) query.set("as_at", params.as_at);
       if (params?.to) query.set("to", params.to);
+      if (params?.portfolio_id) query.set("portfolio_id", params.portfolio_id);
+      if (params?.client_id) query.set("client_id", params.client_id);
       const suffix = query.toString();
       return `/api/asset-classes/cash-control${suffix ? `?${suffix}` : ""}`; // orders:read
     },
@@ -328,6 +330,10 @@ export const BACKEND_ROUTES = {
     rollover: (id: string) => `/api/orders/${id}/rollover`, // orders:create
     liquidate: (id: string) => `/api/orders/${id}/liquidate`, // orders:create
     pushProfit: (id: string) => `/api/orders/${id}/push-profit`, // orders:create
+    /** Seeding a historical placement's already-accrued profit at cutover —
+     *  a one-time figure; refused once any profit has moved through this
+     *  system. */
+    openingAccruedProfit: (id: string) => `/api/orders/${id}/opening-accrued-profit`, // orders:create
     /** One financing facility's repayment schedule, on a reducing balance. */
     repaymentSchedule: (id: string, asOf?: string) =>
       `/api/orders/${id}/repayment-schedule${asOf ? `?as_of=${encodeURIComponent(asOf)}` : ""}`, // orders:read
@@ -421,12 +427,24 @@ export const BACKEND_ROUTES = {
      * The universe's Cash section, or one custody account narrowed by
      * date: pass `account` for a single account's statement, `from` / `to`
      * to narrow its window. No account named returns every one of them.
+     * `portfolio_id` / `client_id` narrow further, to only the postings
+     * that belong to one portfolio or one client — a leg carries neither
+     * on its own, so the Go side joins back to the transaction it belongs
+     * to when either is given.
      */
-    cashStatements: (params?: { account?: string; from?: string; to?: string }) => {
+    cashStatements: (params?: {
+      account?: string;
+      from?: string;
+      to?: string;
+      portfolio_id?: string;
+      client_id?: string;
+    }) => {
       const query = new URLSearchParams();
       if (params?.account) query.set("account", params.account);
       if (params?.from) query.set("from", params.from);
       if (params?.to) query.set("to", params.to);
+      if (params?.portfolio_id) query.set("portfolio_id", params.portfolio_id);
+      if (params?.client_id) query.set("client_id", params.client_id);
       const suffix = query.toString();
       return `/api/accounting/cash-statements${suffix ? `?${suffix}` : ""}`; // accounting:read
     },
@@ -436,17 +454,22 @@ export const BACKEND_ROUTES = {
      * that day), each movement since labelled with the asset class behind
      * it. Reads in the book's base currency, since one running balance
      * cannot span a KES account and a USD one in anything else.
+     * `portfolio_id` / `client_id` narrow it the same way cashStatements
+     * does.
      */
-    cashControl: (params?: { as_at?: string; to?: string }) => {
+    cashControl: (params?: { as_at?: string; to?: string; portfolio_id?: string; client_id?: string }) => {
       const query = new URLSearchParams();
       if (params?.as_at) query.set("as_at", params.as_at);
       if (params?.to) query.set("to", params.to);
+      if (params?.portfolio_id) query.set("portfolio_id", params.portfolio_id);
+      if (params?.client_id) query.set("client_id", params.client_id);
       const suffix = query.toString();
       return `/api/accounting/cash-control${suffix ? `?${suffix}` : ""}`; // accounting:read
     },
     trialBalance: "/api/accounting/trial-balance", // accounting:read
     profitAndLoss: "/api/accounting/profit-and-loss", // accounting:read
     balanceSheet: "/api/accounting/balance-sheet", // accounting:read
+    fxRevaluation: "/api/accounting/fx-revaluation", // accounting:write
     reconciliation: "/api/accounting/reconciliation", // accounting:read
     /** The client statement read as a run of periods, not one flat list. */
     statementPeriods: "/api/accounting/statement/periods", // accounting:read
@@ -458,6 +481,28 @@ export const BACKEND_ROUTES = {
     comparison: "/api/accounting/comparison", // accounting:read
     /** The postings behind one figure on any statement. */
     drilldown: "/api/accounting/drilldown", // accounting:read
+    /**
+     * A client's historical position, captured as a batch of balanced
+     * lines before any of them reach the ledger. Create/list/get/delete
+     * take the legacy-import grant; posting and reversing a posted batch
+     * take the posting right instead, the same split backfill-opening-cash
+     * uses.
+     */
+    openingBalanceBatches: (params?: { client_id?: string; portfolio_id?: string }) => {
+      const query = new URLSearchParams();
+      if (params?.client_id) query.set("client_id", params.client_id);
+      if (params?.portfolio_id) query.set("portfolio_id", params.portfolio_id);
+      const suffix = query.toString();
+      return `/api/accounting/opening-balance-batches${suffix ? `?${suffix}` : ""}`; // portfolios:legacy_import
+    },
+    openingBalanceBatch: (id: string) => `/api/accounting/opening-balance-batches/${id}`, // portfolios:legacy_import
+    /** Reads an uploaded workbook into a batch preview — nothing is saved. */
+    parseOpeningBalanceWorkbook:
+      "/api/accounting/opening-balance-batches/parse-excel", // portfolios:legacy_import
+    postOpeningBalanceBatch: (id: string) =>
+      `/api/accounting/opening-balance-batches/${id}/post`, // accounting:post
+    reverseOpeningBalanceBatch: (id: string) =>
+      `/api/accounting/opening-balance-batches/${id}/reverse`, // accounting:post
   },
   audit: {
     list: "/api/audit", // audit:read

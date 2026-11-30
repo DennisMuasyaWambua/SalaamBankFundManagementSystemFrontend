@@ -15,9 +15,17 @@ import {
   requestDayReopen,
   runDayClosePreflight,
 } from "@/lib/api/compliance-ops";
+import { runFXRevaluation } from "@/lib/api/accounting";
 import { useAuth } from "@/lib/auth/auth-context";
 import { formatDateTime, formatNumber, formatPeriodDate } from "@/lib/format";
-import type { DayClosePreflight, DayLock, DayReopenRequest, GateResult } from "@/lib/types";
+import type {
+  DayClosePreflight,
+  DayLock,
+  DayReopenRequest,
+  FXRevaluationLine,
+  FXRevaluationResult,
+  GateResult,
+} from "@/lib/types";
 
 /**
  * The close, in the order it is actually done: pick the date, run the
@@ -40,6 +48,7 @@ export function DayCloseWorkspace({
   const canLock = can(PERMISSIONS.dayCloseLock);
   const canReopen = can(PERMISSIONS.dayCloseReopen);
   const canApproveReopen = can(PERMISSIONS.dayCloseReopenApprove);
+  const canRevalue = can(PERMISSIONS.accountingWrite);
 
   const [date, setDate] = useState(() => {
     // Yesterday, because that is the day somebody is normally closing.
@@ -48,6 +57,7 @@ export function DayCloseWorkspace({
     return yesterday.toISOString().slice(0, 10);
   });
   const [preflight, setPreflight] = useState<DayClosePreflight | null>(null);
+  const [revaluation, setRevaluation] = useState<FXRevaluationResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [pending, setPending] = useState<string | null>(null);
@@ -145,6 +155,45 @@ export function DayCloseWorkspace({
           ) : null}
         </div>
       </Card>
+
+      {canRevalue ? (
+        <Card title="Revalue foreign currency" className="mt-3.5">
+          <p className="muted mt-0">
+            Re-marks every custody cash account not already in the book&apos;s own currency to
+            this date&apos;s own rate, and posts the gain or loss between that and what is
+            already carried. Safe to run more than once — a second run the same day finds
+            nothing left to post, so there is no harm trying it again after a rate updates.
+          </p>
+          <button
+            type="button"
+            className="btn-secondary text-xs"
+            disabled={pending !== null}
+            onClick={() =>
+              void run("revalue foreign currency", async () => {
+                const result = await runFXRevaluation(date);
+                setRevaluation(result);
+                const posted = result.lines.filter((line) => line.delta !== 0);
+                return posted.length === 0
+                  ? "Every foreign-currency account is already carried at today's rate — nothing to post."
+                  : `${posted.length} account(s) revalued; net ${formatNumber(result.total_delta)} moved to FX gain/loss.`;
+              })
+            }
+          >
+            {pending === "revalue foreign currency" ? "Revaluing…" : "Run FX revaluation"}
+          </button>
+
+          {revaluation ? (
+            <div className="mt-3">
+              <DataTable
+                columns={fxRevaluationColumns}
+                rows={revaluation.lines}
+                rowKey={(row) => row.account}
+                empty="No foreign-currency custody cash accounts on file."
+              />
+            </div>
+          ) : null}
+        </Card>
+      ) : null}
 
       {preflight ? (
         <>
@@ -397,6 +446,42 @@ function ReopenDecision({
 }
 
 /* ---- Tables ------------------------------------------------------------ */
+
+const fxRevaluationColumns: Column<FXRevaluationLine>[] = [
+  {
+    header: "Account",
+    cell: (row) => (
+      <>
+        {row.account} — {row.account_name}
+        <span className="muted block">{row.currency}</span>
+      </>
+    ),
+  },
+  {
+    header: "Native balance",
+    align: "right",
+    cell: (row) => `${formatNumber(row.native_balance)} ${row.currency}`,
+  },
+  { header: "Rate", align: "right", cell: (row) => row.rate.toFixed(6) },
+  { header: "Carried at", align: "right", cell: (row) => formatNumber(row.current_carrying) },
+  { header: "Should carry", align: "right", cell: (row) => formatNumber(row.target_carrying) },
+  {
+    header: "Gain / (loss)",
+    align: "right",
+    cell: (row) =>
+      row.delta === 0 ? (
+        <span className="muted">—</span>
+      ) : (
+        <span className={row.delta > 0 ? "text-emerald-700" : "text-red-700"}>
+          {formatNumber(row.delta)}
+        </span>
+      ),
+  },
+  {
+    header: "",
+    cell: (row) => (row.transaction_id ? <Pill tone="green">Posted</Pill> : null),
+  },
+];
 
 const gateColumns: Column<GateResult>[] = [
   {

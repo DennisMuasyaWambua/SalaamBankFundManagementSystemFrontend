@@ -101,6 +101,18 @@ function EditPortfolioDialog({
   const [placement, setPlacement] = useState(
     portfolio.placement_amount != null ? String(portfolio.placement_amount) : "",
   );
+  // The date a changed placement amount strikes its opening balance (or its
+  // correction) on — blank means today. Only sent when the placement is
+  // actually being changed.
+  const [openingBalanceDate, setOpeningBalanceDate] = useState("");
+  // This mandate's own client-share split for a fixed deposit's profit,
+  // standing over the asset class's approved default — blank leaves that
+  // default in force. See scheduleFor on the Go side.
+  const [clientSharePct, setClientSharePct] = useState(
+    portfolio.management_fee_client_share_pct != null
+      ? String(portfolio.management_fee_client_share_pct)
+      : "",
+  );
 
   const [custodians, setCustodians] = useState<Custodian[]>([]);
   const [funds, setFunds] = useState<FundView[]>([]);
@@ -211,6 +223,19 @@ function EditPortfolioDialog({
     }
     if (!placementLocked) {
       payload.placement_amount = Number(placement);
+      if (Number(placement) !== (portfolio.placement_amount ?? 0) && openingBalanceDate) {
+        payload.opening_balance_date = openingBalanceDate;
+      }
+    }
+
+    if (clientSharePct.trim() !== "") {
+      const pct = Number(clientSharePct);
+      if (Number.isNaN(pct) || pct < 0 || pct > 100) {
+        return setError("The client's share must be between 0 and 100 per cent");
+      }
+      payload.management_fee_client_share_pct = pct;
+    } else if (portfolio.management_fee_client_share_pct != null) {
+      clear.push("management_fee_client_share_pct");
     }
 
     if (clear.length) payload.clear = clear;
@@ -310,12 +335,29 @@ function EditPortfolioDialog({
             hint={
               currencyLocked
                 ? "Correcting this posts the difference as its own ledger entry — the original opening receipt is never rewritten."
-                : undefined
+                : "No opening balance has posted for this account yet — saving this creates one."
             }
           >
             <AmountInput value={placement} onChange={(event) => setPlacement(event.target.value)} />
           </Field>
         )}
+
+        {!placementLocked && Number(placement) !== (portfolio.placement_amount ?? 0) ? (
+          <Field
+            label="Opening balance as of"
+            hint={
+              currencyLocked
+                ? "When the correction is struck — leave blank for today."
+                : "When this opening balance is struck — leave blank for today."
+            }
+          >
+            <Input
+              type="date"
+              value={openingBalanceDate}
+              onChange={(event) => setOpeningBalanceDate(event.target.value)}
+            />
+          </Field>
+        ) : null}
 
         <Field
           label="Held in"
@@ -351,6 +393,18 @@ function EditPortfolioDialog({
               {formatMoney(Number(placement) || portfolio.placement_amount || 0, currency)} held here
             </p>
           ) : null}
+        </Field>
+
+        <Field
+          label="Client's profit share %"
+          hint="For a fixed-deposit placement's profit, only. Blank uses the asset class's own approved default; a placement can still override this on its own terms."
+        >
+          <Input
+            inputMode="decimal"
+            placeholder="e.g. 80"
+            value={clientSharePct}
+            onChange={(event) => setClientSharePct(event.target.value)}
+          />
         </Field>
 
         <Field label="Legacy reference" hint="The hard-copy file this portfolio was captured from.">
