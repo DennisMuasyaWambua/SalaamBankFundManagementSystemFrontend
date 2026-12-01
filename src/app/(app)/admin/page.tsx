@@ -12,6 +12,7 @@ import type { Permission, Role, User } from "@/lib/types";
 import { RolePermissionsEditor } from "./role-permissions";
 import { RoleSelect } from "./role-select";
 import { UserActions } from "./user-actions";
+import { SystemControls } from "./system-controls";
 
 export const metadata: Metadata = { title: "Administration | Salaam Fund Management" };
 
@@ -74,6 +75,7 @@ export default async function AdminPage() {
         actions={<DataSourceNote live endpoint="GET /api/admin/users" />}
       />
 
+      <SystemControls />
       <Card title="Users and roles" className="mb-3.5">
         <p className="muted mt-0 mb-3">
           Suspending an account locks it out on its next request and can be undone. Deleting is

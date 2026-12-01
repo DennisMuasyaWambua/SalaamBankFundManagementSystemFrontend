@@ -17,6 +17,7 @@ import type {
   GeneralLedgerRow,
   InvestmentAccountingRow,
   Invoice,
+  JournalView,
   LedgerAccount,
   PeriodComparison,
   ProfitAndLoss,
@@ -114,12 +115,66 @@ export function postTransaction(transactionID: string) {
   );
 }
 
-/** Creates a linked contra entry — the original posting is never rewritten. */
-export function reverseTransaction(transactionID: string, reason?: string) {
+/**
+ * Raises the reversal of a posted journal — the original is never
+ * rewritten. While maker-checker is on the reversal waits for a checker,
+ * and the original only shows as reversed once it posts.
+ */
+export function reverseTransaction(transactionID: string, reason?: string, date?: string) {
   return api.post<Transaction>(
     APP_ROUTES.proxy(BACKEND_ROUTES.accounting.reverseTransaction(transactionID)),
-    { reason: reason ?? "" },
+    { reason: reason ?? "", date: date ?? "" },
   );
+}
+
+/** Sends a draft for approval; with maker-checker off it posts at once. */
+export function submitTransaction(transactionID: string) {
+  return api.post<Transaction>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.accounting.submitTransaction(transactionID)),
+  );
+}
+
+/** Turns a draft or pending journal down. It stays on record with no effect. */
+export function rejectTransaction(transactionID: string, reason: string) {
+  return api.post<Transaction>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.accounting.rejectTransaction(transactionID)),
+    { reason },
+  );
+}
+
+export interface JournalLinePayload {
+  account: string;
+  debit: number;
+  credit: number;
+  client_id?: string;
+  portfolio_id?: string;
+  narrative?: string;
+}
+
+export interface JournalPayload {
+  date: string;
+  currency: string;
+  fx_rate?: number;
+  reference?: string;
+  narration?: string;
+  /** Save without sending for approval. */
+  draft?: boolean;
+  lines: JournalLinePayload[];
+}
+
+/** A multi-line journal: debits must equal credits. */
+export function createJournal(payload: JournalPayload) {
+  return api.post<Transaction>(APP_ROUTES.proxy(BACKEND_ROUTES.accounting.journals), payload);
+}
+
+/** Changes a draft or pending journal; only its maker may. */
+export function updateJournal(journalID: string, payload: JournalPayload) {
+  return api.put<Transaction>(APP_ROUTES.proxy(BACKEND_ROUTES.accounting.journalById(journalID)), payload);
+}
+
+/** One journal: the lines it posted (or would post) and its audit trail. */
+export function getJournal(journalID: string) {
+  return api.get<JournalView>(APP_ROUTES.proxy(BACKEND_ROUTES.accounting.journalById(journalID)));
 }
 
 export interface TransactionCorrectionBreakdownLine {
