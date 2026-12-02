@@ -66,44 +66,48 @@ export function DashboardInteractive({
   const openBook = (metric: string, value: string | undefined, title: string, caption?: string) =>
     book.open({ title, caption, metric, value });
 
-  // The one date filter on the dashboard: it narrows Profit Trend and the
-  // Cash Movement list below, which both read a window of posted
-  // transactions. AUM and Cash stay "as of now" throughout — there is no
-  // approved order or ledger balance to read as of a day that is not today.
-  const [from, setFrom] = useState(yearAgoIso());
-  const [to, setTo] = useState(todayIso());
+  // Two independent date filters — Profit Trend and Cash Movement each read
+  // their own window of posted transactions, so one does not have to share
+  // the other's range just because both happen to be time-ranged. AUM and
+  // Cash stay "as of now" throughout — there is no approved order or ledger
+  // balance to read as of a day that is not today.
+  const [trendFrom, setTrendFrom] = useState(yearAgoIso());
+  const [trendTo, setTrendTo] = useState(todayIso());
   const [rangeTrend, setRangeTrend] = useState(trend);
   const [trendError, setTrendError] = useState<string | null>(null);
+  const [loadingTrend, setLoadingTrend] = useState(false);
+
+  const [cashFrom, setCashFrom] = useState(yearAgoIso());
+  const [cashTo, setCashTo] = useState(todayIso());
   const [movements, setMovements] = useState<BankMovement[] | null>(null);
   const [movementsError, setMovementsError] = useState<string | null>(null);
-  const [loadingRange, setLoadingRange] = useState(false);
+  const [loadingMovements, setLoadingMovements] = useState(false);
 
-  const loadRange = useCallback(() => {
-    setLoadingRange(true);
+  const loadTrend = useCallback(() => {
+    setLoadingTrend(true);
     setTrendError(null);
-    setMovementsError(null);
-    Promise.all([
-      getProfitTrendRange({ from, to }).catch((cause) => {
-        setTrendError(cause instanceof ApiError ? cause.message : "Could not load the profit trend");
-        return null;
-      }),
-      getBankMovements({ from, to }).catch((cause) => {
-        setMovementsError(cause instanceof ApiError ? cause.message : "Could not load cash movements");
-        return null;
-      }),
-    ])
-      .then(([nextTrend, nextMovements]) => {
-        if (nextTrend) setRangeTrend(nextTrend);
-        setMovements(nextMovements ?? []);
-      })
-      .finally(() => setLoadingRange(false));
-  }, [from, to]);
+    getProfitTrendRange({ from: trendFrom, to: trendTo })
+      .then(setRangeTrend)
+      .catch((cause) => setTrendError(cause instanceof ApiError ? cause.message : "Could not load the profit trend"))
+      .finally(() => setLoadingTrend(false));
+  }, [trendFrom, trendTo]);
 
-  // Fetches once on mount for the Cash Movement card (the Profit Trend card
-  // already has the server-rendered twelve-month figure to show first), then
-  // again whenever the reader applies a different range.
+  const loadMovements = useCallback(() => {
+    setLoadingMovements(true);
+    setMovementsError(null);
+    getBankMovements({ from: cashFrom, to: cashTo })
+      .then(setMovements)
+      .catch((cause) => setMovementsError(cause instanceof ApiError ? cause.message : "Could not load cash movements"))
+      .finally(() => setLoadingMovements(false));
+  }, [cashFrom, cashTo]);
+
+  // Both fetch once on mount (the Profit Trend card already has the
+  // server-rendered twelve-month figure to show first, but Cash Movement
+  // has nothing until this runs), then again whenever their own range is
+  // applied.
   useEffect(() => {
-    loadRange();
+    loadTrend();
+    loadMovements();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -171,38 +175,44 @@ export function DashboardInteractive({
     onOpen: () => openBook("custodian", row.key, `${row.label}`),
   }));
 
+  const dateFilter = (
+    fromValue: string,
+    toValue: string,
+    onFrom: (value: string) => void,
+    onTo: (value: string) => void,
+    onApply: () => void,
+    loading: boolean,
+  ) => (
+    <div className="flex flex-wrap items-end gap-2 no-print">
+      <label className="flex flex-col gap-0.5 text-[11px]">
+        <span className="label">From</span>
+        <input
+          type="date"
+          className="input w-auto"
+          value={fromValue}
+          max={toValue}
+          onChange={(event) => onFrom(event.target.value)}
+        />
+      </label>
+      <label className="flex flex-col gap-0.5 text-[11px]">
+        <span className="label">To</span>
+        <input
+          type="date"
+          className="input w-auto"
+          value={toValue}
+          min={fromValue}
+          max={today}
+          onChange={(event) => onTo(event.target.value)}
+        />
+      </label>
+      <button type="button" className="btn-secondary" onClick={onApply} disabled={loading}>
+        {loading ? "Applying…" : "Apply"}
+      </button>
+    </div>
+  );
+
   return (
     <>
-      <div className="flex flex-wrap items-end gap-2 mb-3.5 no-print">
-        <label className="flex flex-col gap-1 text-[11px]">
-          <span className="label">From</span>
-          <input
-            type="date"
-            className="input w-auto"
-            value={from}
-            max={to}
-            onChange={(event) => setFrom(event.target.value)}
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-[11px]">
-          <span className="label">To</span>
-          <input
-            type="date"
-            className="input w-auto"
-            value={to}
-            min={from}
-            max={today}
-            onChange={(event) => setTo(event.target.value)}
-          />
-        </label>
-        <button type="button" className="btn-secondary" onClick={loadRange} disabled={loadingRange}>
-          {loadingRange ? "Applying…" : "Apply"}
-        </button>
-        <span className="muted">
-          Narrows Profit Trend and Cash Movement below. AUM and Cash stay as of right now.
-        </span>
-      </div>
-
       <Grid cols={6}>
         <KpiCard
           label="Total AUM"
@@ -313,7 +323,7 @@ export function DashboardInteractive({
       <SplitGrid className="mt-3.5">
         <Card
           title="Profit Trend"
-          action={<span className="muted">{formatDate(`${rangeTrend.from}-01`)} – {formatDate(`${rangeTrend.to}-01`)}</span>}
+          action={dateFilter(trendFrom, trendTo, setTrendFrom, setTrendTo, loadTrend, loadingTrend)}
         >
           <ApiErrorPanel error={trendError} />
           <div className="flex flex-wrap gap-x-8 gap-y-2 mb-3">
@@ -386,15 +396,16 @@ export function DashboardInteractive({
       <Card
         title="Cash Movement"
         className="mt-3.5"
-        action={<span className="muted">Every custody and house cash posting in this range</span>}
+        action={dateFilter(cashFrom, cashTo, setCashFrom, setCashTo, loadMovements, loadingMovements)}
       >
+        <p className="muted mt-0">Every custody and house cash posting in this range.</p>
         <ApiErrorPanel error={movementsError} />
         <DataTable
           columns={movementColumns}
           rows={movements ?? []}
           rowKey={(row, index) => `${row.entry_no}-${row.account}-${index}`}
           empty={
-            loadingRange && movements === null
+            loadingMovements && movements === null
               ? "Loading…"
               : "Nothing posted to a cash account in this range."
           }
