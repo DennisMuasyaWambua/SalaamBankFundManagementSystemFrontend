@@ -24,6 +24,7 @@ import type {
   FirmClientProfit,
   FirmPeriodRow,
   FirmStatement,
+  LedgerAccount,
   PeriodComparison,
   PeriodMovements,
   StatementPeriod,
@@ -1033,7 +1034,13 @@ export function ClientPeriodStatementPanel({ portfolios }: { portfolios: Portfol
  * exactly was posted" — the same statement at two altitudes, so the tab
  * offers both rather than one replacing the other.
  */
-export function ClientStatementsPanel({ portfolios }: { portfolios: PortfolioOption[] }) {
+export function ClientStatementsPanel({
+  portfolios,
+  accounts,
+}: {
+  portfolios: PortfolioOption[];
+  accounts: LedgerAccount[];
+}) {
   const [view, setView] = useState<"periods" | "movements">("periods");
 
   return (
@@ -1060,7 +1067,7 @@ export function ClientStatementsPanel({ portfolios }: { portfolios: PortfolioOpt
       {view === "periods" ? (
         <ClientPeriodStatementPanel portfolios={portfolios} />
       ) : (
-        <StatementsPanel portfolios={portfolios} />
+        <StatementsPanel portfolios={portfolios} accounts={accounts} />
       )}
     </>
   );

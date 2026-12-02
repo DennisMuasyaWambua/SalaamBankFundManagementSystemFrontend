@@ -513,7 +513,13 @@ export function TransactionLedgerPanel({
 
 /* ---- Client statements ---- */
 
-export function StatementsPanel({ portfolios }: { portfolios: PortfolioOption[] }) {
+export function StatementsPanel({
+  portfolios,
+  accounts,
+}: {
+  portfolios: PortfolioOption[];
+  accounts: LedgerAccount[];
+}) {
   const clients = dedupeClients(portfolios);
   const [clientId, setClientId] = useState(clients[0]?.clientId ?? "");
   const [from, setFrom] = useState(`${new Date().getFullYear()}-01-01`);
@@ -526,6 +532,34 @@ export function StatementsPanel({ portfolios }: { portfolios: PortfolioOption[] 
   );
   const state = usePanelData(load);
   const drilldown = useDrilldown();
+
+  // The client's own Client Trust Funds account (the 2100 group — one per
+  // client, provisioned on its first movement). Opening/closing are point-
+  // in-time balances on this one account, not a sum of the movement rows
+  // below, so they open differently from those rows.
+  const clientFundsCode = accounts.find(
+    (account) => account.client_id === clientId && account.parent_code === "2100",
+  )?.code;
+
+  const openBalance = (label: string, value: number, asAt: string) => {
+    if (!clientFundsCode) return;
+    drilldown.open({
+      title: `${label} — ${clients.find((client) => client.clientId === clientId)?.clientName ?? ""}`,
+      caption: `Every posting on this client's own Client Trust Funds account up to ${formatDate(
+        asAt,
+      )}, netting to ${formatNumber(value)}.`,
+      params: { account: clientFundsCode, to: asAt },
+    });
+  };
+
+  // "Opening" is the balance of everything strictly before `from` — so its
+  // own drilldown has to stop the day before, not on `from` itself, or it
+  // would include that day's postings and no longer net to the figure shown.
+  const dayBefore = (date: string) => {
+    const day = new Date(`${date}T00:00:00Z`);
+    day.setUTCDate(day.getUTCDate() - 1);
+    return day.toISOString().slice(0, 10);
+  };
 
   const openLine = (row: StatementLine, label: string, value: number) =>
     drilldown.open({
@@ -580,6 +614,7 @@ export function StatementsPanel({ portfolios }: { portfolios: PortfolioOption[] 
     value: number,
     type?: string,
     tone?: "positive" | "negative",
+    onOpen?: () => void,
   ) => (
     <KpiCard
       key={label}
@@ -590,7 +625,8 @@ export function StatementsPanel({ portfolios }: { portfolios: PortfolioOption[] 
           value={value}
           format={formatKsh}
           onOpen={
-            type
+            onOpen ??
+            (type
               ? () =>
                   drilldown.open({
                     title: label,
@@ -599,7 +635,7 @@ export function StatementsPanel({ portfolios }: { portfolios: PortfolioOption[] 
                     )} and ${formatDate(to)}.`,
                     params: { client_id: clientId, type, from, to },
                   })
-              : undefined
+              : undefined)
           }
         />
       }
@@ -676,14 +712,30 @@ export function StatementsPanel({ portfolios }: { portfolios: PortfolioOption[] 
         statement ? (
           <>
             <Grid cols={4}>
-              {statementTotal("Opening funds", statement.opening)}
+              {statementTotal(
+                "Opening funds",
+                statement.opening,
+                undefined,
+                undefined,
+                clientFundsCode
+                  ? () => openBalance("Opening funds", statement.opening, dayBefore(statement.from))
+                  : undefined,
+              )}
               {statementTotal("Receipts", statement.receipts, "RECEIPT", "positive")}
               {statementTotal("Investments", -statement.investments, "INVESTMENT")}
               {statementTotal("Profit", statement.profit, "PROFIT", "positive")}
               {statementTotal("Fees", -statement.fees, "FEE")}
               {statementTotal("Withdrawals", -statement.withdrawals, "WITHDRAWAL", "negative")}
               {statementTotal("Transfers", statement.transfers, "TRANSFER")}
-              {statementTotal("Closing funds", statement.closing)}
+              {statementTotal(
+                "Closing funds",
+                statement.closing,
+                undefined,
+                undefined,
+                clientFundsCode
+                  ? () => openBalance("Closing funds", statement.closing, statement.to)
+                  : undefined,
+              )}
             </Grid>
 
             <div className="mt-3.5">

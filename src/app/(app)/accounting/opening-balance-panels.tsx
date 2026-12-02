@@ -22,6 +22,7 @@ import { ApiError, api } from "@/lib/api/http";
 import { listCustodians } from "@/lib/api/operations";
 import { useAuth } from "@/lib/auth/auth-context";
 import { formatDate, formatNumber } from "@/lib/format";
+import { DrilldownModal, Figure, useDrilldown } from "./drilldown";
 import type {
   AssetClass,
   ClientSummary,
@@ -70,6 +71,22 @@ export function OpeningBalanceBatchesPanel({
   const [deleting, setDeleting] = useState<OpeningBalanceBatch | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const drilldown = useDrilldown();
+
+  // A batch posts every line on the same day, each to its own resolved
+  // account — so its own Debit/Credit totals open as every posting across
+  // those accounts on that one day. A batch still DRAFT has posted nothing
+  // yet, so there is nothing to open.
+  const openBatch = (row: OpeningBalanceBatch, side: "DEBIT" | "CREDIT", total: number) => {
+    if (row.status !== "POSTED") return;
+    const codes = Array.from(new Set(row.lines.map((line) => line.resolved_account_code)));
+    if (codes.length === 0) return;
+    drilldown.open({
+      title: `${side === "DEBIT" ? "Debit" : "Credit"} — opening balance as of ${formatDate(row.as_of_date)}`,
+      caption: `Every posting this batch made on the ${side.toLowerCase()} side, coming to ${formatNumber(total)}.`,
+      params: { accounts: codes, side, from: row.as_of_date, to: row.as_of_date },
+    });
+  };
 
   const scopedPortfolios = portfolios.filter((option) => option.clientId === clientId);
   const portfolioId = scopedPortfolios.find((option) => option.name === portfolio)?.id;
@@ -103,8 +120,26 @@ export function OpeningBalanceBatchesPanel({
     { header: "As of", cell: (row) => formatDate(row.as_of_date) },
     { header: "Narration", cell: (row) => row.narration || "—" },
     { header: "Lines", cell: (row) => row.lines.length, align: "right" },
-    { header: "Debit", cell: (row) => formatNumber(row.total_debit), align: "right" },
-    { header: "Credit", cell: (row) => formatNumber(row.total_credit), align: "right" },
+    {
+      header: "Debit",
+      cell: (row) => (
+        <Figure
+          value={row.total_debit}
+          onOpen={row.status === "POSTED" ? () => openBatch(row, "DEBIT", row.total_debit) : undefined}
+        />
+      ),
+      align: "right",
+    },
+    {
+      header: "Credit",
+      cell: (row) => (
+        <Figure
+          value={row.total_credit}
+          onOpen={row.status === "POSTED" ? () => openBatch(row, "CREDIT", row.total_credit) : undefined}
+        />
+      ),
+      align: "right",
+    },
     { header: "Status", cell: (row) => <StatusPill status={row.status} /> },
     {
       header: "Action",
@@ -277,6 +312,8 @@ export function OpeningBalanceBatchesPanel({
           onChanged();
         }}
       />
+
+      <DrilldownModal request={drilldown.request} onClose={drilldown.close} />
     </>
   );
 }
@@ -290,11 +327,29 @@ function BatchDetailModal({
   batch: OpeningBalanceBatch | null;
   onClose: () => void;
 }) {
+  const drilldown = useDrilldown();
+
+  // A line opens the one Transaction it became once the batch posted — its
+  // own two legs, the nearest thing to "where this figure came from" the
+  // ledger holds. A still-DRAFT line has not posted yet, so there is none.
+  const openLine = (line: OpeningBalanceBatch["lines"][number]) => {
+    if (!line.transaction_id) return;
+    drilldown.open({
+      title: `${line.resolved_account_code} · ${line.resolved_account_name}`,
+      caption: line.memo || undefined,
+      params: { transaction_id: line.transaction_id },
+    });
+  };
+
   const columns: Column<OpeningBalanceBatch["lines"][number]>[] = [
     { header: "Account", cell: (line) => `${line.resolved_account_code} · ${line.resolved_account_name}` },
     { header: "Kind", cell: (line) => line.kind },
     { header: "Side", cell: (line) => <StatusPill status={line.side} /> },
-    { header: "Amount", cell: (line) => formatNumber(line.amount), align: "right" },
+    {
+      header: "Amount",
+      cell: (line) => <Figure value={line.amount} onOpen={line.transaction_id ? () => openLine(line) : undefined} />,
+      align: "right",
+    },
     { header: "Memo", cell: (line) => line.memo || "—" },
   ];
 
@@ -321,10 +376,49 @@ function BatchDetailModal({
           <div className="flex justify-between gap-4 mt-3 pt-3 border-t border-[#edf1f3] font-semibold">
             <span>Total</span>
             <span>
-              Dr {formatNumber(batch.total_debit)} / Cr {formatNumber(batch.total_credit)} —{" "}
-              {batch.balanced ? "balanced" : "not balanced"}
+              Dr{" "}
+              <Figure
+                value={batch.total_debit}
+                onOpen={
+                  batch.status === "POSTED"
+                    ? () =>
+                        drilldown.open({
+                          title: `Debit — opening balance as of ${formatDate(batch.as_of_date)}`,
+                          caption: `Every posting this batch made on the debit side, coming to ${formatNumber(batch.total_debit)}.`,
+                          params: {
+                            accounts: Array.from(new Set(batch.lines.map((line) => line.resolved_account_code))),
+                            side: "DEBIT",
+                            from: batch.as_of_date,
+                            to: batch.as_of_date,
+                          },
+                        })
+                    : undefined
+                }
+              />{" "}
+              / Cr{" "}
+              <Figure
+                value={batch.total_credit}
+                onOpen={
+                  batch.status === "POSTED"
+                    ? () =>
+                        drilldown.open({
+                          title: `Credit — opening balance as of ${formatDate(batch.as_of_date)}`,
+                          caption: `Every posting this batch made on the credit side, coming to ${formatNumber(batch.total_credit)}.`,
+                          params: {
+                            accounts: Array.from(new Set(batch.lines.map((line) => line.resolved_account_code))),
+                            side: "CREDIT",
+                            from: batch.as_of_date,
+                            to: batch.as_of_date,
+                          },
+                        })
+                    : undefined
+                }
+              />{" "}
+              — {batch.balanced ? "balanced" : "not balanced"}
             </span>
           </div>
+
+          <DrilldownModal request={drilldown.request} onClose={drilldown.close} />
         </>
       ) : null}
     </Modal>

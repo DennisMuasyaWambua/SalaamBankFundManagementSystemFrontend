@@ -209,12 +209,14 @@ function StatementSectionRow({ title }: { title: string }) {
   );
 }
 
-/** The account code(s) a statement row is backed by, joined for the general
- * ledger filter — undefined when the row has no account of its own (a
- * movement total, or a per-client share). */
-function rowAccountParam(row: StatementRow): string | undefined {
-  if (row.codes?.length) return row.codes.join(",");
-  return row.code;
+/** The account code(s) a statement row is backed by, as drilldown params —
+ * `accounts` for a row summed across more than one account, `account` for a
+ * single one, undefined when the row has no account of its own (a movement
+ * total, or a per-client share). */
+function rowAccountParams(row: StatementRow): { account?: string; accounts?: string[] } | undefined {
+  if (row.codes?.length) return { accounts: row.codes };
+  if (row.code) return { account: row.code };
+  return undefined;
 }
 
 function rowLabel(row: StatementRow): string {
@@ -230,12 +232,12 @@ export function ProfitAndLossPanel() {
   const state = usePanelData<ProfitAndLoss>(load);
 
   const openAccount = (row: StatementRow, section: string) => {
-    const account = rowAccountParam(row);
-    if (!account) return;
+    const accountParams = rowAccountParams(row);
+    if (!accountParams) return;
     drilldown.open({
       title: rowLabel(row),
       caption: `${section} recognised between ${formatDate(from)} and ${formatDate(to)}, netting to ${formatNumber(row.amount)}.`,
-      params: { account, from, to },
+      params: { ...accountParams, from, to },
     });
   };
 
@@ -414,6 +416,19 @@ export function TrialBalancePanel() {
       params: { account: row.code, to },
     });
 
+  // The column total is every row's own figure summed, so it opens the same
+  // postings — every account on the trial balance, narrowed to the side the
+  // column is actually for.
+  const openTotal = (side: "DEBIT" | "CREDIT", total: number) => {
+    const codes = state.data?.rows.map((row) => row.code) ?? [];
+    if (codes.length === 0) return;
+    drilldown.open({
+      title: `Total ${side === "DEBIT" ? "debit" : "credit"}`,
+      caption: `Every posting on every account up to ${formatDate(to)}, on the ${side.toLowerCase()} side, coming to ${formatNumber(total)}.`,
+      params: { accounts: codes, side, to },
+    });
+  };
+
   const columns: Column<TrialBalanceRow>[] = [
     { header: "Account", cell: (row) => `${row.code} · ${row.name}` },
     { header: "Type", cell: (row) => row.type },
@@ -459,10 +474,16 @@ export function TrialBalancePanel() {
                 <td />
                 <td className="text-right">Total</td>
                 <td className="text-right whitespace-nowrap">
-                  {formatNumber(trialBalance.total_debit)}
+                  <Figure
+                    value={trialBalance.total_debit}
+                    onOpen={() => openTotal("DEBIT", trialBalance.total_debit)}
+                  />
                 </td>
                 <td className="text-right whitespace-nowrap">
-                  {formatNumber(trialBalance.total_credit)}
+                  <Figure
+                    value={trialBalance.total_credit}
+                    onOpen={() => openTotal("CREDIT", trialBalance.total_credit)}
+                  />
                 </td>
               </tr>
             }
@@ -502,14 +523,30 @@ export function BalanceSheetPanel() {
   // movement total has nothing posted directly to it, and there is nothing
   // for either to drill into.
   const openAccount = (row: StatementRow) => {
-    const account = rowAccountParam(row);
-    if (!account) return;
+    const accountParams = rowAccountParams(row);
+    if (!accountParams) return;
     drilldown.open({
       title: rowLabel(row),
       caption: `Every posting on this account up to ${formatDate(asAt)}, netting to ${formatNumber(
         row.amount,
       )}.`,
-      params: { account, to: asAt },
+      params: { ...accountParams, to: asAt },
+    });
+  };
+
+  // A section's own total is the sum of the rows just above it, so it opens
+  // the same way: every account across the whole section, not a new figure.
+  const openSection = (rows: StatementRow[], label: string, total: number) => {
+    const codes = rows.flatMap((row) => {
+      const params = rowAccountParams(row);
+      if (!params) return [];
+      return params.accounts ?? (params.account ? [params.account] : []);
+    });
+    if (codes.length === 0) return;
+    drilldown.open({
+      title: label,
+      caption: `Every posting across ${label.toLowerCase()} up to ${formatDate(asAt)}, netting to ${formatNumber(total)}.`,
+      params: { accounts: codes, to: asAt },
     });
   };
 
@@ -566,7 +603,16 @@ export function BalanceSheetPanel() {
           <SplitGrid>
             <Card title="Assets">
               <Section rows={sheet.assets} empty="No assets posted." onOpen={openAccount} />
-              <MetricLine total label="Total assets" value={formatNumber(sheet.total_assets)} />
+              <MetricLine
+                total
+                label="Total assets"
+                value={
+                  <Figure
+                    value={sheet.total_assets}
+                    onOpen={() => openSection(sheet.assets, "Total assets", sheet.total_assets)}
+                  />
+                }
+              />
             </Card>
 
             <Card title="Liabilities & funded by">
@@ -574,12 +620,41 @@ export function BalanceSheetPanel() {
               <MetricLine
                 total
                 label="Total liabilities"
-                value={formatNumber(sheet.total_liabilities)}
+                value={
+                  <Figure
+                    value={sheet.total_liabilities}
+                    onOpen={() => openSection(sheet.liabilities, "Total liabilities", sheet.total_liabilities)}
+                  />
+                }
               />
-              <MetricLine total label="NET ASSETS (AUM)" value={formatNumber(sheet.net_assets_aum)} />
+              <MetricLine
+                total
+                label="NET ASSETS (AUM)"
+                value={
+                  <Figure
+                    value={sheet.net_assets_aum}
+                    onOpen={() =>
+                      openSection(
+                        [...sheet.assets, ...sheet.liabilities],
+                        "Net assets (AUM)",
+                        sheet.net_assets_aum,
+                      )
+                    }
+                  />
+                }
+              />
 
               <Section rows={sheet.funded_by} empty="No client funds movement posted." onOpen={openAccount} />
-              <MetricLine total label="CLIENT FUNDS" value={formatNumber(sheet.client_funds)} />
+              <MetricLine
+                total
+                label="CLIENT FUNDS"
+                value={
+                  <Figure
+                    value={sheet.client_funds}
+                    onOpen={() => openSection(sheet.funded_by, "Client funds", sheet.client_funds)}
+                  />
+                }
+              />
 
               {sheet.other_equity.length > 0 ? (
                 <>
@@ -587,7 +662,14 @@ export function BalanceSheetPanel() {
                   <MetricLine
                     total
                     label="Total other equity"
-                    value={formatNumber(sheet.total_other_equity)}
+                    value={
+                      <Figure
+                        value={sheet.total_other_equity}
+                        onOpen={() =>
+                          openSection(sheet.other_equity, "Total other equity", sheet.total_other_equity)
+                        }
+                      />
+                    }
                   />
                 </>
               ) : null}
@@ -639,7 +721,7 @@ function Section({
           key={`${row.code ?? row.name}-${index}`}
           label={rowLabel(row)}
           value={
-            <Figure value={row.amount} onOpen={rowAccountParam(row) ? () => onOpen(row) : undefined} />
+            <Figure value={row.amount} onOpen={rowAccountParams(row) ? () => onOpen(row) : undefined} />
           }
         />
       ))}

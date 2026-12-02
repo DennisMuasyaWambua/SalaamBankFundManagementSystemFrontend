@@ -145,7 +145,7 @@ export function AccountingWorkspace({
           <ReportLetterhead reportTitle={`Accounting — ${activeLabel}`} />
         </div>
 
-        {summary ? <KpiStrip summary={summary} /> : null}
+        {summary ? <KpiStrip summary={summary} accounts={accounts} /> : null}
 
         <PanelForTab
           key={`${tab}-${revision}`}
@@ -233,7 +233,7 @@ function PanelForTab({
         <JournalEntriesPanel accounts={accounts} portfolios={portfolios} onChanged={onChanged} />
       );
     case "statements":
-      return <ClientStatementsPanel portfolios={portfolios} />;
+      return <ClientStatementsPanel portfolios={portfolios} accounts={accounts} />;
     case "sibk":
       return <FirmStatementPanel />;
     case "comparison":
@@ -259,14 +259,17 @@ function PanelForTab({
 
 /**
  * The hub's running totals. Each is the whole book from inception, so each
- * opens every posting of its own kind — except client funds, which is the
- * net of all of them and so names no single movement to drill into.
+ * opens every posting of its own kind — client funds included: it is the
+ * net of every per-client Client Trust Funds account (the 2100 group), so
+ * it opens as a sum across every account in that group rather than one
+ * type — see AccClientTrustFundsGroup in the chart.
  */
-function KpiStrip({ summary }: { summary: AccountingSummary }) {
+function KpiStrip({ summary, accounts }: { summary: AccountingSummary; accounts: LedgerAccount[] }) {
   const drilldown = useDrilldown();
+  const clientFundsCodes = accounts.filter((account) => account.parent_code === "2100").map((account) => account.code);
 
-  const chips: Array<{ label: string; value: number; type?: string }> = [
-    { label: "Client funds", value: summary.client_funds },
+  const chips: Array<{ label: string; value: number; type?: string; accounts?: string[] }> = [
+    { label: "Client funds", value: summary.client_funds, accounts: clientFundsCodes },
     { label: "Receipts", value: summary.receipts, type: "RECEIPT" },
     { label: "Investments", value: summary.investments, type: "INVESTMENT" },
     { label: "Profit allocated", value: summary.profit_allocated, type: "PROFIT" },
@@ -285,14 +288,14 @@ function KpiStrip({ summary }: { summary: AccountingSummary }) {
                 value={chip.value}
                 format={formatKsh}
                 onOpen={
-                  chip.type
+                  chip.type || chip.accounts?.length
                     ? () =>
                         drilldown.open({
                           title: chip.label,
                           caption: `Every ${chip.label.toLowerCase()} posting on the book, coming to ${formatKsh(
                             chip.value,
                           )}.`,
-                          params: { type: chip.type },
+                          params: chip.type ? { type: chip.type } : { accounts: chip.accounts },
                         })
                     : undefined
                 }
