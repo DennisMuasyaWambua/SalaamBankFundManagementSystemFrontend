@@ -9,7 +9,7 @@ import { Card, Grid, KpiCard, SplitGrid } from "@/components/ui/card";
 import { AllocationDonut, type AllocationSegment } from "@/components/ui/charts";
 import { AlertLine, ApiErrorPanel } from "@/components/ui/feedback";
 import { DataTable, type Column } from "@/components/ui/table";
-import { getBankMovements } from "@/lib/api/accounting";
+import { getBankMovements, listLedgerAccounts } from "@/lib/api/accounting";
 import { getProfitTrendRange } from "@/lib/api/dashboard";
 import { ApiError } from "@/lib/api/http";
 import { formatDate, formatKsh, formatNumber, formatPercent } from "@/lib/format";
@@ -101,13 +101,26 @@ export function DashboardInteractive({
       .finally(() => setLoadingMovements(false));
   }, [cashFrom, cashTo]);
 
-  // Both fetch once on mount (the Profit Trend card already has the
+  // Every income-type account code, so Profit Trend's own drill-through asks
+  // for the same accounts the figure is actually summed from (see
+  // incomeRows on the backend) — a transaction-type filter would show next
+  // to nothing and disagree with the total it was opened from.
+  const [incomeAccountCodes, setIncomeAccountCodes] = useState<string[]>([]);
+
+  // All fetch once on mount (the Profit Trend card already has the
   // server-rendered twelve-month figure to show first, but Cash Movement
-  // has nothing until this runs), then again whenever their own range is
-  // applied.
+  // has nothing until this runs), then the two ranged ones again whenever
+  // their own range is applied.
   useEffect(() => {
     loadTrend();
     loadMovements();
+    listLedgerAccounts()
+      .then((accounts) =>
+        setIncomeAccountCodes(
+          accounts.filter((account) => account.type === "INCOME" && account.level === "ACCOUNT").map((a) => a.code),
+        ),
+      )
+      .catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -151,10 +164,10 @@ export function DashboardInteractive({
   const openProfit = (title: string, from: string, to: string, value: number) =>
     ledger.open({
       title,
-      caption: `Every posted PROFIT transaction between ${formatDate(from)} and ${formatDate(
+      caption: `Every posting against an income account between ${formatDate(from)} and ${formatDate(
         to,
       )}, coming to ${formatNumber(value)}.`,
-      params: { type: "PROFIT", from, to },
+      params: { accounts: incomeAccountCodes, from, to },
     });
 
   // Every row names one asset class or none: "Other" folds several together
@@ -332,7 +345,7 @@ export function DashboardInteractive({
               <div className="value !my-1">
                 <FigureButton
                   onOpen={
-                    rangeTrend.total !== 0
+                    rangeTrend.total !== 0 && incomeAccountCodes.length > 0
                       ? () => openProfit("Profit over this range", `${rangeTrend.from}-01`, today, rangeTrend.total)
                       : undefined
                   }
@@ -347,7 +360,7 @@ export function DashboardInteractive({
                 <div className="value !my-1">
                   <FigureButton
                     onOpen={
-                      currentMonth.amount !== 0
+                      currentMonth.amount !== 0 && incomeAccountCodes.length > 0
                         ? () =>
                             openProfit(
                               "This month's profit",
@@ -373,8 +386,9 @@ export function DashboardInteractive({
             </p>
           )}
           <p className="muted mt-3 mb-0" title={rangeTrend.basis}>
-            Profit earned on client assets, from posted profit transactions with reversals
-            excluded. A capture that has not been posted does not count.
+            Profit earned on client assets — every posting against an income-type ledger account,
+            the same ones the Profit &amp; Loss statement reads. A capture that has not been
+            posted does not count.
           </p>
         </Card>
 
