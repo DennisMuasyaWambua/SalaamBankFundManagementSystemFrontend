@@ -481,8 +481,8 @@ export function getBillingOverview() {
   return api.get<BillingOverview>(APP_ROUTES.proxy(BACKEND_ROUTES.accounting.overview));
 }
 
-export function getBankMovements() {
-  return api.get<BankMovement[]>(APP_ROUTES.proxy(BACKEND_ROUTES.accounting.banking));
+export function getBankMovements(params: { from?: string; to?: string } = {}) {
+  return api.get<BankMovement[]>(withQuery(BACKEND_ROUTES.accounting.banking, params));
 }
 
 export function getOutstandingPayables() {

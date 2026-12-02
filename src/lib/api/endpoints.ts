@@ -17,6 +17,9 @@ export const BACKEND_ROUTES = {
   dashboard: {
     summary: "/api/dashboard/summary", // dashboard:read
     drilldown: "/api/dashboard/drilldown", // dashboard:read
+    /** The dashboard's own date filter — Profit Trend over a picked range,
+     *  rather than the fixed trailing twelve months the summary carries. */
+    profitTrend: "/api/dashboard/profit-trend", // dashboard:read
   },
   clients: {
     list: "/api/clients", // clients:read
