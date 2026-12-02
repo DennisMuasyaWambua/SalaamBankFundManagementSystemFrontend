@@ -195,7 +195,7 @@ export function GlobalSearch() {
   const showList = open && query.length >= MIN_LENGTH;
 
   return (
-    <div ref={rootRef} className="relative w-[430px] max-w-[45vw]">
+    <div ref={rootRef} className="relative w-full max-w-[280px] sm:max-w-[430px]">
       <div className="flex items-center gap-2 bg-[#f6f8fa] border border-line rounded-lg px-3 py-2 focus-within:border-gold">
         <span aria-hidden className="text-[#7b8794]">
           ⌕

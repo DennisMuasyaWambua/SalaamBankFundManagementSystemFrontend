@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { Sidebar } from "@/components/layout/sidebar";
+import { SidebarProvider } from "@/components/layout/sidebar-context";
 import { Topbar } from "@/components/layout/topbar";
 import { CurrencyProvider } from "@/components/currency/currency-context";
 import { BACKEND_ROUTES } from "@/lib/api/endpoints";
@@ -32,16 +33,18 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <AuthProvider user={session.user} permissions={session.permissions}>
       <CurrencyProvider rateSet={fx.data} offer={DISPLAY_CURRENCIES}>
-        <div className="flex min-h-screen">
-          <Sidebar
-            assetClasses={assetClasses.data?.asset_classes ?? []}
-            segments={assetClasses.data?.segments ?? []}
-          />
-          <main className="ml-[255px] w-[calc(100%-255px)] max-lg:ml-[210px] max-lg:w-[calc(100%-210px)]">
-            <Topbar />
-            <div className="px-7 py-6">{children}</div>
-          </main>
-        </div>
+        <SidebarProvider>
+          <div className="flex min-h-screen">
+            <Sidebar
+              assetClasses={assetClasses.data?.asset_classes ?? []}
+              segments={assetClasses.data?.segments ?? []}
+            />
+            <main className="w-full lg:ml-[255px] lg:w-[calc(100%-255px)]">
+              <Topbar />
+              <div className="px-4 py-5 sm:px-7 sm:py-6">{children}</div>
+            </main>
+          </div>
+        </SidebarProvider>
       </CurrencyProvider>
     </AuthProvider>
   );
