@@ -429,6 +429,11 @@ export const BACKEND_ROUTES = {
     bills: "/api/accounting/bills", // accounting:read / accounting:write
     billPayment: (id: string) => `/api/accounting/bills/${id}/payments`, // accounting:write
     banking: "/api/accounting/banking", // accounting:read
+    /** Current balance on each payable a profit-share accrual raises
+     *  (SIBK's own fee, the custodian's fee, the final withholding tax). */
+    profitSharePayables: "/api/accounting/profit-share-payables", // accounting:read
+    /** Clears part or all of those payables out of cash. */
+    settleProfitSharePayables: "/api/accounting/profit-share-payables/settle", // accounting:post
     clientFunds: "/api/accounting/client-funds", // accounting:read
     statement: "/api/accounting/statement", // accounting:read
     investments: "/api/accounting/investments", // accounting:read

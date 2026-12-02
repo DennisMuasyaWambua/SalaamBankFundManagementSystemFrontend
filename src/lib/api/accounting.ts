@@ -23,6 +23,7 @@ import type {
   LedgerAccount,
   OpeningBalanceBatch,
   OpeningBalanceWorkbookPreview,
+  PayableBalance,
   PeriodComparison,
   ProfitAndLoss,
   StatementPeriod,
@@ -482,6 +483,26 @@ export function getBillingOverview() {
 
 export function getBankMovements() {
   return api.get<BankMovement[]>(APP_ROUTES.proxy(BACKEND_ROUTES.accounting.banking));
+}
+
+export function getOutstandingPayables() {
+  return api.get<PayableBalance[]>(APP_ROUTES.proxy(BACKEND_ROUTES.accounting.profitSharePayables));
+}
+
+export interface SettlePayablesPayload {
+  custody_fee: number;
+  final_wht: number;
+  sibk_share: number;
+  cash_account?: string;
+  date?: string;
+  narration?: string;
+}
+
+export function settleProfitSharePayables(payload: SettlePayablesPayload) {
+  return api.post<Transaction[]>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.accounting.settleProfitSharePayables),
+    payload,
+  );
 }
 
 export function listInvoices() {

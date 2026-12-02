@@ -2,7 +2,7 @@
 
 import { useCallback, useMemo, useState } from "react";
 import { AmountInput } from "@/components/ui/amount-input";
-import { Grid, KpiCard } from "@/components/ui/card";
+import { Card, Grid, KpiCard } from "@/components/ui/card";
 import { Field, FormError, FormGrid, Input, Select, Textarea } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
 import { StatusPill } from "@/components/ui/pill";
@@ -13,6 +13,7 @@ import {
   deleteTransaction,
   getBankMovements,
   getBillingOverview,
+  getOutstandingPayables,
   listBills,
   listInvoices,
   listTransactions,
@@ -20,6 +21,7 @@ import {
   getJournal,
   postTransaction,
   receiveInvoicePayment,
+  settleProfitSharePayables,
   submitTransaction,
 } from "@/lib/api/accounting";
 import { PERMISSIONS } from "@/lib/api/endpoints";
@@ -35,6 +37,7 @@ import type {
   Invoice,
   JournalView,
   LedgerAccount,
+  PayableBalance,
   TransactionSummary,
 } from "@/lib/types";
 import { DrilldownModal, Figure, useDrilldown } from "./drilldown";
@@ -170,10 +173,173 @@ export function AccountingOverviewPanel({
             />
           </Grid>
 
+          <ProfitSharePayablesCard accounts={accounts} />
+
           <p className="muted mt-3">Accounts available for coding: {accounts.length}.</p>
         </>
       )}
     </Panel>
+  );
+}
+
+/**
+ * Settling the payables a profit-share accrual raises: SIBK's own
+ * management fee, the custodian's fee and the final withholding tax due to
+ * KRA — each cleared out of cash, Dr the payable / Cr cash, the same shape
+ * PayBill already uses. The client's own share is never settled here: it
+ * already landed on the client's Client Trust Funds balance the moment it
+ * accrued, so paying it out is the ordinary Withdrawal flow, not a second
+ * path invented here.
+ */
+function ProfitSharePayablesCard({ accounts }: { accounts: LedgerAccount[] }) {
+  const { can } = useAuth();
+  const canPost = can(PERMISSIONS.accountingPost);
+  const load = useCallback(() => getOutstandingPayables(), []);
+  const state = usePanelData<PayableBalance[]>(load);
+  const [open, setOpen] = useState(false);
+
+  const total = (state.data ?? []).reduce((sum, row) => sum + row.balance, 0);
+
+  return (
+    <>
+      <Card title="Profit-share payables" className="mt-3.5">
+        <p className="muted mt-0">
+          What is currently owed to the custodian, to KRA and to SIBK itself out of a fixed
+          deposit&apos;s own profit-share accrual, still sitting in custody cash.
+        </p>
+        {(state.data ?? []).map((row) => (
+          <MetricLine key={row.account_code} label={row.account_name} value={formatKsh(row.balance)} />
+        ))}
+        <MetricLine label="Total outstanding" value={formatKsh(total)} />
+        <button
+          type="button"
+          className="btn-secondary mt-3"
+          disabled={!canPost || total <= 0}
+          title={canPost ? undefined : `Requires the ${PERMISSIONS.accountingPost} permission`}
+          onClick={() => setOpen(true)}
+        >
+          Settle
+        </button>
+      </Card>
+
+      <SettlePayablesModal
+        open={open}
+        payables={state.data ?? []}
+        accounts={accounts}
+        onClose={() => setOpen(false)}
+        onSettled={() => {
+          setOpen(false);
+          state.reload();
+        }}
+      />
+    </>
+  );
+}
+
+function SettlePayablesModal({
+  open,
+  payables,
+  accounts,
+  onClose,
+  onSettled,
+}: {
+  open: boolean;
+  payables: PayableBalance[];
+  accounts: LedgerAccount[];
+  onClose: () => void;
+  onSettled: () => void;
+}) {
+  const findBalance = (code: string) => payables.find((row) => row.account_code === code)?.balance ?? 0;
+  const [custodyFee, setCustodyFee] = useState("0");
+  const [finalWht, setFinalWht] = useState("0");
+  const [sibkShare, setSibkShare] = useState("0");
+  const [cashAccount, setCashAccount] = useState("");
+  const [narration, setNarration] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  // Re-seeds the three amounts to the current outstanding balance each time
+  // the modal is freshly opened, rather than whatever was left typed in from
+  // a previous visit.
+  const [seededFor, setSeededFor] = useState<string | null>(null);
+  const key = payables.map((row) => `${row.account_code}:${row.balance}`).join(",");
+  if (open && key !== seededFor) {
+    setSeededFor(key);
+    setCustodyFee(String(findBalance("2330")));
+    setFinalWht(String(findBalance("2360")));
+    setSibkShare(String(findBalance("2320")));
+  }
+
+  async function submit() {
+    setError(null);
+    const amounts = {
+      custody_fee: Number(custodyFee) || 0,
+      final_wht: Number(finalWht) || 0,
+      sibk_share: Number(sibkShare) || 0,
+    };
+    if (amounts.custody_fee + amounts.final_wht + amounts.sibk_share <= 0) {
+      return setError("Give at least one payable a positive amount to settle");
+    }
+    setSaving(true);
+    try {
+      await settleProfitSharePayables({
+        ...amounts,
+        cash_account: cashAccount || undefined,
+        narration: narration.trim() || undefined,
+      });
+      onSettled();
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "Could not settle these payables");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Settle profit-share payables"
+      description="Clears part or all of each payable out of cash — the client's own share is already on their Client Trust Funds balance and is paid out through Withdrawal instead."
+      footer={
+        <>
+          <button type="button" className="btn-secondary" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="button" className="btn-primary" onClick={submit} disabled={saving}>
+            {saving ? "Settling…" : "Settle"}
+          </button>
+        </>
+      }
+    >
+      <FormError message={error} />
+      <FormGrid>
+        <Field label="Custody fee">
+          <AmountInput value={custodyFee} onChange={(event) => setCustodyFee(event.target.value)} />
+        </Field>
+        <Field label="Final withholding tax">
+          <AmountInput value={finalWht} onChange={(event) => setFinalWht(event.target.value)} />
+        </Field>
+        <Field label="SIBK's own share">
+          <AmountInput value={sibkShare} onChange={(event) => setSibkShare(event.target.value)} />
+        </Field>
+        <Field label="Cash account" hint="Blank uses SIBK's own house account.">
+          <Select value={cashAccount} onChange={(event) => setCashAccount(event.target.value)}>
+            <option value="">Cash — SIBK Office Account (default)</option>
+            {accounts
+              .filter((account) => account.level === "ACCOUNT" && account.type === "ASSET")
+              .map((account) => (
+                <option key={account.code} value={account.code}>
+                  {account.code} · {account.name}
+                </option>
+              ))}
+          </Select>
+        </Field>
+        <Field label="Narration" full>
+          <Input value={narration} onChange={(event) => setNarration(event.target.value)} />
+        </Field>
+      </FormGrid>
+    </Modal>
   );
 }
 

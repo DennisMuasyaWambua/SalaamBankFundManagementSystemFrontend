@@ -2650,6 +2650,15 @@ export interface BankMovement {
   money_out: number;
 }
 
+/** GET /api/accounting/profit-share-payables — one payable a profit-share
+ *  accrual raises (SIBK's own fee, the custodian's fee, the final
+ *  withholding tax), and its current outstanding balance. */
+export interface PayableBalance {
+  account_code: string;
+  account_name: string;
+  balance: number;
+}
+
 export interface AgeingSummary {
   open_count: number;
   outstanding: number;
