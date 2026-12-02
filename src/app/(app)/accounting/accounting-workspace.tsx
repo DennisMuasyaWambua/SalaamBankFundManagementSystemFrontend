@@ -16,6 +16,7 @@ import {
 } from "./billing-panels";
 import { DrilldownModal, Figure, useDrilldown } from "./drilldown";
 import { FundsLedgerPanel, TransactionLedgerPanel, type PortfolioOption } from "./funds-panels";
+import { OpeningBalanceBatchesPanel } from "./opening-balance-panels";
 import {
   ClientStatementsPanel,
   ComparisonPanel,
@@ -29,12 +30,14 @@ import {
   ProfitAndLossPanel,
   TrialBalancePanel,
 } from "./ledger-panels";
+import { JournalModal } from "./journal-modal";
 import { NewTransactionButton, TransactionModal } from "./transaction-modal";
 
 const TABS = [
   { key: "overview", label: "Overview" },
   { key: "funds", label: "Client Funds Ledger" },
   { key: "transactions", label: "Transaction Ledger" },
+  { key: "opening-balances", label: "Opening Balances" },
   { key: "banking", label: "Banking" },
   { key: "receivables", label: "Receivables" },
   { key: "payables", label: "Payables" },
@@ -85,7 +88,17 @@ export function AccountingWorkspace({
       .catch(() => undefined);
   }, []);
 
+  const [journalOpen, setJournalOpen] = useState(false);
+  const [journalKey, setJournalKey] = useState(0);
+
   function openCapture(type?: TransactionType) {
+    // A journal is the template's multi-line form, not a single debit and
+    // credit: an adjustment names as many lines as it needs.
+    if (type === "JOURNAL") {
+      setJournalKey((value) => value + 1);
+      setJournalOpen(true);
+      return;
+    }
     setModalType(type);
     setModalOpen(true);
   }
@@ -154,6 +167,15 @@ export function AccountingWorkspace({
         onClose={() => setModalOpen(false)}
         onSaved={refresh}
       />
+
+      <JournalModal
+        key={`journal-${journalKey}`}
+        open={journalOpen}
+        accounts={accounts}
+        portfolios={portfolios}
+        onClose={() => setJournalOpen(false)}
+        onSaved={refresh}
+      />
     </>
   );
 }
@@ -196,6 +218,10 @@ function PanelForTab({
           onChanged={onChanged}
         />
       );
+    case "opening-balances":
+      return (
+        <OpeningBalanceBatchesPanel portfolios={portfolios} accounts={accounts} onChanged={onChanged} />
+      );
     case "banking":
       return <BankingPanel onDeposit={() => onCapture("JOURNAL")} />;
     case "receivables":
@@ -204,12 +230,7 @@ function PanelForTab({
       return <PayablesPanel accounts={accounts} />;
     case "journals":
       return (
-        <JournalEntriesPanel
-          accounts={accounts}
-          portfolios={portfolios}
-          onAddJournal={() => onCapture("JOURNAL")}
-          onChanged={onChanged}
-        />
+        <JournalEntriesPanel accounts={accounts} portfolios={portfolios} onChanged={onChanged} />
       );
     case "statements":
       return <ClientStatementsPanel portfolios={portfolios} />;

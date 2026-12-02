@@ -1,0 +1,95 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { Card } from "@/components/ui/card";
+import { FormError } from "@/components/ui/form";
+import { Pill } from "@/components/ui/pill";
+import { PERMISSIONS } from "@/lib/api/endpoints";
+import { ApiError } from "@/lib/api/http";
+import { getSystemSettings, updateSystemSettings } from "@/lib/api/settings";
+import { useAuth } from "@/lib/auth/auth-context";
+import type { SystemSettings } from "@/lib/types";
+
+/**
+ * The template's Administration controls. Maker-checker decides whether
+ * every journal waits for a second person; the figures source says whether
+ * AUM and cash are read from the ledger yet, which is switched only once the
+ * ledger-parity report has been reviewed.
+ */
+export function SystemControls() {
+  const { can } = useAuth();
+  const allowed = can(PERMISSIONS.adminSettings);
+  const [settings, setSettings] = useState<SystemSettings | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    getSystemSettings()
+      .then(setSettings)
+      .catch((cause) =>
+        setError(cause instanceof ApiError ? cause.message : "The settings could not be read"),
+      );
+  }, []);
+
+  async function toggleMakerChecker() {
+    if (!settings) return;
+    setError(null);
+    setSaving(true);
+    try {
+      setSettings(
+        await updateSystemSettings({ maker_checker_enabled: !settings.maker_checker_enabled }),
+      );
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "The setting could not be changed");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Card title="Controls" className="mb-3.5">
+      <FormError message={error} />
+      {settings ? (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line py-2">
+            <div>
+              <b>Maker-checker</b>
+              <p className="muted m-0">
+                {settings.maker_checker_enabled
+                  ? "Every journal waits for a different person to approve it before it reaches the ledger."
+                  : "Journals post as soon as they are captured. The exceptions list says so while this is off."}
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              {settings.maker_checker_enabled ? <Pill tone="green">On</Pill> : <Pill tone="red">Off</Pill>}
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={!allowed || saving}
+                title={allowed ? undefined : `Requires the ${PERMISSIONS.adminSettings} permission`}
+                onClick={() => void toggleMakerChecker()}
+              >
+                {saving ? "Saving…" : settings.maker_checker_enabled ? "Turn off" : "Turn on"}
+              </button>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 py-2">
+            <div>
+              <b>Figures source</b>
+              <p className="muted m-0">
+                {settings.figures_source === "ledger"
+                  ? "AUM and cash are read from posted journal lines, and a journal that would overdraw a client's cash is refused."
+                  : "AUM and cash are still read from the placement book. A journal that would overdraw a client's cash in the ledger is flagged for the checker rather than refused until the ledger is switched on."}
+              </p>
+            </div>
+            <Pill tone={settings.figures_source === "ledger" ? "green" : "amber"}>
+              {settings.figures_source === "ledger" ? "Ledger" : "Placement book"}
+            </Pill>
+          </div>
+        </>
+      ) : !error ? (
+        <p className="muted m-0">Loading…</p>
+      ) : null}
+    </Card>
+  );
+}

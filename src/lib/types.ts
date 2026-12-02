@@ -409,6 +409,13 @@ export interface Portfolio {
    * entry for the difference instead of being refused.
    */
   placement_amount_locked?: boolean;
+  /**
+   * This mandate's own client-share split for a fixed-deposit placement's
+   * profit, standing over the asset class's approved default — see
+   * scheduleFor on the Go side. Null leaves the asset class's own default
+   * in force.
+   */
+  management_fee_client_share_pct?: number | null;
 }
 
 export type PortfolioStatus =
@@ -885,6 +892,13 @@ export interface PortfolioUpdatePayload {
   fund_id?: string;
   currency?: string;
   placement_amount?: number;
+  /**
+   * The as-of date a placement_amount change posts its opening balance (or
+   * correction) under — blank means today. Only read alongside
+   * placement_amount; does nothing on its own.
+   */
+  opening_balance_date?: string;
+  management_fee_client_share_pct?: number;
   clear?: string[];
 }
 
@@ -1080,6 +1094,9 @@ export interface CashControlAccount {
   currency: string;
   /** Exactly which accounts this controls, so the tie is checkable. */
   account_codes: string[];
+  /** Set when the figures were narrowed to one portfolio or one client. */
+  portfolio_id?: string;
+  client_id?: string;
   opening_balance: number;
   /** The postings the opening balance is made of — what the period started
    *  from, so the largest figure on the statement is the one a reader can
@@ -1106,6 +1123,9 @@ export interface CashAccountStatement {
   currency: string;
   from?: string;
   to?: string;
+  /** Set when the figures were narrowed to one portfolio or one client. */
+  portfolio_id?: string;
+  client_id?: string;
   opening_balance: number;
   lines: CashStatementLine[];
   total_debit: number;
@@ -2367,7 +2387,7 @@ export type TransactionType =
   | "TRANSFER"
   | "JOURNAL";
 
-export type TransactionStatus = "PENDING" | "POSTED" | "REVERSED";
+export type TransactionStatus = "DRAFT" | "PENDING" | "POSTED" | "REVERSED" | "REJECTED";
 
 export interface Transaction {
   id: string;
@@ -2392,6 +2412,62 @@ export interface Transaction {
   posted_at?: string | null;
   reversal_of_id?: string | null;
   created_at?: string;
+  /** Which module raised the journal, and what for. */
+  source?: string;
+  purpose?: string;
+  /** The journal's lines while it is a draft or pending. */
+  lines?: JournalLine[] | null;
+  /** Warnings for the checker: a limit it would breach, cash it would overdraw. */
+  exceptions?: string[] | null;
+  /** Funds brought forward at go-live, never a receipt in the period. */
+  is_opening?: boolean;
+  rejected_by_id?: number | null;
+  rejected_at?: string | null;
+  rejection_reason?: string;
+}
+
+/** What a line on a custody cash account did to the client's money. */
+export type JournalLineCategory =
+  | "receipt"
+  | "investment"
+  | "proceeds"
+  | "fee"
+  | "withdrawal"
+  | "transfer"
+  | "opening"
+  | "alloc";
+
+/** One line of a journal: native amounts, base amounts and its dimensions. */
+export interface JournalLine {
+  account: string;
+  debit: number;
+  credit: number;
+  base_debit: number;
+  base_credit: number;
+  client_id?: string;
+  portfolio_id?: string;
+  custodian_id?: string;
+  order_id?: string;
+  investment_ref?: string;
+  category?: JournalLineCategory | string;
+  narrative?: string;
+}
+
+/** GET /api/accounting/journals/{id} */
+export interface JournalView extends TransactionSummary {
+  journal_lines: Array<
+    JournalLine & { account_name: string; client_name?: string; portfolio_name?: string }
+  >;
+  reversal?: Transaction | null;
+  audit: AuditLogEntry[];
+  reverses_reference?: string;
+}
+
+/** GET /api/admin/settings */
+export interface SystemSettings {
+  maker_checker_enabled: boolean;
+  /** "legacy" until the ledger-parity report has been reviewed, then "ledger". */
+  figures_source: "legacy" | "ledger" | string;
 }
 
 /** GET /api/accounting/transactions */
@@ -2400,6 +2476,105 @@ export interface TransactionSummary extends Transaction {
   portfolio_name: string;
   maker_name: string;
   checker_name: string;
+}
+
+/**
+ * A client's historical position as of a date, captured as a batch of
+ * balanced lines before any of them reach the ledger — see
+ * POST /api/accounting/opening-balance-batches. Deliberately separate from
+ * a portfolio's own single-lump opening balance (PlacementAmount /
+ * opening_balance_date on PortfolioUpdatePayload): this is for the general
+ * case of several figures across several accounts at once.
+ */
+export type OpeningBalanceBatchStatus = "DRAFT" | "POSTED";
+export type OpeningBalanceLineKind = "ASSET" | "CUSTODY_CASH" | "CLIENT_FUNDS" | "GENERIC";
+export type OpeningBalanceLineSide = "DEBIT" | "CREDIT";
+
+export interface OpeningBalanceLine {
+  id: string;
+  kind: OpeningBalanceLineKind | string;
+  asset_class_code?: string;
+  custodian_id?: string;
+  custodian?: string;
+  currency?: string;
+  account_code?: string;
+  resolved_account_code: string;
+  resolved_account_name: string;
+  side: OpeningBalanceLineSide | string;
+  amount: number;
+  memo?: string;
+  transaction_id?: string | null;
+}
+
+export interface OpeningBalanceLineInput {
+  kind: OpeningBalanceLineKind;
+  asset_class_code?: string;
+  custodian_id?: string;
+  custodian?: string;
+  currency?: string;
+  account_code?: string;
+  side: OpeningBalanceLineSide;
+  amount: number;
+  memo?: string;
+}
+
+/** GET /api/accounting/opening-balance-batches[/{id}] */
+export interface OpeningBalanceBatch {
+  id: string;
+  client_id: string;
+  portfolio_id?: string | null;
+  as_of_date: string;
+  narration?: string;
+  status: OpeningBalanceBatchStatus | string;
+  maker_id: number;
+  checker_id?: number | null;
+  posted_at?: string | null;
+  reverses_batch_id?: string | null;
+  reversed_by_batch_id?: string | null;
+  created_at?: string;
+  lines: OpeningBalanceLine[];
+  client_name: string;
+  total_debit: number;
+  total_credit: number;
+  balanced: boolean;
+}
+
+export interface CreateOpeningBalanceBatchInput {
+  client_id: string;
+  portfolio_id?: string;
+  as_of_date: string;
+  narration?: string;
+  lines: OpeningBalanceLineInput[];
+}
+
+/**
+ * One line POST /api/accounting/opening-balance-batches/parse-excel
+ * suggests from an uploaded workbook's "Account / DR / CR" sheet. Nothing
+ * has been saved — `matched` false means the preparer fills in kind and its
+ * own parameters by hand, the same as any other line.
+ */
+export interface OpeningBalanceWorkbookRow {
+  row_label: string;
+  debit: number;
+  credit: number;
+  kind?: OpeningBalanceLineKind | string;
+  asset_class_code?: string;
+  custodian_id?: string;
+  custodian?: string;
+  currency?: string;
+  account_code?: string;
+  account_name?: string;
+  matched: boolean;
+}
+
+export interface OpeningBalanceWorkbookPreview {
+  sheet_used: string;
+  available_sheets: string[];
+  rows: OpeningBalanceWorkbookRow[];
+  total_debit: number;
+  total_credit: number;
+  balanced: boolean;
+  unmatched_count: number;
 }
 
 /** GET /api/accounting/summary */
@@ -2918,6 +3093,26 @@ export interface BalanceSheet {
   /** client_funds_ledger less client_funds — a control check, normally zero. */
   difference: number;
   difference_matched: boolean;
+}
+
+/** One custody cash account's own month-end FX revaluation — posted only
+ *  where Delta is non-zero. */
+export interface FXRevaluationLine {
+  account: string;
+  account_name: string;
+  currency: string;
+  native_balance: number;
+  rate: number;
+  target_carrying: number;
+  current_carrying: number;
+  delta: number;
+  transaction_id?: string;
+}
+
+export interface FXRevaluationResult {
+  as_of: string;
+  lines: FXRevaluationLine[];
+  total_delta: number;
 }
 
 export interface AccountingControl {

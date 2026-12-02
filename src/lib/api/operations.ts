@@ -221,6 +221,19 @@ export function pushFixedDepositProfit(orderID: string) {
   return api.post<FixedDepositPushResult>(APP_ROUTES.proxy(BACKEND_ROUTES.orders.pushProfit(orderID)));
 }
 
+/**
+ * Seeds a historical fixed-deposit placement's already-accrued profit at
+ * cutover — months already closed out under the old book before this one
+ * existed. A one-time figure, refused once any profit has actually moved
+ * through this system (pushed, or seeded already).
+ */
+export function setOpeningAccruedProfit(orderID: string, amount: number, reason?: string) {
+  return api.post<Order>(APP_ROUTES.proxy(BACKEND_ROUTES.orders.openingAccruedProfit(orderID)), {
+    amount,
+    reason,
+  });
+}
+
 /** One fixed deposit's profit schedule, month by month over its own term. */
 export function fetchProfitSchedule(orderID: string, asOf?: string) {
   return api.get<FixedDepositProfitSchedule>(

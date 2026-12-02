@@ -16,7 +16,6 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  APP_DIR: /opt/salaam-frontend-preprod
   COMPOSE_PROJECT: salaam-frontend-preprod
 
 jobs:
@@ -35,30 +34,31 @@ jobs:
     needs: verify
     runs-on: ubuntu-latest
     environment: preprod
+    env:
+      APP_DIR: ${{ secrets.SERVER_APP_DIR || '/opt/salaam-frontend-preprod' }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install sshpass
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq sshpass
-
-      - name: Trust server host key
+      - name: Set up SSH key
         env:
-          SERVER_HOST: ${{ secrets.PREPROD_HOST }}
-          KNOWN_HOSTS: ${{ secrets.PREPROD_KNOWN_HOSTS }}
+          SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
         run: |
           set -eu
           mkdir -p ~/.ssh
-          if [ -n "$KNOWN_HOSTS" ]; then
-            printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          else
-            ssh-keyscan -T 10 "$SERVER_HOST" > ~/.ssh/known_hosts
-          fi
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+
+      - name: Trust server host key
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+        run: |
+          set -eu
+          ssh-keyscan -T 10 "$SERVER_HOST" > ~/.ssh/known_hosts
 
       - name: Build .env and ship source
         env:
-          SSHPASS: ${{ secrets.PREPROD_SSH_PASSWORD }}
-          SERVER_HOST: ${{ secrets.PREPROD_HOST }}
-          SERVER_USER: ${{ secrets.PREPROD_USER || 'root' }}
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER || 'root' }}
           # Backend as seen from inside the container (host nginx on :8443)
           BACKEND_URL: ${{ secrets.PREPROD_BACKEND_URL || 'http://host.docker.internal:8443' }}
           SESSION_COOKIE_NAME: ${{ secrets.SESSION_COOKIE_NAME || 'sib_session' }}
@@ -73,17 +73,16 @@ jobs:
           ENVEOF
           sed -i 's/^ *//' .env
           tar --exclude=.git --exclude=.github --exclude=node_modules --exclude=.next -czf - . | \
-            sshpass -e ssh -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 "$SERVER_USER@$SERVER_HOST" \
+            ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 "$SERVER_USER@$SERVER_HOST" \
               "set -e; mkdir -p $APP_DIR/src && rm -rf $APP_DIR/src/* $APP_DIR/src/.env && tar -xzf - -C $APP_DIR/src"
 
       - name: Build and start on server
         env:
-          SSHPASS: ${{ secrets.PREPROD_SSH_PASSWORD }}
-          SERVER_HOST: ${{ secrets.PREPROD_HOST }}
-          SERVER_USER: ${{ secrets.PREPROD_USER || 'root' }}
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER || 'root' }}
         run: |
           set -eu
-          sshpass -e ssh -o StrictHostKeyChecking=yes "$SERVER_USER@$SERVER_HOST" \
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "$SERVER_USER@$SERVER_HOST" \
             "APP_DIR=$APP_DIR COMPOSE_PROJECT=$COMPOSE_PROJECT bash -s" <<'REMOTE'
           set -eu
           command -v docker >/dev/null || { echo "docker is not installed on the server"; exit 1; }

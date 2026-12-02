@@ -11,13 +11,18 @@ import type {
   CashControlAccount,
   ClientPeriodStatement,
   ClientStatement,
+  CreateOpeningBalanceBatchInput,
   Drilldown,
   FirmStatement,
+  FXRevaluationResult,
   FundsLedger,
   GeneralLedgerRow,
   InvestmentAccountingRow,
   Invoice,
+  JournalView,
   LedgerAccount,
+  OpeningBalanceBatch,
+  OpeningBalanceWorkbookPreview,
   PeriodComparison,
   ProfitAndLoss,
   StatementPeriod,
@@ -114,11 +119,94 @@ export function postTransaction(transactionID: string) {
   );
 }
 
-/** Creates a linked contra entry — the original posting is never rewritten. */
-export function reverseTransaction(transactionID: string, reason?: string) {
+/** Sends a draft journal for approval; posts it at once when maker-checker is off. */
+export function submitTransaction(transactionID: string) {
+  return api.post<Transaction>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.accounting.submitTransaction(transactionID)),
+  );
+}
+
+/** Turns a draft or pending journal down, with a reason. */
+export function rejectTransaction(transactionID: string, reason: string) {
+  return api.post<Transaction>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.accounting.rejectTransaction(transactionID)),
+    { reason },
+  );
+}
+
+/**
+ * Raises the reversal of a posted journal — the original is never
+ * rewritten. While maker-checker is on the reversal waits for a checker,
+ * and the original only shows as reversed once it posts.
+ */
+export function reverseTransaction(transactionID: string, reason?: string, date?: string) {
   return api.post<Transaction>(
     APP_ROUTES.proxy(BACKEND_ROUTES.accounting.reverseTransaction(transactionID)),
-    { reason: reason ?? "" },
+    { reason: reason ?? "", date: date ?? "" },
+  );
+}
+
+/**
+ * A client's historical position, captured and posted as a batch of
+ * balanced lines — see OpeningBalanceBatch. Create/list/get/delete read
+ * and write nothing in the ledger; post and reverse are what actually move
+ * it.
+ */
+export function listOpeningBalanceBatches(params: { client_id: string; portfolio_id?: string }) {
+  return api.get<OpeningBalanceBatch[]>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.accounting.openingBalanceBatches(params)),
+  );
+}
+
+export function createOpeningBalanceBatch(payload: CreateOpeningBalanceBatchInput) {
+  return api.post<OpeningBalanceBatch>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.accounting.openingBalanceBatches()),
+    payload,
+  );
+}
+
+export function getOpeningBalanceBatch(batchID: string) {
+  return api.get<OpeningBalanceBatch>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.accounting.openingBalanceBatch(batchID)),
+  );
+}
+
+/** Only a batch still being prepared — a posted one is reversed instead. */
+export function deleteOpeningBalanceBatch(batchID: string) {
+  return api.delete<void>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.accounting.openingBalanceBatch(batchID)),
+  );
+}
+
+export function postOpeningBalanceBatch(batchID: string) {
+  return api.post<OpeningBalanceBatch>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.accounting.postOpeningBalanceBatch(batchID)),
+  );
+}
+
+/** Posts a second batch with every line's side flipped — the original is
+ *  never edited. */
+export function reverseOpeningBalanceBatch(batchID: string, note?: string) {
+  return api.post<OpeningBalanceBatch>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.accounting.reverseOpeningBalanceBatch(batchID)),
+    { note: note ?? "" },
+  );
+}
+
+/**
+ * Reads an "Account / DR / CR" workbook like the one a back-office hands
+ * over for a client being onboarded off paper, into a batch preview —
+ * nothing is saved. `sheet` re-parses a different tab than the one picked
+ * by default (the workbook's first), using `available_sheets` from a prior
+ * parse.
+ */
+export function parseOpeningBalanceWorkbook(file: File, sheet?: string) {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  if (sheet) form.append("sheet", sheet);
+  return api.upload<OpeningBalanceWorkbookPreview>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.accounting.parseOpeningBalanceWorkbook),
+    form,
   );
 }
 
@@ -164,6 +252,41 @@ export interface TransactionCorrectionResult {
 export function correctTransaction(transactionID: string, payload: TransactionCorrectionPayload) {
   return api.post<TransactionCorrectionResult>(
     APP_ROUTES.proxy(BACKEND_ROUTES.accounting.correctTransaction(transactionID)),
+    payload,
+  );
+}
+
+export function getJournal(journalID: string) {
+  return api.get<JournalView>(APP_ROUTES.proxy(BACKEND_ROUTES.accounting.journalById(journalID)));
+}
+
+export interface JournalLinePayload {
+  account: string;
+  debit: number;
+  credit: number;
+  client_id?: string;
+  narrative?: string;
+}
+
+export interface JournalPayload {
+  date: string;
+  currency: string;
+  fx_rate?: number;
+  reference?: string;
+  narration: string;
+  draft: boolean;
+  lines: JournalLinePayload[];
+}
+
+/** Creates a manual journal, saved as a draft or submitted for approval. */
+export function createJournal(payload: JournalPayload) {
+  return api.post<JournalView>(APP_ROUTES.proxy(BACKEND_ROUTES.accounting.journals), payload);
+}
+
+/** Edits a draft or pending journal; refused once it has been posted. */
+export function updateJournal(journalID: string, payload: JournalPayload) {
+  return api.put<JournalView>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.accounting.journalById(journalID)),
     payload,
   );
 }
@@ -243,7 +366,9 @@ export function getGeneralLedger(params: { account?: string; from?: string; to?:
  * same permission as every other segment of the universe, without needing
  * accounting:read as well.
  */
-export function getCashControlAccount(params: { as_at?: string; to?: string } = {}) {
+export function getCashControlAccount(
+  params: { as_at?: string; to?: string; portfolio_id?: string; client_id?: string } = {},
+) {
   return api.get<CashControlAccount>(
     APP_ROUTES.proxy(BACKEND_ROUTES.assetClasses.cashControl(params)),
   );
@@ -259,6 +384,16 @@ export function getProfitAndLoss(params: { from?: string; to?: string } = {}) {
 
 export function getBalanceSheet(asAt?: string) {
   return api.get<BalanceSheet>(withQuery(BACKEND_ROUTES.accounting.balanceSheet, { as_at: asAt }));
+}
+
+/** POST /api/accounting/fx-revaluation — re-marks every foreign-currency
+ *  custody cash account to as_of's own rate and posts the delta. Safe to
+ *  run more than once: a second run the same day finds nothing left to
+ *  post. */
+export function runFXRevaluation(asOf: string) {
+  return api.post<FXRevaluationResult>(APP_ROUTES.proxy(BACKEND_ROUTES.accounting.fxRevaluation), {
+    as_of: asOf,
+  });
 }
 
 export function getAccountingReconciliation() {

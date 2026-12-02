@@ -3,9 +3,10 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { buildNavigation, type NavItem } from "@/config/navigation";
 import { useAuth } from "@/lib/auth/auth-context";
+import { useSidebar } from "./sidebar-context";
 
 export function Sidebar({
   assetClasses,
@@ -19,6 +20,16 @@ export function Sidebar({
 }) {
   const pathname = usePathname();
   const { can } = useAuth();
+  const { open, close } = useSidebar();
+
+  // A drawer left open across a navigation reads as broken on a phone — the
+  // destination renders underneath it until the reader thinks to dismiss it
+  // by hand. Closing it the moment the route changes is what a tap on a
+  // link is expected to do everywhere else.
+  useEffect(() => {
+    close();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname]);
 
   const navigation = buildNavigation(assetClasses, segments);
   const sections = navigation.map((section) => ({
@@ -27,41 +38,69 @@ export function Sidebar({
   })).filter((section) => section.items.length > 0);
 
   return (
-    <aside className="fixed top-0 bottom-0 left-0 w-[255px] overflow-auto px-3 py-4 text-nav-text bg-linear-to-b from-nav to-nav-deep max-lg:w-[210px]">
-      <Link href="/dashboard" className="block no-underline text-inherit">
-        <div className="px-3 py-1.5">
-          <Image
-            src="/salaam-logo.png"
-            alt="Salaam Investment Bank"
-            width={400}
-            height={154}
-            className="h-9 w-auto rounded"
-            priority
-          />
-          <small className="block text-nav-muted text-[9px] tracking-[1.5px] font-medium mt-[6px]">
-            FUND MANAGEMENT
-          </small>
+    <>
+      {/* Below `lg` the sidebar is an off-canvas drawer, not part of the
+          page's own flow, so something has to dim and catch a tap on the
+          rest of the page while it's open — this is that, and closing it
+          is the only thing it does. */}
+      {open ? (
+        <div
+          className="fixed inset-0 z-[55] bg-black/40 lg:hidden"
+          onClick={close}
+          aria-hidden
+        />
+      ) : null}
+
+      <aside
+        className={`fixed top-0 bottom-0 left-0 z-[60] w-[255px] overflow-auto px-3 py-4 text-nav-text bg-linear-to-b from-nav to-nav-deep transition-transform duration-200 ease-out lg:translate-x-0 ${
+          open ? "translate-x-0" : "-translate-x-full"
+        }`}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <Link href="/dashboard" className="block no-underline text-inherit min-w-0">
+            <div className="px-3 py-1.5">
+              <Image
+                src="/salaam-logo.png"
+                alt="Salaam Investment Bank"
+                width={400}
+                height={154}
+                className="h-9 w-auto rounded"
+                priority
+              />
+              <small className="block text-nav-muted text-[9px] tracking-[1.5px] font-medium mt-[6px]">
+                FUND MANAGEMENT
+              </small>
+            </div>
+          </Link>
+          <button
+            type="button"
+            className="lg:hidden shrink-0 mr-2 text-nav-text/80 hover:text-nav-text bg-transparent border-0 text-xl leading-none cursor-pointer"
+            onClick={close}
+            aria-label="Close navigation"
+          >
+            ✕
+          </button>
         </div>
-      </Link>
 
-      <nav>
-        {sections.map((section, index) => (
-          <div key={section.title ?? `section-${index}`}>
-            {section.title ? <div className="nav-section">{section.title}</div> : null}
-            {section.items.map((item) => (
-              <NavLink key={item.href} item={item} pathname={pathname} />
-            ))}
-          </div>
-        ))}
+        <nav>
+          {sections.map((section, index) => (
+            <div key={section.title ?? `section-${index}`}>
+              {section.title ? <div className="nav-section">{section.title}</div> : null}
+              {section.items.map((item) => (
+                <NavLink key={item.href} item={item} pathname={pathname} />
+              ))}
+            </div>
+          ))}
 
-        {sections.length === 0 ? (
-          <p className="px-3 mt-6 text-[11px] text-nav-muted leading-relaxed">
-            Your account has no screens assigned yet. An administrator needs to give you a role —
-            reload this page once that is done.
-          </p>
-        ) : null}
-      </nav>
-    </aside>
+          {sections.length === 0 ? (
+            <p className="px-3 mt-6 text-[11px] text-nav-muted leading-relaxed">
+              Your account has no screens assigned yet. An administrator needs to give you a role —
+              reload this page once that is done.
+            </p>
+          ) : null}
+        </nav>
+      </aside>
+    </>
   );
 }
 

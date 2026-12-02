@@ -36,7 +36,7 @@ export function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-20 flex items-center justify-center bg-[rgba(4,25,24,.5)] p-4"
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-[rgba(4,25,24,.5)] p-4"
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}

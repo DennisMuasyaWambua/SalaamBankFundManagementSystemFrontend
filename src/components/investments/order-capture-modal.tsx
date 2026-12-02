@@ -7,7 +7,14 @@ import { Field, FormError, FormGrid, Input, Select, Textarea } from "@/component
 import { Modal } from "@/components/ui/modal";
 import { APP_ROUTES, BACKEND_ROUTES, PERMISSIONS } from "@/lib/api/endpoints";
 import { ApiError, api } from "@/lib/api/http";
-import { createOrder, fetchOrder, listCustodians, listOrderCaptureSpecs, updateOrder } from "@/lib/api/operations";
+import {
+  createOrder,
+  fetchOrder,
+  listCustodians,
+  listOrderCaptureSpecs,
+  setOpeningAccruedProfit,
+  updateOrder,
+} from "@/lib/api/operations";
 import { listLedgerAccounts } from "@/lib/api/accounting";
 import { useAuth } from "@/lib/auth/auth-context";
 import { dateOnly, formatKsh } from "@/lib/format";
@@ -161,6 +168,16 @@ export function OrderCaptureModal({
   // the counterparty or the rationale is not blocked by fields nobody is
   // actually trying to change.
   const [termsLocked, setTermsLocked] = useState(false);
+  // Whether any profit has actually moved against this order yet — pushed,
+  // or seeded already — which is exactly what SetOpeningAccruedProfit on
+  // the Go side also refuses on, so the cutover control is offered only
+  // while it would actually be accepted.
+  const [profitReceivedToDate, setProfitReceivedToDate] = useState(0);
+  const [openingAccrued, setOpeningAccrued] = useState("");
+  const [openingAccruedReason, setOpeningAccruedReason] = useState("");
+  const [openingAccruedError, setOpeningAccruedError] = useState<string | null>(null);
+  const [openingAccruedNote, setOpeningAccruedNote] = useState<string | null>(null);
+  const [seedingOpeningAccrued, setSeedingOpeningAccrued] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -213,6 +230,7 @@ export function OrderCaptureModal({
           if (cancelled) return;
           setOrderNumber(order.order_number ?? "");
           setTermsLocked(Boolean(order.terms_locked));
+          setProfitReceivedToDate(order.profit_received_to_date ?? 0);
           setPortfolioID(order.portfolio_id);
           setSelectedAsset(order.asset_class ?? "");
           setSelectedSide(order.side);
@@ -640,6 +658,70 @@ export function OrderCaptureModal({
         </FormGrid>
 
         <FormError message={error} />
+
+        {isEdit &&
+        orderID &&
+        selectedAsset.trim().toLowerCase() === "fixed deposit" &&
+        profitReceivedToDate === 0 ? (
+          <div className="border-t border-line pt-3 mt-3">
+            <div className="label mb-1">Opening accrued profit at cutover</div>
+            <p className="muted mt-0 mb-2">
+              For a historical placement captured into this system after it had already been
+              earning for a while — the amount receivable its early months already earned and
+              collected under the old book, before this one existed. Seeding this stops the
+              accrual engine from re-accruing those months as this period&rsquo;s own income. A
+              one-time figure: refused once any profit has actually moved through this system.
+            </p>
+            <FormGrid>
+              <Field label="Amount already accrued" hint={`In ${currency}, the placement's own currency.`}>
+                <AmountInput
+                  placeholder="0.00"
+                  value={openingAccrued}
+                  onChange={(event) => setOpeningAccrued(event.target.value)}
+                />
+              </Field>
+              <Field label="Reason" full hint="Recorded on the audit trail.">
+                <Input
+                  placeholder="Carried over from the old book at cutover"
+                  value={openingAccruedReason}
+                  onChange={(event) => setOpeningAccruedReason(event.target.value)}
+                />
+              </Field>
+            </FormGrid>
+            <FormError message={openingAccruedError} />
+            {openingAccruedNote ? <p className="text-[#1f7a5c] text-xs mt-1">{openingAccruedNote}</p> : null}
+            <button
+              type="button"
+              className="btn-secondary text-xs"
+              disabled={seedingOpeningAccrued || !openingAccrued}
+              onClick={() => {
+                setOpeningAccruedError(null);
+                setOpeningAccruedNote(null);
+                const amount = Number(openingAccrued);
+                if (!Number.isFinite(amount) || amount < 0) {
+                  setOpeningAccruedError("Enter the amount already accrued");
+                  return;
+                }
+                setSeedingOpeningAccrued(true);
+                void setOpeningAccruedProfit(orderID, amount, openingAccruedReason)
+                  .then((order) => {
+                    setProfitReceivedToDate(order.profit_received_to_date ?? amount);
+                    setOpeningAccruedNote(
+                      `Seeded. This placement now reads as ${amount.toLocaleString()} ${currency} already accrued.`,
+                    );
+                  })
+                  .catch((cause) => {
+                    setOpeningAccruedError(
+                      cause instanceof ApiError ? cause.message : "Could not seed the opening accrued amount",
+                    );
+                  })
+                  .finally(() => setSeedingOpeningAccrued(false));
+              }}
+            >
+              {seedingOpeningAccrued ? "Seeding…" : "Seed opening accrued profit"}
+            </button>
+          </div>
+        ) : null}
       </Modal>
     </>
   );

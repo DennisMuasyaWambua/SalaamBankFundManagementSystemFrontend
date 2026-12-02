@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { DrilldownModal, Figure, useDrilldown } from "@/app/(app)/accounting/drilldown";
 import { usePanelData } from "@/app/(app)/accounting/use-panel-data";
 import { EditOpeningBalanceButton, type AccountOption } from "@/components/accounting/cash-statement";
+import { PortfolioClientFilter } from "@/components/accounting/portfolio-client-filter";
 import { Card } from "@/components/ui/card";
 import { ApiErrorPanel } from "@/components/ui/feedback";
 import { Field, Input } from "@/components/ui/form";
@@ -56,7 +57,9 @@ export function CashControlAccountCard() {
   // for — separated so typing a date does not refetch on every keystroke.
   const [asAt, setAsAt] = useState(DEFAULT_AS_AT);
   const [to, setTo] = useState("");
-  const [applied, setApplied] = useState({ asAt: DEFAULT_AS_AT, to: "" });
+  const [portfolioId, setPortfolioId] = useState("");
+  const [clientId, setClientId] = useState("");
+  const [applied, setApplied] = useState({ asAt: DEFAULT_AS_AT, to: "", portfolioId: "", clientId: "" });
   const [assetClass, setAssetClass] = useState<string | null>(null);
   // The opening balance opens into the postings it is made of. Collapsed by
   // default: it is the period's starting point, not part of its movements,
@@ -65,7 +68,13 @@ export function CashControlAccountCard() {
   const drilldown = useDrilldown();
 
   const load = useCallback(
-    () => getCashControlAccount({ as_at: applied.asAt, to: applied.to }),
+    () =>
+      getCashControlAccount({
+        as_at: applied.asAt,
+        to: applied.to,
+        portfolio_id: applied.portfolioId,
+        client_id: applied.clientId,
+      }),
     [applied],
   );
   const state = usePanelData<CashControlAccount>(load);
@@ -85,7 +94,7 @@ export function CashControlAccountCard() {
       .catch(() => undefined);
   }, []);
 
-  const apply = () => setApplied({ asAt, to });
+  const apply = () => setApplied({ asAt, to, portfolioId, clientId });
 
   const currency = data?.currency ?? "USD";
   const money = useCallback((value: number) => formatMoney(value, currency), [currency]);
@@ -182,6 +191,15 @@ export function CashControlAccountCard() {
               onBlur={apply}
             />
           </Field>
+          <PortfolioClientFilter
+            portfolioId={portfolioId}
+            clientId={clientId}
+            onChange={(next) => {
+              setPortfolioId(next.portfolioId);
+              setClientId(next.clientId);
+              setApplied({ asAt, to, portfolioId: next.portfolioId, clientId: next.clientId });
+            }}
+          />
           <button type="button" className="btn-secondary" onClick={exportCsv} disabled={!data}>
             Excel
           </button>
