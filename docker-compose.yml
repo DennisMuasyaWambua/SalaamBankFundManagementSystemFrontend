@@ -8,10 +8,14 @@ services:
     environment:
       BACKEND_URL: ${BACKEND_URL:?Set BACKEND_URL in .env}
       SESSION_COOKIE_NAME: ${SESSION_COOKIE_NAME:-sib_session}
+      # "false" lets a plain-HTTP deployment (e.g. the test stack) keep its session cookie
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-true}
       # The backend is served over TLS from a private CA; Node must trust it
       NODE_EXTRA_CA_CERTS: /etc/ssl/certs/salaam-ca.crt
     volumes:
       - /etc/ssl/salaam/ca.crt:/etc/ssl/certs/salaam-ca.crt:ro
     ports:
-      # Loopback only; nginx on the host exposes it on :443
-      - "127.0.0.1:3000:3000"
+      # Defaults match prod (loopback only; nginx on the host exposes it on
+      # :443). Override HOST_BIND/HOST_PORT for other deployments on the
+      # same box, e.g. the test-branch stack on a direct port.
+      - "${HOST_BIND:-127.0.0.1}:${HOST_PORT:-3000}:3000"

@@ -1,0 +1,97 @@
+name: Build and deploy (test)
+
+# Mirrors deploy.yml but ships the test branch to its own directory/port on
+# the same office box as prod, pointed at the test backend stack.
+
+on:
+  push:
+    branches:
+      - test
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: dockerfile
+          push: true
+          tags: |
+            docker.io/${{ secrets.DOCKERHUB_USERNAME }}/fundmanagementfrontend:test
+            docker.io/${{ secrets.DOCKERHUB_USERNAME }}/fundmanagementfrontend:test-${{ github.sha }}
+
+  deploy:
+    needs: build
+    # Same office runner as prod; isolation comes from a separate APP_DIR/port below
+    runs-on: [self-hosted, salaam-frontend]
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Deploy with Docker Compose
+        env:
+          APP_DIR: /home/srv/apps/frontend-test
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          # Test backend, direct HTTP port (no nginx/TLS in front)
+          BACKEND_URL: ${{ secrets.TEST_BACKEND_URL || 'http://172.17.0.100:8091' }}
+          SESSION_COOKIE_NAME: ${{ secrets.SESSION_COOKIE_NAME || 'sib_session' }}
+          # Test is served over plain HTTP; a Secure cookie would never reach the browser
+          SESSION_COOKIE_SECURE: "false"
+          HOST_BIND: 0.0.0.0
+          HOST_PORT: 3001
+        run: |
+          set -eu
+          mkdir -p "$APP_DIR"
+          cp docker-compose.yml "$APP_DIR/docker-compose.yml"
+          cd "$APP_DIR"
+          umask 077
+          cat > .env <<ENVEOF
+          DOCKERHUB_USERNAME=$DOCKERHUB_USERNAME
+          BACKEND_URL=$BACKEND_URL
+          SESSION_COOKIE_NAME=$SESSION_COOKIE_NAME
+          SESSION_COOKIE_SECURE=$SESSION_COOKIE_SECURE
+          HOST_BIND=$HOST_BIND
+          HOST_PORT=$HOST_PORT
+          ENVEOF
+          # Pin the test tag so `docker compose pull` doesn't grab :latest
+          sed -i 's/fundmanagementfrontend:latest/fundmanagementfrontend:test/' docker-compose.yml
+          printf '%s' "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
+          pulled=0
+          for attempt in 1 2 3; do
+            if docker compose pull; then pulled=1; break; fi
+            echo "pull failed (attempt $attempt); retrying in 10s"; sleep 10
+          done
+          [ "$pulled" = 1 ] || { echo "image pull failed after 3 attempts"; exit 1; }
+          docker compose up -d --no-build
+          docker image prune -f
+
+      - name: Smoke test
+        run: |
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3001/login || true)
+            if [ "$code" = "200" ]; then
+              echo "test frontend is up (HTTP $code)"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "test frontend did not come up"
+          cd /home/srv/apps/frontend-test && docker compose logs --tail=50 app
+          exit 1
