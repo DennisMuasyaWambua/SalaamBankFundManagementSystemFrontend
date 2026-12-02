@@ -12,10 +12,10 @@ import {
   getFundsLedger,
   listTransactions,
   postTransaction,
-  reverseTransaction,
 } from "@/lib/api/accounting";
 import { PERMISSIONS } from "@/lib/api/endpoints";
 import { ApiError } from "@/lib/api/http";
+import { useMakerChecker } from "@/lib/api/settings";
 import { useAuth } from "@/lib/auth/auth-context";
 import { downloadCsv } from "@/lib/csv";
 import { formatDate, formatKsh, formatNumber } from "@/lib/format";
@@ -27,6 +27,7 @@ import type {
   TransactionSummary,
 } from "@/lib/types";
 import { DrilldownModal, Figure, useDrilldown } from "./drilldown";
+import { JournalDetailModal } from "./journal-detail";
 import { ExportBar, Formula, Panel } from "./panel-shell";
 import { PortfolioOption } from "./portfolio-option";
 import { TransactionModal } from "./transaction-modal";
@@ -45,7 +46,7 @@ const TXN_TYPES = [
   "TRANSFER",
   "JOURNAL",
 ];
-const TXN_STATUSES = ["All Status", "PENDING", "POSTED", "REVERSED"];
+const TXN_STATUSES = ["All Status", "DRAFT", "PENDING", "POSTED", "REVERSED", "REJECTED"];
 
 function selected(value: string): string | undefined {
   return value.startsWith("All ") ? undefined : value;
@@ -215,6 +216,11 @@ export function TransactionLedgerPanel({
 }) {
   const { can, user } = useAuth();
   const canPost = can(PERMISSIONS.accountingPost);
+  const canWrite = can(PERMISSIONS.accountingWrite);
+  const makerChecker = useMakerChecker();
+  const [viewing, setViewing] = useState<{ id: string; mode: "view" | "reject" | "reverse" } | null>(
+    null,
+  );
 
   const [search, setSearch] = useState("");
   const [type, setType] = useState("All Types");
@@ -309,79 +315,75 @@ export function TransactionLedgerPanel({
 
   function RowActions({ row }: { row: TransactionSummary }) {
     const busy = busyId === row.id;
-
-    if (row.status === "PENDING") {
-      // The service refuses a maker posting their own capture; saying so on the
-      // button is clearer than letting the click fail. The mirror of that rule
-      // is the edit: a capture is the maker's own to correct, and only until a
-      // checker posts it.
-      const ownCapture = row.maker_id === user.id;
-      const blocked = !canPost || ownCapture;
-      return (
-        <div className="flex gap-1 justify-end">
-          {ownCapture ? (
-            <>
-              <button
-                type="button"
-                className="btn-secondary text-[10px] px-2 py-1"
-                disabled={busy}
-                title="Correct this capture before a checker posts it"
-                onClick={() => setEditing(row)}
-              >
-                Edit
-              </button>
-              <button
-                type="button"
-                className="btn-secondary text-[10px] px-2 py-1"
-                disabled={busy}
-                title="Discard this capture — it has not reached the ledger"
-                onClick={() => setDeleting(row)}
-              >
-                Delete
-              </button>
-            </>
-          ) : null}
+    // A capture is the maker's own to correct until it posts; approving it
+    // is someone else's while maker-checker is on. The service enforces both
+    // whatever this screen offers.
+    const own = row.maker_id === user.id;
+    const small = "btn-secondary text-[10px] px-2 py-1";
+    const open = row.status === "PENDING" || row.status === "DRAFT";
+    return (
+      <div className="flex gap-1 justify-end flex-wrap">
+        <button type="button" className={small} onClick={() => setViewing({ id: row.id, mode: "view" })}>
+          View
+        </button>
+        {open && own && (row.lines?.length ?? 2) <= 2 ? (
+          <>
+            <button
+              type="button"
+              className={small}
+              disabled={busy}
+              title="Correct this capture before it posts"
+              onClick={() => setEditing(row)}
+            >
+              Edit
+            </button>
+            <button
+              type="button"
+              className={small}
+              disabled={busy}
+              title="Discard this capture — it has not reached the ledger"
+              onClick={() => setDeleting(row)}
+            >
+              Delete
+            </button>
+          </>
+        ) : null}
+        {row.status === "PENDING" ? (
           <button
             type="button"
-            className="btn-secondary text-[10px] px-2 py-1"
-            disabled={blocked || busy}
+            className={small}
+            disabled={!canPost || (makerChecker && own) || busy}
             title={
               !canPost
                 ? `Requires the ${PERMISSIONS.accountingPost} permission`
-                : ownCapture
-                  ? "You captured this transaction, so you cannot post it"
+                : makerChecker && own
+                  ? "You captured this transaction, so a different person must approve it"
                   : undefined
             }
             onClick={() => run(() => postTransaction(row.id), row.id)}
           >
-            {busy ? "Posting…" : "Post"}
+            {busy ? "Posting…" : "Approve & post"}
           </button>
-        </div>
-      );
-    }
-
-    if (row.status === "POSTED" && !row.reversal_of_id) {
-      return (
-        <button
-          type="button"
-          className="btn-secondary text-[10px] px-2 py-1"
-          disabled={!canPost || busy}
-          title={canPost ? undefined : `Requires the ${PERMISSIONS.accountingPost} permission`}
-          onClick={() => run(() => reverseTransaction(row.id), row.id)}
-        >
-          {busy ? "Reversing…" : "Reverse"}
-        </button>
-      );
-    }
-
-    return <span className="muted">—</span>;
+        ) : null}
+        {open && (own || canPost) ? (
+          <button type="button" className={small} onClick={() => setViewing({ id: row.id, mode: "reject" })}>
+            {own && !canPost ? "Withdraw" : "Reject"}
+          </button>
+        ) : null}
+        {row.status === "POSTED" && !row.reversal_of_id && (canWrite || canPost) ? (
+          <button type="button" className={small} onClick={() => setViewing({ id: row.id, mode: "reverse" })}>
+            Reverse
+          </button>
+        ) : null}
+      </div>
+    );
   }
 
   return (
     <>
       <Panel
         title="Central Transaction Ledger"
-        description="One capture per movement. A pending capture is the maker's own to correct; posting writes the journal entries, after which a reversal adds a linked contra entry rather than editing history."
+        description="One journal per movement. A pending capture is the maker's own to correct and a checker's to approve or reject; posting writes its lines to the ledger, after which a reversal — itself approved — backs it out rather than editing history."
         state={state}
         actions={
         <ExportBar
@@ -444,6 +446,17 @@ export function TransactionLedgerPanel({
       </Panel>
 
       <DrilldownModal request={drilldown.request} onClose={drilldown.close} />
+
+      <JournalDetailModal
+        key={viewing ? `${viewing.id}-${viewing.mode}` : "no-journal"}
+        journalId={viewing?.id ?? null}
+        initialMode={viewing?.mode}
+        onClose={() => setViewing(null)}
+        onChanged={() => {
+          state.reload();
+          onChanged();
+        }}
+      />
 
       {/* Keyed on the row so opening a different capture reseeds the form. */}
       <TransactionModal

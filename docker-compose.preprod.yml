@@ -1,0 +1,20 @@
+# Preprod (Contabo) variant of docker-compose.yml: no private-CA mount, since the
+# backend there is reached over plain HTTP/public TLS rather than the office CA.
+services:
+  app:
+    image: salaam-frontend-preprod:latest
+    build:
+      context: .
+      dockerfile: dockerfile
+    restart: unless-stopped
+    environment:
+      BACKEND_URL: ${BACKEND_URL:?Set BACKEND_URL in .env}
+      SESSION_COOKIE_NAME: ${SESSION_COOKIE_NAME:-sib_session}
+      # "false" while preprod is served over plain HTTP, otherwise browsers drop the cookie
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+    extra_hosts:
+      # Lets the container reach the host's nginx (backend proxy on :8443)
+      - "host.docker.internal:host-gateway"
+    ports:
+      # Loopback only; nginx on the host exposes it on :80
+      - "127.0.0.1:3000:3000"

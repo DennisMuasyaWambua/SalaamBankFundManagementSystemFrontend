@@ -1,0 +1,106 @@
+name: Deploy preprod (Contabo)
+
+# Push to preprod -> typecheck -> ship source over SSH -> build image on the
+# server with docker compose. No registry involved.
+
+on:
+  push:
+    branches:
+      - preprod
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-preprod
+  cancel-in-progress: false
+
+env:
+  APP_DIR: /opt/salaam-frontend-preprod
+  COMPOSE_PROJECT: salaam-frontend-preprod
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+
+  deploy:
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: preprod
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install sshpass
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq sshpass
+
+      - name: Trust server host key
+        env:
+          SERVER_HOST: ${{ secrets.PREPROD_HOST }}
+          KNOWN_HOSTS: ${{ secrets.PREPROD_KNOWN_HOSTS }}
+        run: |
+          set -eu
+          mkdir -p ~/.ssh
+          if [ -n "$KNOWN_HOSTS" ]; then
+            printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else
+            ssh-keyscan -T 10 "$SERVER_HOST" > ~/.ssh/known_hosts
+          fi
+
+      - name: Build .env and ship source
+        env:
+          SSHPASS: ${{ secrets.PREPROD_SSH_PASSWORD }}
+          SERVER_HOST: ${{ secrets.PREPROD_HOST }}
+          SERVER_USER: ${{ secrets.PREPROD_USER || 'root' }}
+          # Backend as seen from inside the container (host nginx on :8443)
+          BACKEND_URL: ${{ secrets.PREPROD_BACKEND_URL || 'http://host.docker.internal:8443' }}
+          SESSION_COOKIE_NAME: ${{ secrets.SESSION_COOKIE_NAME || 'sib_session' }}
+          SESSION_COOKIE_SECURE: ${{ secrets.SESSION_COOKIE_SECURE || 'false' }}
+        run: |
+          set -eu
+          umask 077
+          cat > .env <<ENVEOF
+          BACKEND_URL=$BACKEND_URL
+          SESSION_COOKIE_NAME=$SESSION_COOKIE_NAME
+          SESSION_COOKIE_SECURE=$SESSION_COOKIE_SECURE
+          ENVEOF
+          sed -i 's/^ *//' .env
+          tar --exclude=.git --exclude=.github --exclude=node_modules --exclude=.next -czf - . | \
+            sshpass -e ssh -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 "$SERVER_USER@$SERVER_HOST" \
+              "set -e; mkdir -p $APP_DIR/src && rm -rf $APP_DIR/src/* $APP_DIR/src/.env && tar -xzf - -C $APP_DIR/src"
+
+      - name: Build and start on server
+        env:
+          SSHPASS: ${{ secrets.PREPROD_SSH_PASSWORD }}
+          SERVER_HOST: ${{ secrets.PREPROD_HOST }}
+          SERVER_USER: ${{ secrets.PREPROD_USER || 'root' }}
+        run: |
+          set -eu
+          sshpass -e ssh -o StrictHostKeyChecking=yes "$SERVER_USER@$SERVER_HOST" \
+            "APP_DIR=$APP_DIR COMPOSE_PROJECT=$COMPOSE_PROJECT bash -s" <<'REMOTE'
+          set -eu
+          command -v docker >/dev/null || { echo "docker is not installed on the server"; exit 1; }
+          cd "$APP_DIR/src"
+          export COMPOSE_PROJECT_NAME="$COMPOSE_PROJECT"
+          docker compose -f docker-compose.preprod.yml build --pull app
+          docker compose -f docker-compose.preprod.yml up -d --remove-orphans
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/login || true)
+            if [ "$code" = "200" ]; then
+              echo "frontend is up (HTTP $code)"
+              docker image prune -f >/dev/null
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "frontend did not come up"
+          docker compose -f docker-compose.preprod.yml logs --tail=80 app
+          exit 1
+          REMOTE

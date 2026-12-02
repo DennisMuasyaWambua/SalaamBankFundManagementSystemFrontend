@@ -19,6 +19,7 @@ import type {
   GeneralLedgerRow,
   InvestmentAccountingRow,
   Invoice,
+  JournalView,
   LedgerAccount,
   OpeningBalanceBatch,
   OpeningBalanceWorkbookPreview,
@@ -118,11 +119,15 @@ export function postTransaction(transactionID: string) {
   );
 }
 
-/** Creates a linked contra entry — the original posting is never rewritten. */
-export function reverseTransaction(transactionID: string, reason?: string) {
+/**
+ * Raises the reversal of a posted journal — the original is never
+ * rewritten. While maker-checker is on the reversal waits for a checker,
+ * and the original only shows as reversed once it posts.
+ */
+export function reverseTransaction(transactionID: string, reason?: string, date?: string) {
   return api.post<Transaction>(
     APP_ROUTES.proxy(BACKEND_ROUTES.accounting.reverseTransaction(transactionID)),
-    { reason: reason ?? "" },
+    { reason: reason ?? "", date: date ?? "" },
   );
 }
 

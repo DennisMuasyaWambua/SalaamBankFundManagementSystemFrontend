@@ -17,12 +17,14 @@ import {
   listInvoices,
   listTransactions,
   payBill,
+  getJournal,
   postTransaction,
   receiveInvoicePayment,
-  reverseTransaction,
+  submitTransaction,
 } from "@/lib/api/accounting";
 import { PERMISSIONS } from "@/lib/api/endpoints";
 import { ApiError } from "@/lib/api/http";
+import { useMakerChecker } from "@/lib/api/settings";
 import { useAuth } from "@/lib/auth/auth-context";
 import { downloadCsv } from "@/lib/csv";
 import { formatDate, formatKsh, formatNumber } from "@/lib/format";
@@ -31,13 +33,15 @@ import type {
   Bill,
   BillingOverview,
   Invoice,
+  JournalView,
   LedgerAccount,
   TransactionSummary,
 } from "@/lib/types";
 import { DrilldownModal, Figure, useDrilldown } from "./drilldown";
+import { JournalDetailModal } from "./journal-detail";
+import { JournalModal } from "./journal-modal";
 import { ExportBar, MetricLine, Panel } from "./panel-shell";
 import type { PortfolioOption } from "./portfolio-option";
-import { TransactionModal } from "./transaction-modal";
 import { usePanelData } from "./use-panel-data";
 
 const CURRENCIES = ["USD", "KES", "GBP", "EUR"];
@@ -492,23 +496,26 @@ export function PayablesPanel({ accounts }: { accounts: LedgerAccount[] }) {
 export function JournalEntriesPanel({
   accounts,
   portfolios,
-  onAddJournal,
   onChanged,
 }: {
   accounts: LedgerAccount[];
   /** The capture form needs them; a house journal names none. */
   portfolios: PortfolioOption[];
-  onAddJournal: () => void;
   onChanged: () => void;
 }) {
   const { can, user } = useAuth();
   const canPost = can(PERMISSIONS.accountingPost);
   const canWrite = can(PERMISSIONS.accountingWrite);
+  const makerChecker = useMakerChecker();
   const load = useCallback(() => listTransactions({ type: "JOURNAL" }), []);
   const state = usePanelData<TransactionSummary[]>(load);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [editing, setEditing] = useState<TransactionSummary | null>(null);
+  const [editing, setEditing] = useState<JournalView | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [viewing, setViewing] = useState<{ id: string; mode: "view" | "reject" | "reverse" } | null>(
+    null,
+  );
   const [deleting, setDeleting] = useState<TransactionSummary[]>([]);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const drilldown = useDrilldown();
@@ -521,7 +528,17 @@ export function JournalEntriesPanel({
    * reversal rather than rewritten.
    */
   const amendable = (row: TransactionSummary) =>
-    row.status === "PENDING" && row.maker_id === user.id && canWrite;
+    (row.status === "PENDING" || row.status === "DRAFT") && row.maker_id === user.id && canWrite;
+
+  /** Edits open the multi-line journal form, seeded from the journal's lines. */
+  async function openEdit(row: TransactionSummary) {
+    setError(null);
+    try {
+      setEditing(await getJournal(row.id));
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "The journal could not be opened");
+    }
+  }
 
   const chosen = rows.filter((row) => selected.has(row.id));
   const chosenAmendable = chosen.filter(amendable);
@@ -594,8 +611,18 @@ export function JournalEntriesPanel({
     { header: "Journal", cell: (row) => row.reference },
     { header: "Date", cell: (row) => formatDate(row.txn_date) },
     { header: "Narration", cell: (row) => row.narration || "—" },
-    { header: "Debit", cell: (row) => accountLabel(accounts, row.debit_account) },
-    { header: "Credit", cell: (row) => accountLabel(accounts, row.credit_account) },
+    {
+      header: "Debit",
+      cell: (row) =>
+        (row.lines?.length ?? 0) > 2
+          ? `${row.lines?.length} lines`
+          : accountLabel(accounts, row.debit_account),
+    },
+    {
+      header: "Credit",
+      cell: (row) =>
+        (row.lines?.length ?? 0) > 2 ? "—" : accountLabel(accounts, row.credit_account),
+    },
     {
       header: "Amount",
       align: "right",
@@ -606,7 +633,7 @@ export function JournalEntriesPanel({
           onOpen={
             // A pending capture has not been written to the journal yet, so
             // there is nothing behind it to show until a checker posts it.
-            row.status === "PENDING"
+            row.status !== "POSTED" && row.status !== "REVERSED"
               ? undefined
               : () =>
                   drilldown.open({
@@ -627,79 +654,66 @@ export function JournalEntriesPanel({
   ];
 
   /**
-   * What can be done to an entry depends entirely on whether it has reached
-   * the ledger. Before posting it is the maker's own draft — theirs to
-   * correct or discard. After posting it is history, and the only correction
-   * is a reversal, which leaves both entries on record.
+   * What can be done to an entry depends entirely on where it is in its
+   * life. A draft or pending journal is the maker's own to correct or
+   * discard, and a checker's to approve or reject; a posted one is history,
+   * corrected only by a reversal that is itself approved, which leaves both
+   * entries on record.
    */
   function JournalActions({ row }: { row: TransactionSummary }) {
     const working = busy === row.id;
-    const posted = row.status === "POSTED";
-    const ownCapture = row.maker_id === user.id;
-
-    // Why an entry cannot be amended, stated on the button rather than left
-    // for the reader to infer from a row of dashes.
-    const blocked = posted
-      ? "This entry is posted to the ledger. Reverse it instead — a posted entry is never edited or deleted."
-      : row.status === "REVERSED"
-        ? "This entry has been reversed"
-        : !canWrite
-          ? `Requires the ${PERMISSIONS.accountingWrite} permission`
-          : !ownCapture
-            ? "Only whoever captured this entry can amend it"
-            : undefined;
-
+    const own = row.maker_id === user.id;
+    const small = "btn-secondary !py-1 !px-2";
     return (
-      <div className="flex gap-1 justify-end">
-        <button
-          type="button"
-          className="btn-secondary !py-1 !px-2"
-          disabled={blocked !== undefined || working}
-          title={blocked ?? "Correct this entry before a checker posts it"}
-          onClick={() => setEditing(row)}
-        >
-          Edit
+      <div className="flex gap-1 justify-end flex-wrap">
+        <button type="button" className={small} onClick={() => setViewing({ id: row.id, mode: "view" })}>
+          View
         </button>
-        <button
-          type="button"
-          className="btn-secondary !py-1 !px-2"
-          disabled={blocked !== undefined || working}
-          title={blocked ?? "Discard this entry — it has not reached the ledger"}
-          onClick={() => setDeleting([row])}
-        >
-          Delete
-        </button>
-        {posted ? (
+        {amendable(row) ? (
+          <>
+            <button type="button" className={small} disabled={working} onClick={() => void openEdit(row)}>
+              Edit
+            </button>
+            <button type="button" className={small} disabled={working} onClick={() => setDeleting([row])}>
+              Delete
+            </button>
+          </>
+        ) : null}
+        {row.status === "DRAFT" && canWrite ? (
           <button
             type="button"
-            className="btn-secondary !py-1 !px-2"
-            disabled={!canPost || working || row.reversal_of_id !== null}
-            title={
-              canPost
-                ? "Back this entry out with a linked contra entry — the correction a posted journal takes"
-                : `Requires the ${PERMISSIONS.accountingPost} permission`
-            }
-            onClick={() =>
-              run(() => reverseTransaction(row.id), row.id, "Could not reverse the journal")
-            }
+            className={small}
+            disabled={working}
+            onClick={() => run(() => submitTransaction(row.id), row.id, "Could not submit the journal")}
           >
-            {working ? "Reversing…" : "Reverse"}
+            {makerChecker ? "Submit" : "Submit & post"}
           </button>
-        ) : row.status === "PENDING" ? (
+        ) : null}
+        {row.status === "PENDING" ? (
           <button
             type="button"
-            className="btn-secondary !py-1 !px-2"
-            disabled={!canPost || ownCapture || working}
+            className={small}
+            disabled={!canPost || (makerChecker && own) || working}
             title={
               !canPost
                 ? `Requires the ${PERMISSIONS.accountingPost} permission`
-                : ownCapture
-                  ? "You captured this entry, so you cannot post it"
+                : makerChecker && own
+                  ? "You prepared this journal, so a different person must approve it"
                   : undefined
             }
             onClick={() => run(() => postTransaction(row.id), row.id, "Could not post the journal")}
           >
-            {working ? "Posting…" : "Post"}
+            {working ? "Posting…" : "Approve & post"}
+          </button>
+        ) : null}
+        {(row.status === "PENDING" || row.status === "DRAFT") && (own || canPost) ? (
+          <button type="button" className={small} onClick={() => setViewing({ id: row.id, mode: "reject" })}>
+            {own && !canPost ? "Withdraw" : "Reject"}
+          </button>
+        ) : null}
+        {row.status === "POSTED" && !row.reversal_of_id && (canWrite || canPost) ? (
+          <button type="button" className={small} onClick={() => setViewing({ id: row.id, mode: "reverse" })}>
+            Reverse
           </button>
         ) : null}
       </div>
@@ -710,11 +724,11 @@ export function JournalEntriesPanel({
     <>
       <Panel
         title="Journal entries"
-        description="Manual adjustments and accruals. A maker captures the entry and may correct or discard it until a different person posts it to the ledger; after that it can only be reversed."
+        description="Every module posts here. A draft or pending journal can be corrected by its maker, or approved or rejected by a checker; a posted journal is corrected only by a reversal, and the original stays visible with its audit trail."
         state={state}
         actions={
         <>
-          <button type="button" className="btn-primary" onClick={onAddJournal}>
+          <button type="button" className="btn-primary" onClick={() => setCreating(true)}>
             ＋ New Journal
           </button>
           <ExportBar
@@ -766,7 +780,7 @@ export function JournalEntriesPanel({
                       ? "Edit the selected entry"
                       : "Select exactly one entry to edit — an entry's accounts and amount are its own"
                   }
-                  onClick={() => setEditing(chosenAmendable[0])}
+                  onClick={() => void openEdit(chosenAmendable[0])}
                 >
                   Edit
                 </button>
@@ -819,19 +833,37 @@ export function JournalEntriesPanel({
 
       <DrilldownModal request={drilldown.request} onClose={drilldown.close} />
 
-      {/* Keyed on the row so opening a different entry reseeds the form. */}
-      <TransactionModal
-        key={editing?.id ?? "none"}
-        open={editing !== null}
-        editing={editing}
-        initialType="JOURNAL"
-        portfolios={portfolios}
-        accounts={accounts}
-        onClose={() => setEditing(null)}
-        onSaved={() => {
-          setEditing(null);
+      {/* Keyed on the journal so opening a different entry reseeds the form. */}
+      {editing || creating ? (
+        <JournalModal
+          key={editing?.id ?? "new"}
+          open
+          editing={editing}
+          accounts={accounts}
+          portfolios={portfolios}
+          onClose={() => {
+            setEditing(null);
+            setCreating(false);
+          }}
+          onSaved={() => {
+            state.reload();
+            onChanged();
+          }}
+        />
+      ) : null}
+
+      <JournalDetailModal
+        key={viewing ? `${viewing.id}-${viewing.mode}` : "no-journal"}
+        journalId={viewing?.id ?? null}
+        initialMode={viewing?.mode}
+        onClose={() => setViewing(null)}
+        onChanged={() => {
           state.reload();
           onChanged();
+        }}
+        onEdit={(journal) => {
+          setViewing(null);
+          setEditing(journal);
         }}
       />
 

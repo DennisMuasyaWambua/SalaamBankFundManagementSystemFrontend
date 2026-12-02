@@ -2387,7 +2387,7 @@ export type TransactionType =
   | "TRANSFER"
   | "JOURNAL";
 
-export type TransactionStatus = "PENDING" | "POSTED" | "REVERSED";
+export type TransactionStatus = "DRAFT" | "PENDING" | "POSTED" | "REVERSED" | "REJECTED";
 
 export interface Transaction {
   id: string;
@@ -2412,6 +2412,62 @@ export interface Transaction {
   posted_at?: string | null;
   reversal_of_id?: string | null;
   created_at?: string;
+  /** Which module raised the journal, and what for. */
+  source?: string;
+  purpose?: string;
+  /** The journal's lines while it is a draft or pending. */
+  lines?: JournalLine[] | null;
+  /** Warnings for the checker: a limit it would breach, cash it would overdraw. */
+  exceptions?: string[] | null;
+  /** Funds brought forward at go-live, never a receipt in the period. */
+  is_opening?: boolean;
+  rejected_by_id?: number | null;
+  rejected_at?: string | null;
+  rejection_reason?: string;
+}
+
+/** What a line on a custody cash account did to the client's money. */
+export type JournalLineCategory =
+  | "receipt"
+  | "investment"
+  | "proceeds"
+  | "fee"
+  | "withdrawal"
+  | "transfer"
+  | "opening"
+  | "alloc";
+
+/** One line of a journal: native amounts, base amounts and its dimensions. */
+export interface JournalLine {
+  account: string;
+  debit: number;
+  credit: number;
+  base_debit: number;
+  base_credit: number;
+  client_id?: string;
+  portfolio_id?: string;
+  custodian_id?: string;
+  order_id?: string;
+  investment_ref?: string;
+  category?: JournalLineCategory | string;
+  narrative?: string;
+}
+
+/** GET /api/accounting/journals/{id} */
+export interface JournalView extends TransactionSummary {
+  journal_lines: Array<
+    JournalLine & { account_name: string; client_name?: string; portfolio_name?: string }
+  >;
+  reversal?: Transaction | null;
+  audit: AuditLogEntry[];
+  reverses_reference?: string;
+}
+
+/** GET /api/admin/settings */
+export interface SystemSettings {
+  maker_checker_enabled: boolean;
+  /** "legacy" until the ledger-parity report has been reviewed, then "ledger". */
+  figures_source: "legacy" | "ledger" | string;
 }
 
 /** GET /api/accounting/transactions */

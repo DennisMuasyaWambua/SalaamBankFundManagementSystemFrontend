@@ -408,7 +408,17 @@ export const BACKEND_ROUTES = {
     /** Corrects a pending capture; refused once it has been posted. */
     updateTransaction: (id: string) => `/api/accounting/transactions/${id}`, // accounting:write
     postTransaction: (id: string) => `/api/accounting/transactions/${id}/post`, // accounting:post
-    reverseTransaction: (id: string) => `/api/accounting/transactions/${id}/reverse`, // accounting:post
+    /** Raises the reversal of a posted journal: approved like any other
+     *  journal while maker-checker is on. */
+    reverseTransaction: (id: string) => `/api/accounting/transactions/${id}/reverse`, // accounting:write or accounting:post
+    /** Sends a draft journal for approval (posts it at once with maker-checker off). */
+    submitTransaction: (id: string) => `/api/accounting/transactions/${id}/submit`, // accounting:write
+    /** Turns a draft or pending journal down, with a reason: a checker, or its maker withdrawing it. */
+    rejectTransaction: (id: string) => `/api/accounting/transactions/${id}/reject`, // accounting:write or accounting:post
+    /** A multi-line journal, saved as a draft or submitted for approval. */
+    journals: "/api/accounting/journals", // accounting:write
+    /** One journal with its lines and history; PUT edits a draft or pending one. */
+    journalById: (id: string) => `/api/accounting/journals/${id}`, // accounting:read / accounting:write
     /** Reverses the posted transaction and captures its replacement at the
      *  corrected figure in one call, left pending for a different checker
      *  to post. */
@@ -772,6 +782,8 @@ export const BACKEND_ROUTES = {
     roles: "/api/admin/roles", // admin:roles
     rolePermissions: (roleID: number) => `/api/admin/roles/${roleID}/permissions`, // admin:roles
     permissions: "/api/admin/permissions", // admin:roles
+    /** Maker-checker and the figures source: read by anyone signed in. */
+    settings: "/api/admin/settings", // GET: signed in · PUT: admin:settings
   },
 } as const;
 
@@ -798,6 +810,7 @@ export const PERMISSIONS = {
   accountingPost: "accounting:post",
   adminUsers: "admin:users",
   adminRoles: "admin:roles",
+  adminSettings: "admin:settings",
 
   // The onboarding chain puts each decision on a desk that does not build
   // client files: the risk officer decides on the AML score, and legal's
