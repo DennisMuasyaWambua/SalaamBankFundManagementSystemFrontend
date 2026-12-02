@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { DrilldownModal, Figure, useDrilldown } from "@/app/(app)/accounting/drilldown";
+import { PortfolioClientFilter } from "@/components/accounting/portfolio-client-filter";
 import { AmountInput } from "@/components/ui/amount-input";
 import { Card } from "@/components/ui/card";
 import { Field, FormError, FormGrid, Input, Select } from "@/components/ui/form";
@@ -454,19 +455,37 @@ export function EditOpeningBalanceButton({
  * not a bug in either.
  */
 
-function fetchCashStatement(account: string, from: string, to: string) {
+function fetchCashStatement(
+  account: string,
+  from: string,
+  to: string,
+  portfolioId = "",
+  clientId = "",
+) {
   return api.get<CashAccountStatement>(
-    APP_ROUTES.proxy(BACKEND_ROUTES.accounting.cashStatements({ account, from, to })),
+    APP_ROUTES.proxy(
+      BACKEND_ROUTES.accounting.cashStatements({
+        account,
+        from,
+        to,
+        portfolio_id: portfolioId,
+        client_id: clientId,
+      }),
+    ),
   );
 }
 
 function CashAccountCard({
   initial,
   accounts,
+  portfolioId,
+  clientId,
   onOpenLine,
 }: {
   initial: CashAccountStatement;
   accounts: AccountOption[];
+  portfolioId: string;
+  clientId: string;
   onOpenLine: (line: CashStatementLine) => void;
 }) {
   const [statement, setStatement] = useState(initial);
@@ -481,7 +500,13 @@ function CashAccountCard({
     setLoading(true);
     setError(null);
     try {
-      const result = await fetchCashStatement(statement.account_code, nextFrom, nextTo);
+      const result = await fetchCashStatement(
+        statement.account_code,
+        nextFrom,
+        nextTo,
+        portfolioId,
+        clientId,
+      );
       setStatement(result);
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : "The statement could not be read");
@@ -638,6 +663,17 @@ export function CashStatements({ statements }: { statements: CashAccountStatemen
   // tab's own, already-loaded statement rather than refetching it.
   const [customStatement, setCustomStatement] = useState<CashAccountStatement | null>(null);
   const [customError, setCustomError] = useState<string | null>(null);
+  // True once the "other account" picker, rather than one of the custody
+  // tabs, is what customStatement holds — a filter change also populates
+  // customStatement (see applyFilter), but that is still a tab's own
+  // account, not a custom one, so the tab row has to tell the two apart.
+  const [usingCustomPicker, setUsingCustomPicker] = useState(false);
+  // Narrowed to one portfolio or one client — see PortfolioClientFilter.
+  // Once either is set, the tabs below can no longer show their own
+  // already-loaded, unfiltered statement; every one of them refetches
+  // narrowed, through the same path "other account" already used.
+  const [portfolioId, setPortfolioId] = useState("");
+  const [clientId, setClientId] = useState("");
   const active = customStatement ?? statements.find((statement) => statement.account_code === code) ?? statements[0];
   const drilldown = useDrilldown();
 
@@ -655,17 +691,27 @@ export function CashStatements({ statements }: { statements: CashAccountStatemen
       .catch(() => undefined);
   }, []);
 
-  async function openOtherAccount(accountCode: string) {
+  async function openOtherAccount(accountCode: string, nextPortfolioId = portfolioId, nextClientId = clientId) {
     setCustomError(null);
     if (!accountCode) {
       setCustomStatement(null);
       return;
     }
     try {
-      setCustomStatement(await fetchCashStatement(accountCode, "", ""));
+      setCustomStatement(await fetchCashStatement(accountCode, "", "", nextPortfolioId, nextClientId));
     } catch (cause) {
       setCustomError(cause instanceof ApiError ? cause.message : "Could not read that account's statement");
     }
+  }
+
+  // A filter change re-reads whichever account is currently shown, narrowed
+  // to the new choice — the tabs' own cached statements are unfiltered, so
+  // once either is set the active account always comes from a fresh read,
+  // the same path "other account" already uses.
+  function applyFilter(next: { portfolioId: string; clientId: string }) {
+    setPortfolioId(next.portfolioId);
+    setClientId(next.clientId);
+    void openOtherAccount(active.account_code, next.portfolioId, next.clientId);
   }
 
   // Follows one line straight to its origination: both legs of the exact
@@ -691,11 +737,20 @@ export function CashStatements({ statements }: { statements: CashAccountStatemen
             <button
               key={statement.account_code}
               type="button"
-              data-active={!customStatement && statement.account_code === active.account_code}
-              aria-pressed={!customStatement && statement.account_code === active.account_code}
+              data-active={!usingCustomPicker && statement.account_code === active.account_code}
+              aria-pressed={!usingCustomPicker && statement.account_code === active.account_code}
               onClick={() => {
-                setCustomStatement(null);
+                setUsingCustomPicker(false);
                 setCode(statement.account_code);
+                // A filter already in force applies to every tab, not just
+                // the one it was set on — so a plain tab switch still has
+                // to go through a fresh, narrowed read rather than the
+                // tab's own cached, unfiltered figures.
+                if (portfolioId || clientId) {
+                  void openOtherAccount(statement.account_code);
+                } else {
+                  setCustomStatement(null);
+                }
               }}
             >
               {statement.account_name}
@@ -703,18 +758,34 @@ export function CashStatements({ statements }: { statements: CashAccountStatemen
             </button>
           ))}
         </div>
-        <Field label="Other account" hint={customError ?? undefined}>
-          <Select value={customStatement?.account_code ?? ""} onChange={(event) => void openOtherAccount(event.target.value)}>
-            <option value="">Choose from the whole chart…</option>
-            {chartAccounts.map((option) => (
-              <option key={option.code} value={option.code}>
-                {option.code} · {option.name}
-              </option>
-            ))}
-          </Select>
-        </Field>
+        <div className="flex flex-wrap items-end gap-3">
+          <PortfolioClientFilter portfolioId={portfolioId} clientId={clientId} onChange={applyFilter} />
+          <Field label="Other account" hint={customError ?? undefined}>
+            <Select
+              value={usingCustomPicker ? customStatement?.account_code ?? "" : ""}
+              onChange={(event) => {
+                setUsingCustomPicker(true);
+                void openOtherAccount(event.target.value);
+              }}
+            >
+              <option value="">Choose from the whole chart…</option>
+              {chartAccounts.map((option) => (
+                <option key={option.code} value={option.code}>
+                  {option.code} · {option.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </div>
       </div>
-      <CashAccountCard key={active.account_code} initial={active} accounts={chartAccounts} onOpenLine={openLine} />
+      <CashAccountCard
+        key={`${active.account_code}-${portfolioId}-${clientId}`}
+        initial={active}
+        accounts={chartAccounts}
+        portfolioId={portfolioId}
+        clientId={clientId}
+        onOpenLine={openLine}
+      />
       <p className="muted mt-3 mb-0 no-print">
         Click any debit or credit to see where it came from — its order, portfolio and client.
       </p>

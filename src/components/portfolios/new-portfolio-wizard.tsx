@@ -346,7 +346,7 @@ export function NewPortfolioWizard() {
 
           <Field
             label="Inception date"
-            hint="For a historical portfolio, when it actually started."
+            hint="The opening balance's own as-of date — required for a historical portfolio, when it actually started. Blank means today."
           >
             <Input
               type="date"

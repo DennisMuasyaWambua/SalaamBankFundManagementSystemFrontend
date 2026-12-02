@@ -16,6 +16,7 @@ import {
 } from "./billing-panels";
 import { DrilldownModal, Figure, useDrilldown } from "./drilldown";
 import { FundsLedgerPanel, TransactionLedgerPanel, type PortfolioOption } from "./funds-panels";
+import { OpeningBalanceBatchesPanel } from "./opening-balance-panels";
 import {
   ClientStatementsPanel,
   ComparisonPanel,
@@ -36,6 +37,7 @@ const TABS = [
   { key: "overview", label: "Overview" },
   { key: "funds", label: "Client Funds Ledger" },
   { key: "transactions", label: "Transaction Ledger" },
+  { key: "opening-balances", label: "Opening Balances" },
   { key: "banking", label: "Banking" },
   { key: "receivables", label: "Receivables" },
   { key: "payables", label: "Payables" },
@@ -215,6 +217,10 @@ function PanelForTab({
           accounts={accounts}
           onChanged={onChanged}
         />
+      );
+    case "opening-balances":
+      return (
+        <OpeningBalanceBatchesPanel portfolios={portfolios} accounts={accounts} onChanged={onChanged} />
       );
     case "banking":
       return <BankingPanel onDeposit={() => onCapture("JOURNAL")} />;
