@@ -49,12 +49,14 @@ jobs:
           APP_DIR: /home/srv/apps/frontend-test
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-          # Test backend, direct HTTP port (no nginx/TLS in front)
-          BACKEND_URL: ${{ secrets.TEST_BACKEND_URL || 'http://172.17.0.100:8091' }}
+          # Must go through the nginx TLS proxy (8444), not the raw container port:
+          # an office-network content-filtering gateway was quarantining plain-HTTP
+          # POST bodies (login/register) as "file uploads" when hit directly.
+          BACKEND_URL: ${{ secrets.TEST_BACKEND_URL || 'https://172.17.0.100:8444' }}
           SESSION_COOKIE_NAME: ${{ secrets.SESSION_COOKIE_NAME || 'sib_session' }}
-          # Test is served over plain HTTP; a Secure cookie would never reach the browser
-          SESSION_COOKIE_SECURE: "false"
-          HOST_BIND: 0.0.0.0
+          SESSION_COOKIE_SECURE: "true"
+          # Loopback only; nginx on the host exposes it over TLS on :3444
+          HOST_BIND: 127.0.0.1
           HOST_PORT: 3001
         run: |
           set -eu
