@@ -119,6 +119,21 @@ export function postTransaction(transactionID: string) {
   );
 }
 
+/** Sends a draft journal for approval; posts it at once when maker-checker is off. */
+export function submitTransaction(transactionID: string) {
+  return api.post<Transaction>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.accounting.submitTransaction(transactionID)),
+  );
+}
+
+/** Turns a draft or pending journal down, with a reason. */
+export function rejectTransaction(transactionID: string, reason: string) {
+  return api.post<Transaction>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.accounting.rejectTransaction(transactionID)),
+    { reason },
+  );
+}
+
 /**
  * Raises the reversal of a posted journal — the original is never
  * rewritten. While maker-checker is on the reversal waits for a checker,
@@ -237,6 +252,41 @@ export interface TransactionCorrectionResult {
 export function correctTransaction(transactionID: string, payload: TransactionCorrectionPayload) {
   return api.post<TransactionCorrectionResult>(
     APP_ROUTES.proxy(BACKEND_ROUTES.accounting.correctTransaction(transactionID)),
+    payload,
+  );
+}
+
+export function getJournal(journalID: string) {
+  return api.get<JournalView>(APP_ROUTES.proxy(BACKEND_ROUTES.accounting.journalById(journalID)));
+}
+
+export interface JournalLinePayload {
+  account: string;
+  debit: number;
+  credit: number;
+  client_id?: string;
+  narrative?: string;
+}
+
+export interface JournalPayload {
+  date: string;
+  currency: string;
+  fx_rate?: number;
+  reference?: string;
+  narration: string;
+  draft: boolean;
+  lines: JournalLinePayload[];
+}
+
+/** Creates a manual journal, saved as a draft or submitted for approval. */
+export function createJournal(payload: JournalPayload) {
+  return api.post<JournalView>(APP_ROUTES.proxy(BACKEND_ROUTES.accounting.journals), payload);
+}
+
+/** Edits a draft or pending journal; refused once it has been posted. */
+export function updateJournal(journalID: string, payload: JournalPayload) {
+  return api.put<JournalView>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.accounting.journalById(journalID)),
     payload,
   );
 }
