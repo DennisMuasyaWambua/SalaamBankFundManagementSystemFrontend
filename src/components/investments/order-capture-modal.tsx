@@ -156,6 +156,10 @@ export function OrderCaptureModal({
   const [counterparty, setCounterparty] = useState("");
   const [custodians, setCustodians] = useState<Custodian[]>([]);
   const [chartAccounts, setChartAccounts] = useState<AccountOption[]>([]);
+  // An explicit choice of which ledger account the principal posts to,
+  // overriding the asset class's own automatic resolution. Blank leaves it
+  // to resolve itself exactly as it always has — see services/orders.go.
+  const [accountCode, setAccountCode] = useState("");
   const [details, setDetails] = useState<Record<string, string>>({});
   const [rationale, setRationale] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -241,6 +245,7 @@ export function OrderCaptureModal({
           setPlacementDate(dateOnly(order.placement_date));
           setMaturityDate(dateOnly(order.maturity_date));
           setCounterparty(order.counterparty ?? "");
+          setAccountCode(order.account_code ?? "");
           setDetails(order.details ?? {});
           setRationale(order.rationale ?? "");
           setError(null);
@@ -348,6 +353,7 @@ export function OrderCaptureModal({
           placement_date: placementDate,
           maturity_date: maturityDate || undefined,
           counterparty: counterparty.trim() || undefined,
+          account_code: accountCode || undefined,
           rationale: spec.hide_rationale ? undefined : rationale.trim() || undefined,
           details,
         });
@@ -363,6 +369,7 @@ export function OrderCaptureModal({
           placement_date: placementDate,
           maturity_date: maturityDate || undefined,
           counterparty: counterparty.trim() || undefined,
+          account_code: accountCode || undefined,
           // A term this class does not ask for is never submitted, whatever a
           // previously selected class left in the field.
           rationale: spec.hide_rationale ? undefined : rationale.trim() || undefined,
@@ -376,6 +383,7 @@ export function OrderCaptureModal({
         setPriceRate("");
         setMaturityDate("");
         setCounterparty("");
+        setAccountCode("");
         setRationale("");
         setDetails({});
       }
@@ -565,6 +573,24 @@ export function OrderCaptureModal({
                   ))}
                 </optgroup>
               ) : null}
+            </Select>
+          </Field>
+
+          <Field
+            label="Ledger account affected"
+            hint={
+              termsLocked
+                ? "Money has posted against this order — the account it posted to can no longer move."
+                : "Leave unset to resolve automatically from the asset class, the same as every order placed before this field existed. Pick one here only to post this placement's principal to a specific account instead."
+            }
+          >
+            <Select value={accountCode} onChange={(event) => setAccountCode(event.target.value)} disabled={termsLocked}>
+              <option value="">Resolve automatically from asset class</option>
+              {chartAccounts.map((account) => (
+                <option key={account.code} value={account.code}>
+                  {account.code} · {account.name}
+                </option>
+              ))}
             </Select>
           </Field>
 

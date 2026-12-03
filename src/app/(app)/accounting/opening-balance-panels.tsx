@@ -17,16 +17,12 @@ import {
 } from "@/lib/api/accounting";
 import { BACKEND_ROUTES, PERMISSIONS } from "@/lib/api/endpoints";
 import { APP_ROUTES } from "@/lib/api/endpoints";
-import { listAssetClasses } from "@/lib/api/funds";
 import { ApiError, api } from "@/lib/api/http";
-import { listCustodians } from "@/lib/api/operations";
 import { useAuth } from "@/lib/auth/auth-context";
 import { formatDate, formatNumber } from "@/lib/format";
 import { DrilldownModal, Figure, useDrilldown } from "./drilldown";
 import type {
-  AssetClass,
   ClientSummary,
-  Custodian,
   LedgerAccount,
   OpeningBalanceBatch,
   OpeningBalanceLineInput,
@@ -508,33 +504,43 @@ function NewOpeningBalanceBatchButton({
   );
 }
 
-const LINE_KINDS: { value: OpeningBalanceLineKind; label: string }[] = [
-  { value: "ASSET", label: "Asset holding (FD, Sukuk, Property, …)" },
-  { value: "CUSTODY_CASH", label: "Custody cash balance" },
-  { value: "CLIENT_FUNDS", label: "Client trust funds" },
-  { value: "GENERIC", label: "Other account" },
-];
 
 interface DraftLine extends OpeningBalanceLineInput {
   key: string;
+  // Display only, never sent to the backend — what a workbook-matched line's
+  // own Kind (ASSET/CUSTODY_CASH/CLIENT_FUNDS) resolved to, so it can be
+  // shown without the preparer needing to understand that resolution. A
+  // manually-added or "Change account" line carries none, which is what
+  // tells the row to render an editable chart-of-accounts picker instead.
+  account_name?: string;
 }
 
+// A line is always named directly: pick the account it posts to from the
+// chart of accounts, pick which side, enter the amount. Kind (ASSET/
+// CUSTODY_CASH/CLIENT_FUNDS/GENERIC) still exists on the wire — it is what
+// resolveOpeningBalanceLineAccount on the Go side actually resolves — but a
+// line captured by hand always submits GENERIC with the account chosen
+// directly, rather than asking the preparer to first learn which asset
+// class or custodian would resolve to the account they already have in
+// mind.
 function blankLine(): DraftLine {
   return {
     key: Math.random().toString(36).slice(2),
-    kind: "ASSET",
+    kind: "GENERIC",
+    account_code: "",
     side: "DEBIT",
     amount: 0,
-    currency: "KES",
   };
 }
 
 /**
- * One row a workbook parse suggested, turned into an editable line. An
- * unmatched row (no `kind` guessed) becomes a GENERIC line with no account
- * picked yet, rather than a guess the preparer would otherwise have to
- * notice and undo — the account picker makes clear something still needs
- * choosing. The row's own label is always kept as the memo, so a reviewer
+ * One row a workbook parse suggested, turned into an editable line. A
+ * matched row keeps the Kind the parser guessed and its already-resolved
+ * account_name, shown read-only — see OpeningBalanceLineRow. An unmatched
+ * row (no `kind` guessed) becomes a GENERIC line with no account picked
+ * yet, rather than a guess the preparer would otherwise have to notice and
+ * undo — the account picker makes clear something still needs choosing.
+ * The row's own label is always kept as the memo, so a reviewer
  * can trace a line back to what the sheet called it.
  */
 function lineFromWorkbookRow(row: OpeningBalanceWorkbookRow): DraftLine {
@@ -546,6 +552,7 @@ function lineFromWorkbookRow(row: OpeningBalanceWorkbookRow): DraftLine {
     custodian: row.custodian,
     currency: row.currency || "KES",
     account_code: row.account_code,
+    account_name: row.account_name,
     side: row.debit > 0 ? "DEBIT" : "CREDIT",
     amount: row.debit > 0 ? row.debit : row.credit,
     memo: row.row_label,
@@ -568,8 +575,6 @@ function NewOpeningBalanceBatchModal({
   onSaved: () => void;
 }) {
   const [clients, setClients] = useState<ClientSummary[]>([]);
-  const [assetClasses, setAssetClasses] = useState<AssetClass[]>([]);
-  const [custodians, setCustodians] = useState<Custodian[]>([]);
 
   // Seeded once per mount — the caller remounts this component (via a key
   // keyed on `creating`) every time it is reopened, so there is no stale
@@ -616,12 +621,6 @@ function NewOpeningBalanceBatchModal({
     api
       .get<ClientSummary[]>(APP_ROUTES.proxy(BACKEND_ROUTES.clients.list))
       .then((rows) => setClients(rows ?? []))
-      .catch(() => undefined);
-    listAssetClasses()
-      .then((register) => setAssetClasses(register?.asset_classes ?? []))
-      .catch(() => undefined);
-    listCustodians()
-      .then((rows) => setCustodians((rows ?? []).filter((row) => row.active)))
       .catch(() => undefined);
   }, [open]);
 
@@ -734,7 +733,14 @@ function NewOpeningBalanceBatchModal({
         <p className="muted mt-0 mb-2">
           An &ldquo;Account / DR / CR&rdquo; sheet — reads the lines and guesses each one&rsquo;s
           account; nothing is saved until &ldquo;Save as draft&rdquo; below. Replaces the lines
-          already keyed in.
+          already keyed in.{" "}
+          <a
+            href={APP_ROUTES.proxy(BACKEND_ROUTES.accounting.openingBalanceTemplate)}
+            className="underline decoration-dotted underline-offset-4 hover:text-[#24504a]"
+          >
+            Download a template
+          </a>{" "}
+          showing that shape, with a balanced worked example.
         </p>
         <div className="flex gap-2 flex-wrap items-end">
           <input
@@ -787,8 +793,6 @@ function NewOpeningBalanceBatchModal({
           <OpeningBalanceLineRow
             key={line.key}
             line={line}
-            assetClasses={assetClasses}
-            custodians={custodians}
             accounts={accounts}
             onChange={(patch) => updateLine(line.key, patch)}
             onRemove={() => removeLine(line.key)}
@@ -813,96 +817,43 @@ function NewOpeningBalanceBatchModal({
 
 function OpeningBalanceLineRow({
   line,
-  assetClasses,
-  custodians,
   accounts,
   onChange,
   onRemove,
   removable,
 }: {
   line: DraftLine;
-  assetClasses: AssetClass[];
-  custodians: Custodian[];
   accounts: LedgerAccount[];
   onChange: (patch: Partial<DraftLine>) => void;
   onRemove: () => void;
   removable: boolean;
 }) {
+  // A matched workbook row keeps whatever Kind the parser resolved it to,
+  // and its account shows read-only — that account came from the asset
+  // class/custodian the sheet actually named, which "Change account" below
+  // discards in favour of a direct pick. Every other line — manually added,
+  // unmatched, or already switched — is plain GENERIC: pick the account,
+  // nothing to resolve.
+  const resolved = line.kind !== "GENERIC" && Boolean(line.account_name);
+
   return (
     <div className="border border-line rounded-lg p-3">
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-        <label className="flex flex-col gap-1 text-[11px]">
-          <span className="label">Kind</span>
-          <select
-            className="select"
-            value={line.kind}
-            onChange={(event) => onChange({ kind: event.target.value as OpeningBalanceLineKind })}
-          >
-            {LINE_KINDS.map((kind) => (
-              <option key={kind.value} value={kind.value}>
-                {kind.label}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        {line.kind === "ASSET" ? (
-          <label className="flex flex-col gap-1 text-[11px]">
-            <span className="label">Asset class</span>
-            <select
-              className="select"
-              value={line.asset_class_code ?? ""}
-              onChange={(event) => onChange({ asset_class_code: event.target.value })}
-            >
-              <option value="">Select…</option>
-              {assetClasses.map((assetClass) => (
-                <option key={assetClass.id} value={assetClass.code}>
-                  {assetClass.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : null}
-
-        {line.kind === "ASSET" || line.kind === "CUSTODY_CASH" ? (
-          <label className="flex flex-col gap-1 text-[11px]">
-            <span className="label">Custodian</span>
-            <select
-              className="select"
-              value={line.custodian_id ?? ""}
-              onChange={(event) => onChange({ custodian_id: event.target.value })}
-            >
-              <option value="">
-                {line.kind === "CUSTODY_CASH" ? "Select…" : "No custodian split"}
-              </option>
-              {custodians.map((custodian) => (
-                <option key={custodian.id} value={custodian.id}>
-                  {custodian.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : null}
-
-        {line.kind === "ASSET" || line.kind === "CUSTODY_CASH" ? (
-          <label className="flex flex-col gap-1 text-[11px]">
-            <span className="label">Currency</span>
-            <select
-              className="select"
-              value={line.currency ?? "KES"}
-              onChange={(event) => onChange({ currency: event.target.value })}
-            >
-              <option>KES</option>
-              <option>USD</option>
-              <option>GBP</option>
-              <option>EUR</option>
-            </select>
-          </label>
-        ) : null}
-
-        {line.kind === "GENERIC" ? (
-          <label className="flex flex-col gap-1 text-[11px]">
-            <span className="label">Account</span>
+        <label className="flex flex-col gap-1 text-[11px] md:col-span-2">
+          <span className="label">Account</span>
+          {resolved ? (
+            <div className="flex items-center gap-2">
+              <span className="input flex-1 bg-[#f7f9f8] text-[#56625e]">{line.account_name}</span>
+              <button
+                type="button"
+                className="btn-secondary text-[10px] px-2 py-1 whitespace-nowrap"
+                title="From the uploaded workbook — pick a different account instead"
+                onClick={() => onChange({ kind: "GENERIC", account_code: "", account_name: undefined })}
+              >
+                Change account
+              </button>
+            </div>
+          ) : (
             <select
               className="select"
               value={line.account_code ?? ""}
@@ -915,8 +866,8 @@ function OpeningBalanceLineRow({
                 </option>
               ))}
             </select>
-          </label>
-        ) : null}
+          )}
+        </label>
 
         <label className="flex flex-col gap-1 text-[11px]">
           <span className="label">Side</span>

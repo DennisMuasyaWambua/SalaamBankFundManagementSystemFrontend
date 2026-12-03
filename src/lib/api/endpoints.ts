@@ -517,6 +517,9 @@ export const BACKEND_ROUTES = {
     /** Reads an uploaded workbook into a batch preview — nothing is saved. */
     parseOpeningBalanceWorkbook:
       "/api/accounting/opening-balance-batches/parse-excel", // portfolios:legacy_import
+    /** A downloadable example of that same workbook shape. */
+    openingBalanceTemplate:
+      "/api/accounting/opening-balance-batches/template.xlsx", // portfolios:legacy_import
     postOpeningBalanceBatch: (id: string) =>
       `/api/accounting/opening-balance-batches/${id}/post`, // accounting:post
     reverseOpeningBalanceBatch: (id: string) =>

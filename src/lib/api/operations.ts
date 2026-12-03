@@ -108,6 +108,9 @@ export function createOrder(payload: {
   placement_date?: string;
   maturity_date?: string;
   counterparty?: string;
+  /** Overrides which ledger account the principal posts to; left out, it
+   *  resolves automatically from the asset class. */
+  account_code?: string;
   rationale?: string;
   /** The asset class's own terms, keyed as its capture spec names them. */
   details?: Record<string, string>;
@@ -138,6 +141,10 @@ export function updateOrder(
     placement_date: string;
     maturity_date?: string;
     counterparty?: string;
+    /** Overrides which ledger account the principal posts to; left out, it
+     *  resolves automatically from the asset class. Locked once anything
+     *  has posted, the same as amount, currency and rate. */
+    account_code?: string;
     rationale?: string;
     details?: Record<string, string>;
   },

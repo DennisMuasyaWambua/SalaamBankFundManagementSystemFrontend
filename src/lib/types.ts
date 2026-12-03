@@ -459,6 +459,10 @@ export interface Order {
   maker_id: number;
   maturity_date?: string | null;
   counterparty?: string;
+  /** An explicit ledger account the principal posts to, overriding the asset
+   *  class's own automatic resolution. Unset on every order that leaves it
+   *  to resolve itself, which is still most of them. */
+  account_code?: string | null;
   rationale?: string;
   created_at?: string;
   approval?: ApprovalRequest | null;
