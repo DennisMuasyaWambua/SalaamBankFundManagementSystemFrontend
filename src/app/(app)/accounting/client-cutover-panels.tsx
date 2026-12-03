@@ -14,7 +14,6 @@ import {
   validateOnboardingBatch,
   type OnboardingUploadFiles,
 } from "@/lib/api/onboarding";
-import { useMakerChecker } from "@/lib/api/settings";
 import { APP_ROUTES, BACKEND_ROUTES, PERMISSIONS } from "@/lib/api/endpoints";
 import { ApiError, api } from "@/lib/api/http";
 import { useAuth } from "@/lib/auth/auth-context";
@@ -60,10 +59,9 @@ export function ClientCutoverPanel({
   portfolios: PortfolioOption[];
   onChanged: () => void;
 }) {
-  const { can, user } = useAuth();
+  const { can } = useAuth();
   const canImport = can(PERMISSIONS.portfoliosLegacyImport);
   const canPost = can(PERMISSIONS.accountingPost);
-  const makerChecker = useMakerChecker();
 
   const [clients, setClients] = useState<ClientSummary[]>([]);
   const [clientId, setClientId] = useState("");
@@ -112,7 +110,6 @@ export function ClientCutoverPanel({
       header: "Action",
       cell: (row) => {
         const busy = busyId === row.id;
-        const own = row.maker_id === user?.id;
         return (
           <div className="flex gap-1 justify-end flex-wrap">
             <button type="button" className="btn-secondary text-[10px] px-2 py-1" onClick={() => setViewing(row)}>
@@ -123,14 +120,8 @@ export function ClientCutoverPanel({
                 <button
                   type="button"
                   className="btn-secondary text-[10px] px-2 py-1"
-                  disabled={!canPost || (makerChecker && own) || busy}
-                  title={
-                    !canPost
-                      ? `Requires the ${PERMISSIONS.accountingPost} permission`
-                      : makerChecker && own
-                        ? "You submitted this batch, so a different person must approve it"
-                        : undefined
-                  }
+                  disabled={!canPost || busy}
+                  title={canPost ? undefined : `Requires the ${PERMISSIONS.accountingPost} permission`}
                   onClick={() => run(() => approveOnboardingBatch(row.id), row.id)}
                 >
                   {busy ? "Approving…" : "Approve"}
@@ -156,7 +147,7 @@ export function ClientCutoverPanel({
     <>
       <Panel
         title="Client Cutover"
-        description="A client's pre-existing investments, brought onto the books at a cutover date from four files — every figure checked against the custodian's own independent statement, and nothing posted until a different person approves it."
+        description="A client's pre-existing investments, brought onto the books at a cutover date from four files — every figure checked against the custodian's own independent statement, and nothing posted until Approved."
         state={state}
         actions={
           canImport ? (
@@ -390,7 +381,7 @@ function ClientCutoverWizardModal({
       open={open}
       onClose={onClose}
       title="New Client Cutover"
-      description="Upload all four files, Validate, fix what it finds, and re-upload as many times as needed. Nothing is saved until Submit — and nothing posts until a different person approves it."
+      description="Upload all four files, Validate, fix what it finds, and re-upload as many times as needed. Nothing is saved until Submit — and nothing posts until it's Approved."
       footer={
         <>
           <button type="button" className="btn-secondary" onClick={onClose}>
