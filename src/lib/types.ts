@@ -2306,6 +2306,8 @@ export interface DashboardSummary {
   placement_amount?: number;
   cash_balance: number;
   invested_amount: number;
+  /* Profit earned but not yet received, less payables, from client cutovers. */
+  accrued_income_net?: number;
   client_count: number;
   active_clients: number;
   pending_kyc: number;

@@ -82,17 +82,12 @@ export interface NavSection {
  * register (retired ones left out), so the two never drift apart the way a
  * hardcoded copy of the list eventually would.
  *
- * `segments` are the universe's own segments that are not classes on that
- * register — Cash Control is the one today, being the account every class
- * draws its cash from rather than a class in its own right. They come from
- * the same response the classes do (`GET /api/asset-classes`), so a segment
- * added to the universe appears here without this file having to know about
- * it; they are listed after the classes, which is the order the register
- * itself reads in.
+ * The universe's non-class segments (Cash Control) are deliberately not
+ * listed here: Cash Control is reached as a tab beside the custody accounts
+ * on the Cash page.
  */
 export function buildNavigation(
   assetClasses: { code: string; name: string }[],
-  segments: { key: string; name: string }[] = [],
 ): NavSection[] {
   return NAVIGATION.map((section) => ({
     ...section,
@@ -104,10 +99,6 @@ export function buildNavigation(
               ...assetClasses.map((assetClass) => ({
                 label: assetClass.name,
                 href: `/asset-classes/${slugForAssetClassCode(assetClass.code)}`,
-              })),
-              ...segments.map((segment) => ({
-                label: segment.name,
-                href: `/asset-classes/${segment.key}`,
               })),
             ],
           }

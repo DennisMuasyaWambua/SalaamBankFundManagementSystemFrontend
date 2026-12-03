@@ -31,7 +31,7 @@ export function Sidebar({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathname]);
 
-  const navigation = buildNavigation(assetClasses, segments);
+  const navigation = buildNavigation(assetClasses);
   const sections = navigation.map((section) => ({
     ...section,
     items: section.items.filter((item) => can(item.permission)),

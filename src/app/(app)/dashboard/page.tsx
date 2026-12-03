@@ -24,6 +24,7 @@ const PALETTE = ["#1f6fd0", "#c9781a", "#17a774", "#6d55c4", "#d84a3f", "#e0a300
 const CASH_COLOR = "#c5ced6";
 /** Ledger value nothing accounts for: the donut's unfilled track. */
 const UNALLOCATED_COLOR = "#edf1f3";
+const ACCRUED_COLOR = "#c9a24b";
 const OTHER_LABEL = "Other";
 
 /** A share-table line whose label is plain text, so the donut can reuse it. */
@@ -102,6 +103,20 @@ export default async function DashboardPage() {
       amount: data.cash_balance,
       percent: cashShare,
     },
+    // Accrued profit not yet received, net of what is owed — its own line
+    // rather than falling into "Unallocated" below.
+    ...(Math.abs(data.accrued_income_net ?? 0) > RESIDUAL_TOLERANCE
+      ? [
+          {
+            key: "accrued",
+            label: "Net accrued income (after payables)",
+            detail: "Accrued profit receivable less custody fee, tax and management fee payable",
+            swatch: ACCRUED_COLOR,
+            amount: data.accrued_income_net ?? 0,
+            percent: shareOfAum(data.accrued_income_net ?? 0),
+          },
+        ]
+      : []),
   ];
   // What the ledger holds beyond what approved orders and cash account for.
   // Positive means value with no order behind it; negative means the orders
