@@ -860,11 +860,13 @@ function OpeningBalanceLineRow({
               onChange={(event) => onChange({ account_code: event.target.value })}
             >
               <option value="">Select an account…</option>
-              {accounts.map((account) => (
-                <option key={account.code} value={account.code}>
-                  {account.code} · {account.name}
-                </option>
-              ))}
+              {accounts
+                .filter((account) => account.level === "ACCOUNT")
+                .map((account) => (
+                  <option key={account.code} value={account.code}>
+                    {account.code} · {account.name}
+                  </option>
+                ))}
             </select>
           )}
         </label>
