@@ -705,9 +705,10 @@ function OpeningBalanceBatchModal({
       <FormError message={error} />
 
       <FormGrid>
-        <Field label="Client">
+        <Field label="Client" hint={editing ? "A batch cannot be moved to a different client." : undefined}>
           <Select
             value={clientId}
+            disabled={Boolean(editing)}
             onChange={(event) => {
               setClientId(event.target.value);
               setPortfolioId("");
