@@ -2581,6 +2581,126 @@ export interface OpeningBalanceWorkbookPreview {
   unmatched_count: number;
 }
 
+/**
+ * Client cutover — the four-CSV wizard (holdings.csv, lines.csv,
+ * custodian_balances.csv, custodian_positions.csv) that replaces the
+ * single-file opening balance import above for bringing a client's
+ * pre-existing investments onto the books. See POST /api/onboarding/*.
+ */
+export interface OnboardingValidationIssue {
+  code: string;
+  row?: number;
+  subject?: string;
+  message: string;
+}
+
+export interface OnboardingHoldingAssignment {
+  row: number;
+  holding_id: string;
+}
+
+/** The row shapes the four CSVs parse into — also what ValidationResult
+ *  hands back with every holding_id resolved, ready to resubmit unchanged. */
+export interface OnboardingHoldingRow {
+  HoldingID?: string;
+  AssetClass?: string;
+  CustodyAccount?: string;
+  Currency?: string;
+  Counterparty?: string;
+  FaceAmount?: number;
+  Nominal?: number;
+  ProfitRate?: number;
+  DayBasis?: number;
+  StartDate?: string;
+  MaturityDate?: string;
+  MonthlyRent?: number;
+  ShariahCertRef?: string;
+  ExternalRef?: string;
+  Description?: string;
+  IsPlaceholder?: boolean;
+}
+
+export interface OnboardingLineRow {
+  AccountCode?: string;
+  HoldingID?: string;
+  Currency?: string;
+  Debit?: number;
+  Credit?: number;
+  Description?: string;
+}
+
+export interface OnboardingValidationResult {
+  errors: OnboardingValidationIssue[];
+  warnings: OnboardingValidationIssue[];
+  assigned_holding_ids?: OnboardingHoldingAssignment[];
+  balanced: boolean;
+  holdings: OnboardingHoldingRow[];
+  lines: OnboardingLineRow[];
+}
+
+export type OnboardingBatchStatus = "DRAFT" | "PENDING_APPROVAL" | "APPROVED" | "REJECTED";
+
+export interface ClientHolding {
+  id: string;
+  batch_id: string;
+  holding_id: string;
+  client_id: string;
+  asset_class: string;
+  custody_account: string;
+  currency: string;
+  counterparty?: string;
+  face_amount: number;
+  nominal?: number;
+  profit_rate?: number;
+  day_basis?: number;
+  start_date?: string | null;
+  maturity_date?: string | null;
+  monthly_rent?: number;
+  shariah_cert_ref?: string;
+  external_ref?: string;
+  description?: string;
+  is_placeholder: boolean;
+  order_id?: string | null;
+  property_id?: string | null;
+}
+
+export interface ClientOnboardingLine {
+  id: string;
+  batch_id: string;
+  account_code: string;
+  holding_id?: string;
+  currency: string;
+  debit: number;
+  credit: number;
+  description?: string;
+}
+
+export interface ClientOnboardingAcknowledgement {
+  id: string;
+  batch_id: string;
+  warning_code: string;
+  note: string;
+  user_id: number;
+  created_at: string;
+}
+
+export interface ClientOnboardingBatch {
+  id: string;
+  client_id: string;
+  portfolio_id?: string | null;
+  cutover_date: string;
+  status: OnboardingBatchStatus | string;
+  maker_id: number;
+  checker_id?: number | null;
+  note?: string;
+  created_at: string;
+  approved_at?: string | null;
+  journal_ids?: string;
+  holdings?: ClientHolding[];
+  lines?: ClientOnboardingLine[];
+  acknowledgements?: ClientOnboardingAcknowledgement[];
+}
+
 /** GET /api/accounting/summary */
 export interface AccountingSummary {
   client_funds: number;

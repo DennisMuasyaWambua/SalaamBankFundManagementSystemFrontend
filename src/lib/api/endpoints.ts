@@ -525,6 +525,29 @@ export const BACKEND_ROUTES = {
     reverseOpeningBalanceBatch: (id: string) =>
       `/api/accounting/opening-balance-batches/${id}/reverse`, // accounting:post
   },
+  /**
+   * The four-CSV client cutover wizard (holdings.csv, lines.csv,
+   * custodian_balances.csv, custodian_positions.csv) that replaces
+   * accounting.openingBalanceBatches above. Validating and submitting take
+   * the legacy-import grant; approving and rejecting take the posting
+   * right instead — and, unlike an opening-balance batch, self-approval is
+   * refused server-side, so the same person cannot do every step alone.
+   */
+  onboarding: {
+    validate: "/api/onboarding/validate", // portfolios:legacy_import
+    batches: (params?: { client_id?: string }) => {
+      const query = new URLSearchParams();
+      if (params?.client_id) query.set("client_id", params.client_id);
+      const suffix = query.toString();
+      return `/api/onboarding/batches${suffix ? `?${suffix}` : ""}`; // portfolios:legacy_import
+    },
+    batch: (id: string) => `/api/onboarding/batches/${id}`, // portfolios:legacy_import
+    approveBatch: (id: string) => `/api/onboarding/batches/${id}/approve`, // accounting:post
+    rejectBatch: (id: string) => `/api/onboarding/batches/${id}/reject`, // accounting:post
+    /** A downloadable example of one of the four files — file is one of
+     *  holdings, lines, custodian_balances, custodian_positions. */
+    template: (file: string) => `/api/onboarding/templates/${file}.csv`,
+  },
   audit: {
     list: "/api/audit", // audit:read
   },
