@@ -561,7 +561,12 @@ function lineFromWorkbookRow(row: OpeningBalanceWorkbookRow): DraftLine {
     asset_class_code: row.asset_class_code,
     custodian_id: row.custodian_id,
     custodian: row.custodian,
-    currency: row.currency || "KES",
+    // Left as the backend named it — blank for a GENERIC match (the exact
+    // chart-of-accounts hit never carries a currency hint) and detected only
+    // for ASSET/CUSTODY_CASH rows. A blank reaches postOpeningBalanceLine's
+    // own default of the base reporting currency (USD), the same as a line
+    // typed in by hand with nothing selected — never a hardcoded guess.
+    currency: row.currency,
     account_code: row.account_code,
     account_name: row.account_name,
     side: row.debit > 0 ? "DEBIT" : "CREDIT",
