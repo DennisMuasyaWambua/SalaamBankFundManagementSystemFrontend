@@ -31,7 +31,6 @@ import type {
   OpeningBalanceWorkbookRow,
 } from "@/lib/types";
 import { Panel } from "./panel-shell";
-import { dedupeClients } from "./funds-panels";
 import type { PortfolioOption } from "./portfolio-option";
 import { usePanelData } from "./use-panel-data";
 
@@ -58,8 +57,20 @@ export function OpeningBalanceBatchesPanel({
   const canImport = can(PERMISSIONS.portfoliosLegacyImport);
   const canPost = can(PERMISSIONS.accountingPost);
 
-  const clients = dedupeClients(portfolios);
-  const [clientId, setClientId] = useState(clients[0]?.clientId ?? "");
+  // Every client, not just ones with a portfolio already set up — a client
+  // can hold an opening balance (and need this picker) before any portfolio
+  // exists for them, so dedupeClients(portfolios) would silently drop them.
+  const [clients, setClients] = useState<ClientSummary[]>([]);
+  const [clientId, setClientId] = useState("");
+  useEffect(() => {
+    api
+      .get<ClientSummary[]>(APP_ROUTES.proxy(BACKEND_ROUTES.clients.list))
+      .then((rows) => {
+        setClients(rows ?? []);
+        setClientId((current) => current || rows?.[0]?.client_id || "");
+      })
+      .catch(() => undefined);
+  }, []);
   const [portfolio, setPortfolio] = useState("All Portfolios");
   const [creating, setCreating] = useState(false);
   const [viewing, setViewing] = useState<OpeningBalanceBatch | null>(null);
@@ -213,8 +224,8 @@ export function OpeningBalanceBatchesPanel({
                 >
                   {clients.length === 0 ? <option value="">No clients yet</option> : null}
                   {clients.map((client) => (
-                    <option key={client.clientId} value={client.clientId}>
-                      {client.clientName}
+                    <option key={client.client_id} value={client.client_id}>
+                      {client.client_name}
                     </option>
                   ))}
                 </select>
