@@ -12,6 +12,7 @@ import { FacilityScheduleButton } from "@/components/investments/facility-schedu
 import { OrderCaptureModal } from "@/components/investments/order-capture-modal";
 import { SukukShareSplitButton } from "@/components/investments/asset-share-split";
 import { AssetClassProfitShareCard } from "@/components/investments/asset-class-profit-share";
+import { CashControlAccountCard } from "@/components/accounting/cash-control-account";
 import { CashStatements } from "@/components/accounting/cash-statement";
 import { useCurrency } from "@/components/currency/currency-context";
 import { DrilldownModal, useDrilldown } from "@/app/(app)/accounting/drilldown";
@@ -200,7 +201,10 @@ function CashByCustodian({
             statement that mixed currencies would no longer agree with the custodian&rsquo;s own.
             Click any debit or credit to follow it through to where it came from.
           </p>
-          <CashStatements statements={summary.cash_statements} />
+          <CashStatements
+            statements={summary.cash_statements}
+            cashControlPanel={<CashControlAccountCard />}
+          />
         </Card>
       ) : null}
       <DrilldownModal request={drilldown.request} onClose={drilldown.close} />

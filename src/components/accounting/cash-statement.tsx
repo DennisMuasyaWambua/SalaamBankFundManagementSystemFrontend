@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { DrilldownModal, Figure, useDrilldown } from "@/app/(app)/accounting/drilldown";
 import { PortfolioClientFilter } from "@/components/accounting/portfolio-client-filter";
 import { AmountInput } from "@/components/ui/amount-input";
@@ -648,7 +648,17 @@ function CashAccountCard({
   );
 }
 
-export function CashStatements({ statements }: { statements: CashAccountStatement[] }) {
+export function CashStatements({
+  statements,
+  cashControlPanel,
+}: {
+  statements: CashAccountStatement[];
+  /** Rendered as one more tab beside the custody accounts — the consolidated
+   *  control account those accounts draw their cash from, read in the book's
+   *  base currency rather than in any one account's own. Omit to leave this
+   *  segment reachable only from its own page. */
+  cashControlPanel?: ReactNode;
+}) {
   // Opens on the account with the most activity, so a desk lands straight on
   // the live account rather than on, say, the house account most books never
   // post to — not the first one alphabetically, which would be arbitrary.
@@ -668,6 +678,10 @@ export function CashStatements({ statements }: { statements: CashAccountStatemen
   // customStatement (see applyFilter), but that is still a tab's own
   // account, not a custom one, so the tab row has to tell the two apart.
   const [usingCustomPicker, setUsingCustomPicker] = useState(false);
+  // True once the Cash Control tab, rather than one of the custody tabs or
+  // the custom picker, is what is showing — it renders cashControlPanel in
+  // place of a CashAccountCard rather than a statement of its own.
+  const [showCashControl, setShowCashControl] = useState(false);
   // Narrowed to one portfolio or one client — see PortfolioClientFilter.
   // Once either is set, the tabs below can no longer show their own
   // already-loaded, unfiltered statement; every one of them refetches
@@ -737,9 +751,14 @@ export function CashStatements({ statements }: { statements: CashAccountStatemen
             <button
               key={statement.account_code}
               type="button"
-              data-active={!usingCustomPicker && statement.account_code === active.account_code}
-              aria-pressed={!usingCustomPicker && statement.account_code === active.account_code}
+              data-active={
+                !showCashControl && !usingCustomPicker && statement.account_code === active.account_code
+              }
+              aria-pressed={
+                !showCashControl && !usingCustomPicker && statement.account_code === active.account_code
+              }
               onClick={() => {
+                setShowCashControl(false);
                 setUsingCustomPicker(false);
                 setCode(statement.account_code);
                 // A filter already in force applies to every tab, not just
@@ -757,6 +776,16 @@ export function CashStatements({ statements }: { statements: CashAccountStatemen
               {statement.lines.length > 0 ? ` (${statement.lines.length})` : ""}
             </button>
           ))}
+          {cashControlPanel ? (
+            <button
+              type="button"
+              data-active={showCashControl}
+              aria-pressed={showCashControl}
+              onClick={() => setShowCashControl(true)}
+            >
+              Cash Control
+            </button>
+          ) : null}
         </div>
         <div className="flex flex-wrap items-end gap-3">
           <PortfolioClientFilter portfolioId={portfolioId} clientId={clientId} onChange={applyFilter} />
@@ -764,6 +793,7 @@ export function CashStatements({ statements }: { statements: CashAccountStatemen
             <Select
               value={usingCustomPicker ? customStatement?.account_code ?? "" : ""}
               onChange={(event) => {
+                setShowCashControl(false);
                 setUsingCustomPicker(true);
                 void openOtherAccount(event.target.value);
               }}
@@ -778,17 +808,23 @@ export function CashStatements({ statements }: { statements: CashAccountStatemen
           </Field>
         </div>
       </div>
-      <CashAccountCard
-        key={`${active.account_code}-${portfolioId}-${clientId}`}
-        initial={active}
-        accounts={chartAccounts}
-        portfolioId={portfolioId}
-        clientId={clientId}
-        onOpenLine={openLine}
-      />
-      <p className="muted mt-3 mb-0 no-print">
-        Click any debit or credit to see where it came from — its order, portfolio and client.
-      </p>
+      {showCashControl ? (
+        cashControlPanel
+      ) : (
+        <>
+          <CashAccountCard
+            key={`${active.account_code}-${portfolioId}-${clientId}`}
+            initial={active}
+            accounts={chartAccounts}
+            portfolioId={portfolioId}
+            clientId={clientId}
+            onOpenLine={openLine}
+          />
+          <p className="muted mt-3 mb-0 no-print">
+            Click any debit or credit to see where it came from — its order, portfolio and client.
+          </p>
+        </>
+      )}
       <DrilldownModal request={drilldown.request} onClose={drilldown.close} />
     </>
   );

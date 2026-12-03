@@ -149,9 +149,9 @@ export function reverseTransaction(transactionID: string, reason?: string, date?
 
 /**
  * A client's historical position, captured and posted as a batch of
- * balanced lines — see OpeningBalanceBatch. Create/list/get/delete read
- * and write nothing in the ledger; post and reverse are what actually move
- * it.
+ * balanced lines — see OpeningBalanceBatch. Create/list/get read and write
+ * nothing in the ledger; post is what actually moves it, and update
+ * corrects a batch in place, draft or posted, rather than reversing it.
  */
 export function listOpeningBalanceBatches(params: { client_id: string; portfolio_id?: string }) {
   return api.get<OpeningBalanceBatch[]>(
@@ -166,13 +166,24 @@ export function createOpeningBalanceBatch(payload: CreateOpeningBalanceBatchInpu
   );
 }
 
+/** Corrects a batch in place, draft or posted — re-resolving and re-posting
+ *  its lines where it has already posted. There is no reversal path for an
+ *  opening balance batch; this is how one is corrected. */
+export function updateOpeningBalanceBatch(batchID: string, payload: CreateOpeningBalanceBatchInput) {
+  return api.put<OpeningBalanceBatch>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.accounting.openingBalanceBatch(batchID)),
+    payload,
+  );
+}
+
 export function getOpeningBalanceBatch(batchID: string) {
   return api.get<OpeningBalanceBatch>(
     APP_ROUTES.proxy(BACKEND_ROUTES.accounting.openingBalanceBatch(batchID)),
   );
 }
 
-/** Only a batch still being prepared — a posted one is reversed instead. */
+/** Only a batch still being prepared — a posted one is corrected by editing
+ *  it instead. */
 export function deleteOpeningBalanceBatch(batchID: string) {
   return api.delete<void>(
     APP_ROUTES.proxy(BACKEND_ROUTES.accounting.openingBalanceBatch(batchID)),
@@ -182,15 +193,6 @@ export function deleteOpeningBalanceBatch(batchID: string) {
 export function postOpeningBalanceBatch(batchID: string) {
   return api.post<OpeningBalanceBatch>(
     APP_ROUTES.proxy(BACKEND_ROUTES.accounting.postOpeningBalanceBatch(batchID)),
-  );
-}
-
-/** Posts a second batch with every line's side flipped — the original is
- *  never edited. */
-export function reverseOpeningBalanceBatch(batchID: string, note?: string) {
-  return api.post<OpeningBalanceBatch>(
-    APP_ROUTES.proxy(BACKEND_ROUTES.accounting.reverseOpeningBalanceBatch(batchID)),
-    { note: note ?? "" },
   );
 }
 

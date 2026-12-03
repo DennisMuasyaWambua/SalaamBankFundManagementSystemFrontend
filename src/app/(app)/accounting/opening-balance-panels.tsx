@@ -13,7 +13,7 @@ import {
   listOpeningBalanceBatches,
   parseOpeningBalanceWorkbook,
   postOpeningBalanceBatch,
-  reverseOpeningBalanceBatch,
+  updateOpeningBalanceBatch,
 } from "@/lib/api/accounting";
 import { BACKEND_ROUTES, PERMISSIONS } from "@/lib/api/endpoints";
 import { APP_ROUTES } from "@/lib/api/endpoints";
@@ -25,6 +25,7 @@ import type {
   ClientSummary,
   LedgerAccount,
   OpeningBalanceBatch,
+  OpeningBalanceLine,
   OpeningBalanceLineInput,
   OpeningBalanceLineKind,
   OpeningBalanceLineSide,
@@ -40,7 +41,7 @@ import { usePanelData } from "./use-panel-data";
  * deposits, two currencies of custody cash, a trust-funds balance) rather
  * than the single-lump opening balance a portfolio's own placement amount
  * already covers. Nothing here reaches the ledger until it is posted, and a
- * posted batch is corrected by reversing it, never by editing it.
+ * batch — draft or posted — is corrected by editing it in place.
  */
 
 export function OpeningBalanceBatchesPanel({
@@ -74,7 +75,7 @@ export function OpeningBalanceBatchesPanel({
   const [portfolio, setPortfolio] = useState("All Portfolios");
   const [creating, setCreating] = useState(false);
   const [viewing, setViewing] = useState<OpeningBalanceBatch | null>(null);
-  const [reversing, setReversing] = useState<OpeningBalanceBatch | null>(null);
+  const [editing, setEditing] = useState<OpeningBalanceBatch | null>(null);
   const [deleting, setDeleting] = useState<OpeningBalanceBatch | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -166,6 +167,14 @@ export function OpeningBalanceBatchesPanel({
                 <button
                   type="button"
                   className="btn-secondary text-[10px] px-2 py-1"
+                  disabled={!canImport || busy}
+                  onClick={() => setEditing(row)}
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary text-[10px] px-2 py-1"
                   disabled={!canPost || busy}
                   title={canPost ? undefined : `Requires the ${PERMISSIONS.accountingPost} permission`}
                   onClick={() => run(() => postOpeningBalanceBatch(row.id), row.id)}
@@ -181,15 +190,15 @@ export function OpeningBalanceBatchesPanel({
                   Delete
                 </button>
               </>
-            ) : row.status === "POSTED" && !row.reversed_by_batch_id ? (
+            ) : row.status === "POSTED" ? (
               <button
                 type="button"
                 className="btn-secondary text-[10px] px-2 py-1"
                 disabled={!canPost || busy}
                 title={canPost ? undefined : `Requires the ${PERMISSIONS.accountingPost} permission`}
-                onClick={() => setReversing(row)}
+                onClick={() => setEditing(row)}
               >
-                Reverse
+                Edit
               </button>
             ) : (
               <span className="muted">—</span>
@@ -259,7 +268,7 @@ export function OpeningBalanceBatchesPanel({
         )}
       </Panel>
 
-      <NewOpeningBalanceBatchModal
+      <OpeningBalanceBatchModal
         key={creating ? `open-${clientId}` : "closed"}
         open={creating}
         portfolios={portfolios}
@@ -268,6 +277,21 @@ export function OpeningBalanceBatchesPanel({
         onClose={() => setCreating(false)}
         onSaved={() => {
           setCreating(false);
+          state.reload();
+          onChanged();
+        }}
+      />
+
+      <OpeningBalanceBatchModal
+        key={editing ? `edit-${editing.id}` : "closed"}
+        open={editing !== null}
+        editing={editing}
+        portfolios={portfolios}
+        accounts={accounts}
+        defaultClientId={clientId}
+        onClose={() => setEditing(null)}
+        onSaved={() => {
+          setEditing(null);
           state.reload();
           onChanged();
         }}
@@ -309,16 +333,6 @@ export function OpeningBalanceBatchesPanel({
           </p>
         ) : null}
       </Modal>
-
-      <ReverseBatchModal
-        batch={reversing}
-        onClose={() => setReversing(null)}
-        onReversed={() => {
-          setReversing(null);
-          state.reload();
-          onChanged();
-        }}
-      />
 
       <DrilldownModal request={drilldown.request} onClose={drilldown.close} />
     </>
@@ -432,62 +446,7 @@ function BatchDetailModal({
   );
 }
 
-/* ---- Reverse ---- */
-
-function ReverseBatchModal({
-  batch,
-  onClose,
-  onReversed,
-}: {
-  batch: OpeningBalanceBatch | null;
-  onClose: () => void;
-  onReversed: () => void;
-}) {
-  const [note, setNote] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
-
-  async function submit() {
-    if (!batch) return;
-    setPending(true);
-    setError(null);
-    try {
-      await reverseOpeningBalanceBatch(batch.id, note.trim() || undefined);
-      setNote("");
-      onReversed();
-    } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : "Could not reverse this batch");
-    } finally {
-      setPending(false);
-    }
-  }
-
-  return (
-    <Modal
-      open={batch !== null}
-      onClose={onClose}
-      title={batch ? `Reverse the batch as of ${formatDate(batch.as_of_date)}?` : "Reverse batch"}
-      description="Posts a second batch with every line's side flipped. The original stays on the books exactly as posted."
-      footer={
-        <>
-          <button type="button" className="btn-secondary" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="button" className="btn-danger" disabled={pending} onClick={submit}>
-            {pending ? "Reversing…" : "Reverse batch"}
-          </button>
-        </>
-      }
-    >
-      <FormError message={error} />
-      <Field label="Why" hint="Kept on the reversing batch's own narration.">
-        <Textarea rows={2} value={note} onChange={(event) => setNote(event.target.value)} />
-      </Field>
-    </Modal>
-  );
-}
-
-/* ---- Create ---- */
+/* ---- Create / Edit ---- */
 
 function NewOpeningBalanceBatchButton({
   canImport,
@@ -575,8 +534,33 @@ function lineFromWorkbookRow(row: OpeningBalanceWorkbookRow): DraftLine {
   };
 }
 
-function NewOpeningBalanceBatchModal({
+/**
+ * One line already on a batch being edited, turned back into an editable
+ * line. A GENERIC line's own account_code is what the preparer chose by
+ * hand; anything else keeps whatever Kind it resolved under and shows that
+ * resolution's own name read-only, the same as a freshly-matched workbook
+ * row — see lineFromWorkbookRow.
+ */
+function lineFromExisting(line: OpeningBalanceLine): DraftLine {
+  const kind = (line.kind as OpeningBalanceLineKind) || "GENERIC";
+  return {
+    key: Math.random().toString(36).slice(2),
+    kind,
+    asset_class_code: line.asset_class_code,
+    custodian_id: line.custodian_id,
+    custodian: line.custodian,
+    currency: line.currency,
+    account_code: line.account_code || line.resolved_account_code,
+    account_name: kind !== "GENERIC" ? line.resolved_account_name : undefined,
+    side: (line.side as OpeningBalanceLineSide) || "DEBIT",
+    amount: line.amount,
+    memo: line.memo,
+  };
+}
+
+function OpeningBalanceBatchModal({
   open,
+  editing,
   portfolios,
   accounts,
   defaultClientId,
@@ -584,6 +568,8 @@ function NewOpeningBalanceBatchModal({
   onSaved,
 }: {
   open: boolean;
+  /** A batch — draft or posted — being corrected in place. */
+  editing?: OpeningBalanceBatch | null;
   portfolios: PortfolioOption[];
   accounts: LedgerAccount[];
   defaultClientId: string;
@@ -593,13 +579,17 @@ function NewOpeningBalanceBatchModal({
   const [clients, setClients] = useState<ClientSummary[]>([]);
 
   // Seeded once per mount — the caller remounts this component (via a key
-  // keyed on `creating`) every time it is reopened, so there is no stale
-  // state to reset here, only data to fetch.
-  const [clientId, setClientId] = useState(defaultClientId);
-  const [portfolioId, setPortfolioId] = useState("");
-  const [asOfDate, setAsOfDate] = useState(new Date().toISOString().slice(0, 10));
-  const [narration, setNarration] = useState("");
-  const [lines, setLines] = useState<DraftLine[]>([blankLine()]);
+  // keyed on `creating`/the batch being edited) every time it is reopened,
+  // so there is no stale state to reset here, only data to fetch.
+  const [clientId, setClientId] = useState(editing?.client_id ?? defaultClientId);
+  const [portfolioId, setPortfolioId] = useState(editing?.portfolio_id ?? "");
+  const [asOfDate, setAsOfDate] = useState(
+    editing?.as_of_date.slice(0, 10) ?? new Date().toISOString().slice(0, 10),
+  );
+  const [narration, setNarration] = useState(editing?.narration ?? "");
+  const [lines, setLines] = useState<DraftLine[]>(() =>
+    editing && editing.lines.length > 0 ? editing.lines.map(lineFromExisting) : [blankLine()],
+  );
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -662,7 +652,7 @@ function NewOpeningBalanceBatchModal({
     setError(null);
     setPending(true);
     try {
-      await createOpeningBalanceBatch({
+      const payload = {
         client_id: clientId,
         portfolio_id: portfolioId || undefined,
         as_of_date: asOfDate,
@@ -678,7 +668,9 @@ function NewOpeningBalanceBatchModal({
           amount: Number(line.amount) || 0,
           memo: line.memo,
         })),
-      });
+      };
+      if (editing) await updateOpeningBalanceBatch(editing.id, payload);
+      else await createOpeningBalanceBatch(payload);
       onSaved();
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : "Could not capture this opening balance");
@@ -691,15 +683,21 @@ function NewOpeningBalanceBatchModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="New Opening Balance"
-      description="What a client already held before onboarding onto this system, as of one date — a line per account, debits and credits that must come to the same total before this can be saved."
+      title={editing ? `Edit the batch as of ${formatDate(editing.as_of_date)}` : "New Opening Balance"}
+      description={
+        editing
+          ? editing.status === "POSTED"
+            ? "Already posted — saving re-resolves and re-posts every line at the corrected figures."
+            : "Still a draft — nothing reaches the ledger until this is posted."
+          : "What a client already held before onboarding onto this system, as of one date — a line per account, debits and credits that must come to the same total before this can be saved."
+      }
       footer={
         <>
           <button type="button" className="btn-secondary" onClick={onClose}>
             Cancel
           </button>
           <button type="button" className="btn-primary" disabled={pending || incomplete} onClick={submit}>
-            {pending ? "Saving…" : "Save as draft"}
+            {pending ? "Saving…" : editing ? "Save changes" : "Save as draft"}
           </button>
         </>
       }
