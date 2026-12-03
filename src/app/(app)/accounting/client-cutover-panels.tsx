@@ -349,7 +349,9 @@ function ClientCutoverWizardModal({
     setValidating(true);
     try {
       const outcome = await validateOnboardingBatch(clientId, cutoverDate, files);
-      setResult(outcome);
+      // Belt and braces against a Go nil slice marshalling to JSON null —
+      // every read below assumes an array.
+      setResult({ ...outcome, errors: outcome.errors ?? [], warnings: outcome.warnings ?? [] });
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : "Could not validate this cutover");
     } finally {
