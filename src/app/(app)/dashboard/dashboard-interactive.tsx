@@ -172,10 +172,17 @@ export function DashboardInteractive({
 
   // Every row names one asset class or none: "Other" folds several together
   // and "Unallocated" is a gap rather than a holding, so neither has a single
-  // figure behind it to open. Cash opens the cash metric, not an allocation.
+  // figure behind it to open. Cash opens the cash metric, not an allocation;
+  // net accrued income is two portfolio-level figures (receivable brought
+  // forward at cutover, less payables), not an asset class, so it opens its
+  // own metric rather than an "allocation" lookup that would never match a
+  // real asset-class name.
   const allocationRowsWithOpen: AllocationRow[] = allocationRows.map((row) => {
     if (row.key === "cash") {
       return { ...row, onOpen: () => openBook("cash", undefined, "Cash") };
+    }
+    if (row.key === "accrued") {
+      return { ...row, onOpen: () => openBook("accrued", undefined, row.label) };
     }
     if (row.key === "unallocated" || row.key.startsWith("Other")) {
       return row;
