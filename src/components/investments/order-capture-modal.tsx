@@ -8,6 +8,7 @@ import { Modal } from "@/components/ui/modal";
 import { APP_ROUTES, BACKEND_ROUTES, PERMISSIONS } from "@/lib/api/endpoints";
 import { ApiError, api } from "@/lib/api/http";
 import {
+  correctFixedDepositRate,
   createOrder,
   fetchOrder,
   listCustodians,
@@ -172,6 +173,13 @@ export function OrderCaptureModal({
   // the counterparty or the rationale is not blocked by fields nobody is
   // actually trying to change.
   const [termsLocked, setTermsLocked] = useState(false);
+  // The rate as it stood when the form opened — the one locked field this
+  // form still lets move, on a fixed deposit, since a rate wrong from the
+  // placement's own start cannot be fixed by a dated change going forward
+  // either. Kept so a change can be detected and routed through the
+  // correction endpoint instead of the locked general one — see onSubmit.
+  const [originalPriceRate, setOriginalPriceRate] = useState("");
+  const [rateCorrectionReason, setRateCorrectionReason] = useState("");
   // Whether any profit has actually moved against this order yet — pushed,
   // or seeded already — which is exactly what SetOpeningAccruedProfit on
   // the Go side also refuses on, so the cutover control is offered only
@@ -242,6 +250,8 @@ export function OrderCaptureModal({
           setAmount(String(order.amount));
           setCurrency(order.currency ?? CURRENCIES[0]);
           setPriceRate(order.price_rate ? String(order.price_rate) : "");
+          setOriginalPriceRate(order.price_rate ? String(order.price_rate) : "");
+          setRateCorrectionReason("");
           setPlacementDate(dateOnly(order.placement_date));
           setMaturityDate(dateOnly(order.maturity_date));
           setCounterparty(order.counterparty ?? "");
@@ -327,6 +337,10 @@ export function OrderCaptureModal({
     }
   }
 
+  const isFixedDepositEdit = isEdit && selectedAsset.trim().toLowerCase() === "fixed deposit";
+  const rateChanged =
+    isFixedDepositEdit && priceRate.trim() !== "" && Number(priceRate) !== Number(originalPriceRate);
+
   async function onSubmit() {
     setError(null);
 
@@ -340,9 +354,21 @@ export function OrderCaptureModal({
     }
     const missing = spec.fields.find((field) => field.required && !details[field.key]?.trim());
     if (missing) return setError(`${missing.label} is required on a ${spec.asset_class} order`);
+    if (termsLocked && rateChanged && !rateCorrectionReason.trim()) {
+      return setError("Say why the original rate was wrong — recorded on the audit trail.");
+    }
 
     setPending(true);
     try {
+      // On a locked fixed deposit, the rate is the one financial term this
+      // form still lets move — see CorrectFixedDepositRate on the Go side.
+      // Routed through its own endpoint first, so the order's own rate is
+      // already corrected by the time updateOrder runs below and sees the
+      // same value coming back, rather than a locked field appearing to
+      // change under it.
+      if (termsLocked && rateChanged && orderID) {
+        await correctFixedDepositRate(orderID, Number(priceRate), rateCorrectionReason.trim());
+      }
       if (isEdit && orderID) {
         await updateOrder(orderID, {
           portfolio_id: portfolioID || undefined,
@@ -455,10 +481,13 @@ export function OrderCaptureModal({
 
         {termsLocked ? (
           <p className="text-[11px] text-muted bg-[#f4f6f7] border border-line rounded-md px-3 py-2 mb-3">
-            This order has money posted against it in the ledger, so its portfolio, currency, amount,
-            rate and placement date can no longer move — greyed out below. The instrument label,
-            custodian, maturity date, rationale and the class&rsquo;s own detail fields can still be
-            corrected.
+            This order has money posted against it in the ledger, so its portfolio, currency, amount{" "}
+            {isFixedDepositEdit ? null : "and rate "}and placement date can no longer move — greyed out
+            below. The instrument label, custodian, maturity date, rationale and the class&rsquo;s own
+            detail fields can still be corrected
+            {isFixedDepositEdit
+              ? " — and, for a fixed deposit, the rate itself, but only to correct one that was wrong from the start; a dated rate change in Profit schedule reprices it going forward instead."
+              : "."}
           </p>
         ) : null}
 
@@ -527,15 +556,34 @@ export function OrderCaptureModal({
             />
           </Field>
 
-          <Field label={spec.rate_label}>
+          <Field
+            label={spec.rate_label}
+            hint={
+              termsLocked && isFixedDepositEdit
+                ? "Money has posted at the rate above. A dated rate change (in the placement's own Profit schedule) reprices it going forward only — edit here only to correct a rate that was wrong from the start, and say why below."
+                : termsLocked
+                  ? "Money has posted against this order at this rate — it can no longer move."
+                  : undefined
+            }
+          >
             <Input
               inputMode="decimal"
               placeholder="98.42"
               value={priceRate}
-              disabled={termsLocked}
+              disabled={termsLocked && !isFixedDepositEdit}
               onChange={(event) => setPriceRate(event.target.value)}
             />
           </Field>
+
+          {termsLocked && rateChanged ? (
+            <Field label="Why the original rate was wrong" full>
+              <Input
+                placeholder="e.g. cutover import stored the rate as a fraction instead of a percentage"
+                value={rateCorrectionReason}
+                onChange={(event) => setRateCorrectionReason(event.target.value)}
+              />
+            </Field>
+          ) : null}
 
           <Field label={spec.instrument_label} full>
             <Input
