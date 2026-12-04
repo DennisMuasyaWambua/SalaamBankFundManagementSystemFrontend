@@ -7,6 +7,7 @@ import { StatusPill } from "@/components/ui/pill";
 import { DataTable, type Column } from "@/components/ui/table";
 import {
   approveOnboardingBatch,
+  deleteOnboardingBatch,
   listOnboardingBatches,
   onboardingTemplateUrl,
   rejectOnboardingBatch,
@@ -78,6 +79,7 @@ export function ClientCutoverPanel({
   const [creating, setCreating] = useState(false);
   const [viewing, setViewing] = useState<ClientOnboardingBatch | null>(null);
   const [rejecting, setRejecting] = useState<ClientOnboardingBatch | null>(null);
+  const [deleting, setDeleting] = useState<ClientOnboardingBatch | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -137,6 +139,19 @@ export function ClientCutoverPanel({
                 </button>
               </>
             ) : null}
+            <button
+              type="button"
+              className="btn-danger text-[10px] px-2 py-1"
+              disabled={!canImport || busy}
+              title={
+                canImport
+                  ? "Discards this batch's own staging rows. Refused once its journal has posted or a holding has been raised as a live position — reverse or reject first in that case."
+                  : `Requires the ${PERMISSIONS.portfoliosLegacyImport} permission`
+              }
+              onClick={() => setDeleting(row)}
+            >
+              Delete
+            </button>
           </div>
         );
       },
@@ -224,6 +239,35 @@ export function ClientCutoverPanel({
               void run(() => rejectOnboardingBatch(target.id, reason), target.id);
             }}
           />
+        }
+      >
+        {null}
+      </Modal>
+
+      <Modal
+        open={deleting !== null}
+        onClose={() => setDeleting(null)}
+        title={deleting ? `Delete the cutover as of ${formatDate(deleting.cutover_date)}?` : "Delete"}
+        description="Discards this batch's own staging rows — the holdings and lines it was captured with. Never touches anything already posted to the ledger; refused outright if its journal has posted or a holding has already been raised as a live order or property."
+        footer={
+          <>
+            <button type="button" className="btn-secondary" onClick={() => setDeleting(null)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn-danger"
+              disabled={busyId !== null}
+              onClick={() => {
+                const target = deleting;
+                if (!target) return;
+                setDeleting(null);
+                void run(() => deleteOnboardingBatch(target.id), target.id);
+              }}
+            >
+              Delete batch
+            </button>
+          </>
         }
       >
         {null}

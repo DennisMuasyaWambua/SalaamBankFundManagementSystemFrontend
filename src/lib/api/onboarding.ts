@@ -74,6 +74,16 @@ export function getOnboardingBatch(batchId: string) {
   return api.get<ClientOnboardingBatch>(APP_ROUTES.proxy(BACKEND_ROUTES.onboarding.batch(batchId)));
 }
 
+/**
+ * Discards a batch's own staging rows — never anything already in the
+ * ledger. Refused while any journal it captured has posted, or any holding
+ * has already been raised as a live order or property; reverse or reject
+ * first in either case. See DeleteOnboardingBatch on the Go side.
+ */
+export function deleteOnboardingBatch(batchId: string) {
+  return api.delete<void>(APP_ROUTES.proxy(BACKEND_ROUTES.onboarding.batch(batchId)));
+}
+
 export function approveOnboardingBatch(batchId: string) {
   return api.post<ClientOnboardingBatch>(APP_ROUTES.proxy(BACKEND_ROUTES.onboarding.approveBatch(batchId)), {});
 }
