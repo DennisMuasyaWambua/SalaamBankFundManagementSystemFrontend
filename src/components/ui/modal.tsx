@@ -45,7 +45,7 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={`${size === "full" ? "w-[98vw]" : size === "wide" ? "w-[1180px]" : "w-[680px]"} max-w-full max-h-[90vh] overflow-auto bg-white rounded-xl p-6`}
+        className={`${size === "full" ? "w-[98vw]" : size === "wide" ? "w-[1180px]" : "w-[680px]"} max-w-full max-h-[90vh] overflow-auto bg-white rounded-xl p-6 text-left`}
       >
         <div className="flex items-start justify-between gap-4">
           <div>
