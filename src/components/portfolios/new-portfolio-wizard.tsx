@@ -180,7 +180,7 @@ export function NewPortfolioWizard() {
     setOutcome(null);
     if (!clientID) return setError("Select the owning client");
     if (!name.trim()) return setError("Enter a portfolio name");
-    if (!placement || Number(placement) <= 0) return setError("Enter what is being placed");
+    if (placement && Number(placement) < 0) return setError("The placement cannot be negative");
     if (overCommitted.length > 0) {
       return setError(
         `${overCommitted[0].name} is allocated more than the whole placement of ${formatKsh(placed)}`,
@@ -291,8 +291,8 @@ export function NewPortfolioWizard() {
           </Field>
 
           <Field
-            label="Placement amount"
-            hint="The gate is re-checked against this amount when you leave the field."
+            label="Placement amount (optional)"
+            hint="The gate is re-checked against this amount when you leave the field. Leave it unset to open the portfolio with nothing placed yet — add it later once the money actually arrives."
           >
             <AmountInput
               placeholder="20,000,000"
