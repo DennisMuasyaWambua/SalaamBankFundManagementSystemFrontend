@@ -11,6 +11,7 @@ import { ApiError } from "@/lib/api/http";
 import {
   addFixedDepositRateChange,
   addFixedDepositShareChange,
+  correctFixedDepositRate,
   fetchClientFixedDepositSchedule,
   fetchFixedDepositActivity,
   fetchProfitSchedule,
@@ -451,6 +452,12 @@ export function DepositProfitSchedule({
               changes={schedule.terms.rate_changes ?? []}
               onChanged={onChanged}
             />
+            <RateCorrectionEditor
+              orderID={schedule.order_id}
+              currentRatePct={schedule.profit_rate}
+              hasRateChanges={(schedule.terms.rate_changes ?? []).length > 0}
+              onChanged={onChanged}
+            />
             <ShareChangeEditor
               orderID={schedule.order_id}
               changes={schedule.terms.share_changes ?? []}
@@ -856,6 +863,115 @@ function ShareChangeEditor({
   );
 }
 
+/**
+ * Fixes the rate a placement was raised at in the first place — not a
+ * renegotiation from some month onward (RateChangeEditor above), but the
+ * figure having been wrong from day one, the way a unit mismatch at cutover
+ * (a fraction typed where the field wants a percentage, say) leaves every
+ * month since under- or over-accrued. Tucked behind a disclosure rather than
+ * sitting next to the renegotiation row, since reaching for this by mistake
+ * — instead of a dated change — would restate the whole term rather than
+ * just what is still ahead of it. Hidden entirely once a dated rate change
+ * is already on file, matching the server's own refusal: the two would
+ * otherwise fight over which rate a given month runs at.
+ */
+function RateCorrectionEditor({
+  orderID,
+  currentRatePct,
+  hasRateChanges,
+  onChanged,
+}: {
+  orderID: string;
+  currentRatePct: number;
+  hasRateChanges: boolean;
+  onChanged: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [rate, setRate] = useState("");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (hasRateChanges) return null;
+
+  function submit() {
+    const value = Number(rate);
+    if (rate.trim() === "" || !Number.isFinite(value) || value < 0) {
+      setError("Enter the rate it should always have been.");
+      return;
+    }
+    if (!reason.trim()) {
+      setError("Say why the original rate was wrong — recorded on the audit trail.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    correctFixedDepositRate(orderID, value, reason.trim())
+      .then(() => {
+        setOpen(false);
+        setRate("");
+        setReason("");
+        onChanged();
+      })
+      .catch((cause) => {
+        setError(cause instanceof ApiError ? cause.message : "The rate could not be corrected");
+      })
+      .finally(() => setBusy(false));
+  }
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        className="text-[11px] text-muted underline bg-transparent border-0 cursor-pointer p-0 mb-3"
+        onClick={() => setOpen(true)}
+      >
+        The {formatPercent(currentRatePct, 2)} rate above was wrong from the start →
+      </button>
+    );
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 mb-3 text-[11px] bg-[#fff8ec] border border-[#f0dcb4] rounded-md px-2.5 py-2">
+      <b>Correct the rate</b>
+      <span className="muted">
+        for the whole term, not just going forward — currently {formatPercent(currentRatePct, 2)}.
+      </span>
+      <Input
+        type="number"
+        step="0.01"
+        min={0}
+        className="!w-28"
+        placeholder="Correct rate %"
+        value={rate}
+        onChange={(event) => setRate(event.target.value)}
+      />
+      <Input
+        type="text"
+        className="!w-64"
+        placeholder="Why the original rate was wrong"
+        value={reason}
+        onChange={(event) => setReason(event.target.value)}
+      />
+      <button type="button" className="btn-secondary !py-1 !px-2" disabled={busy} onClick={submit}>
+        {busy ? "Correcting…" : "Correct rate"}
+      </button>
+      <button
+        type="button"
+        className="text-muted bg-transparent border-0 cursor-pointer"
+        disabled={busy}
+        onClick={() => {
+          setOpen(false);
+          setError(null);
+        }}
+      >
+        Cancel
+      </button>
+      {error ? <span className="text-negative">{error}</span> : null}
+    </div>
+  );
+}
+
 /* ---- One client, every deposit they hold ---- */
 
 export function ClientProfitSchedule({
@@ -1063,6 +1179,12 @@ export function ClientProfitSchedule({
                         <RateChangeEditor
                           orderID={deposit.order_id}
                           changes={deposit.terms.rate_changes ?? []}
+                          onChanged={onPushed}
+                        />
+                        <RateCorrectionEditor
+                          orderID={deposit.order_id}
+                          currentRatePct={deposit.profit_rate}
+                          hasRateChanges={(deposit.terms.rate_changes ?? []).length > 0}
                           onChanged={onPushed}
                         />
                         <ShareChangeEditor

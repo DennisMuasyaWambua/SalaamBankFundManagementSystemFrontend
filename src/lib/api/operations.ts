@@ -345,6 +345,21 @@ export function removeFixedDepositRateChange(orderID: string, month: string) {
 }
 
 /**
+ * Fixes the rate a fixed deposit was raised at in the first place — not a
+ * renegotiation from some month onward, but the figure having been wrong
+ * from day one (a cutover unit mismatch, say). Applies to the whole term,
+ * past and future: the next profit push catches up whatever the correction
+ * means was under- or over-credited so far, without touching anything
+ * already posted. Refused once a dated rate change is already on file.
+ */
+export function correctFixedDepositRate(orderID: string, ratePct: number, reason: string) {
+  return api.patch<Order>(APP_ROUTES.proxy(BACKEND_ROUTES.orders.fixedDepositRateCorrection(orderID)), {
+    rate_pct: ratePct,
+    reason,
+  });
+}
+
+/**
  * Renegotiates a fixed deposit's own client/bank split, dated from the month
  * it takes effect (YYYY-MM) — the same dated-change pattern a facility's own
  * profit split uses. Months before the change keep the split they were

@@ -350,6 +350,11 @@ export const BACKEND_ROUTES = {
      *  it takes effect — a monthly rollover's own rate change. */
     rateChanges: (id: string) => `/api/orders/${id}/rate-changes`, // orders:create
     rateChange: (id: string, month: string) => `/api/orders/${id}/rate-changes/${month}`, // orders:create
+    /** Fixes the rate a fixed deposit was raised at in the first place — not
+     *  a renegotiation going forward, the figure having been wrong from day
+     *  one (a cutover unit mismatch, say). Refused once a dated rate change
+     *  is already on file. */
+    fixedDepositRateCorrection: (id: string) => `/api/orders/${id}/fixed-deposit-rate`, // orders:create
     /** Renegotiates a fixed deposit's own client/bank split, dated from the
      *  month it takes effect — the same dated-change pattern as the rate
      *  above and a facility's own profit split. */
