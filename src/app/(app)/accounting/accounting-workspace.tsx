@@ -270,7 +270,7 @@ function PanelForTab({
  */
 function KpiStrip({ summary, accounts }: { summary: AccountingSummary; accounts: LedgerAccount[] }) {
   const drilldown = useDrilldown();
-  const clientFundsCodes = accounts.filter((account) => account.parent_code === "2100").map((account) => account.code);
+  const clientFundsCodes = accounts.filter((account) => account.parent_code === "2100" || account.parent_code === "2200").map((account) => account.code);
 
   const chips: Array<{ label: string; value: number; type?: string; accounts?: string[] }> = [
     { label: "Client funds", value: summary.client_funds, accounts: clientFundsCodes },

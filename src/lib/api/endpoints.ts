@@ -333,6 +333,9 @@ export const BACKEND_ROUTES = {
     rollover: (id: string) => `/api/orders/${id}/rollover`, // orders:create
     liquidate: (id: string) => `/api/orders/${id}/liquidate`, // orders:create
     pushProfit: (id: string) => `/api/orders/${id}/push-profit`, // orders:create
+    /** Accrue what has ended without receiving it — income, fees and tax
+     *  payables raised, no cash moved. Any scheduled asset class. */
+    accrueProfit: (id: string) => `/api/orders/${id}/accrue-profit`, // orders:create
     /** Seeding a historical placement's already-accrued profit at cutover —
      *  a one-time figure; refused once any profit has moved through this
      *  system. */
@@ -362,6 +365,9 @@ export const BACKEND_ROUTES = {
     shareChange: (id: string, month: string) => `/api/orders/${id}/share-changes/${month}`, // orders:create
     /** One sukuk holding's coupon calendar, the same shape a fixed deposit's
      *  profit-schedule reads — including its own client/bank split. */
+    /** Collect the next accrued coupon into custody cash — refused until it
+     *  has been accrued. */
+    collectCoupon: (id: string) => `/api/orders/${id}/collect-coupon`, // orders:create
     couponSchedule: (id: string, asOf?: string) =>
       `/api/orders/${id}/coupon-schedule${asOf ? `?as_of=${encodeURIComponent(asOf)}` : ""}`, // orders:read
     /** Renegotiates a sukuk holding's own client/bank split, dated from the

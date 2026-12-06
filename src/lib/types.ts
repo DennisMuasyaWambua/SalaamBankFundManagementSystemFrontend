@@ -482,6 +482,15 @@ export interface Order {
    */
   profit_received_to_date?: number;
   /**
+   * How far the same profit has been accrued — raised as income, with the
+   * tax and fees carved off it — as against received into cash. Accrual runs
+   * at or ahead of receipt; the gap is "accrued, awaiting receipt".
+   */
+  profit_accrued_to_date?: number;
+  /** Set on a position brought onto the books by a client cutover: profit up
+   *  to and including this date is already in the opening journal. */
+  cutover_date?: string | null;
+  /**
    * True once anything has posted against this order in the ledger — the
    * point past which its amount, currency, rate, placement date and
    * portfolio can no longer move through a plain edit. Set only by
@@ -1837,6 +1846,11 @@ export interface ProfitScheduleMonth extends ProfitScheduleFigures {
    * moves ahead of what has actually run.
    */
   pushed: boolean;
+  /**
+   * True once this month's profit has been accrued into the ledger, whether
+   * or not the cash has been received. A pushed month is always accrued.
+   */
+  accrued?: boolean;
 }
 
 /** GET /api/orders/{orderID}/profit-schedule */
@@ -1870,6 +1884,15 @@ export interface FixedDepositProfitSchedule {
    * `pushed` flag; this is the running total behind them.
    */
   profit_received_to_date: number;
+  /** Accrued so far; at or ahead of `profit_received_to_date`. */
+  profit_accrued_to_date?: number;
+}
+
+/** POST /api/orders/{id}/accrue-profit — income raised, no cash moved. */
+export interface AccrueProfitResult extends Order {
+  /** Newly accrued, as amount receivable in the order's own currency. */
+  accrued: number;
+  periods: string[];
 }
 
 /** One sukuk holding's coupon calendar, the same shape a fixed deposit's
@@ -1897,6 +1920,14 @@ export interface SukukCouponSchedule {
   total: ProfitScheduleFigures;
   earned_to_date: ProfitScheduleFigures;
   profit_received_to_date: number;
+  /** Accrued so far; at or ahead of `profit_received_to_date`. */
+  profit_accrued_to_date?: number;
+}
+
+/** POST /api/orders/{id}/collect-coupon */
+export interface SukukCouponCollectResult {
+  order_id: string;
+  collected: number;
 }
 
 /** One renegotiation of how a facility's profit divides, and the month it
@@ -1996,6 +2027,8 @@ export interface PrivateFinancingRepayment {
   due: boolean;
   /** True once this repayment has actually been collected. */
   collected: boolean;
+  /** True once its profit has been accrued, whether or not collected yet. */
+  accrued?: boolean;
 }
 
 /**
@@ -2474,6 +2507,8 @@ export interface SystemSettings {
   maker_checker_enabled: boolean;
   /** "legacy" until the ledger-parity report has been reviewed, then "ledger". */
   figures_source: "legacy" | "ledger" | string;
+  /** Whether the daily monitor also receives accrued profit into cash. */
+  profit_auto_receive?: boolean;
 }
 
 /** GET /api/accounting/transactions */

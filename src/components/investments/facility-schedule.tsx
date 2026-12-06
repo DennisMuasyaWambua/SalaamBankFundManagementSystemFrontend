@@ -10,6 +10,7 @@ import { ApiError } from "@/lib/api/http";
 import {
   closeFacility,
   fetchRepaymentSchedule,
+  accrueProfit,
   recordFacilityRepayment,
   updateFacilityProfitSplit,
 } from "@/lib/api/operations";
@@ -134,6 +135,7 @@ interface ScheduleRow {
   sharePcts: number[];
   due: boolean;
   collected: boolean;
+  accrued: boolean;
   /** Set only on a single repayment, the only thing collectable. */
   period?: string;
 }
@@ -161,6 +163,7 @@ function repaymentRow(row: PrivateFinancingRepayment): ScheduleRow {
     sharePcts: [row.client_share_pct],
     due: row.due,
     collected: row.collected,
+    accrued: row.accrued ?? row.collected,
     period: row.period,
   };
 }
@@ -194,6 +197,7 @@ function periodRow(row: PrivateFinancingPeriod): ScheduleRow {
     sharePcts: row.client_share_pcts,
     due: row.due,
     collected: row.collected,
+    accrued: row.collected, // month rows are read-only; accrual is acted on per repayment
   };
 }
 
@@ -214,6 +218,8 @@ function ScheduleTable({
   showDistribution,
   onCollect,
   collectingPeriod,
+  onAccrue,
+  accruingPeriod,
 }: {
   schedule: PrivateFinancingSchedule;
   rows: ScheduleRow[];
@@ -226,6 +232,9 @@ function ScheduleTable({
    *  came in, which the row's own date field supplies. */
   onCollect?: (collectedOn: string) => void;
   collectingPeriod?: string | null;
+  /** Accrue a due repayment's profit without collecting the cash. */
+  onAccrue?: (period: string) => void;
+  accruingPeriod?: string | null;
 }) {
   const money = (value: number) => formatMoney(value, schedule.currency);
   const reducing = schedule.terms.profit_basis === REDUCING;
@@ -239,6 +248,8 @@ function ScheduleTable({
   // collection always advances from the start of the term — so there is at
   // most one, and every row after it is waiting its turn.
   const nextDue = schedule.repayments.find((row) => row.due && !row.collected)?.period;
+  // Accrual runs ahead of collection and also goes in order.
+  const nextAccrue = schedule.repayments.find((row) => row.due && !row.accrued)?.period;
 
   const total = (pick: (row: ScheduleRow) => number) =>
     Math.round(rows.reduce((sum, row) => sum + pick(row), 0) * 100) / 100;
@@ -375,6 +386,9 @@ function ScheduleTable({
                         isNext={row.period !== undefined && row.period === nextDue}
                         busy={collectingPeriod === row.period}
                         onCollect={onCollect}
+                        canAccrueNow={row.period !== undefined && row.period === nextAccrue}
+                        accruing={accruingPeriod === row.period}
+                        onAccrue={onAccrue}
                       />
                     </td>
                   ) : null}
@@ -430,16 +444,43 @@ function CollectCell({
   isNext,
   busy,
   onCollect,
+  canAccrueNow,
+  accruing,
+  onAccrue,
 }: {
   row: ScheduleRow;
   isNext: boolean;
   busy: boolean;
   onCollect: (collectedOn: string) => void;
+  canAccrueNow?: boolean;
+  accruing?: boolean;
+  onAccrue?: (period: string) => void;
 }) {
   const [collectedOn, setCollectedOn] = useState(today());
 
   if (row.collected) return <Pill tone="green">Collected</Pill>;
   if (!row.due) return <span className="muted">—</span>;
+  // A repayment's profit has to be accrued before its cash can be collected.
+  if (!row.accrued && onAccrue) {
+    return canAccrueNow && row.period !== undefined ? (
+      <button
+        type="button"
+        className="btn-secondary !py-1 !px-2"
+        title="Raise this repayment's profit as income. No cash moves; collect it once the money lands."
+        disabled={accruing}
+        onClick={(event) => {
+          event.stopPropagation();
+          onAccrue(row.period as string);
+        }}
+      >
+        {accruing ? "Accruing…" : "Accrue"}
+      </button>
+    ) : (
+      <span className="muted" title="An earlier repayment has to be accrued first">
+        Waiting
+      </span>
+    );
+  }
   if (!isNext) {
     return (
       <span className="muted" title="An earlier repayment has to be collected first">
@@ -747,12 +788,16 @@ export function FacilitySchedule({
   canAct,
   onCollect,
   collectingPeriod,
+  onAccrue,
+  accruingPeriod,
   onChanged,
 }: {
   schedule: PrivateFinancingSchedule;
   canAct: boolean;
   onCollect: (collectedOn: string) => void;
   collectingPeriod: string | null;
+  onAccrue?: (period: string) => void;
+  accruingPeriod?: string | null;
   onChanged: (message: string) => void;
 }) {
   const money = (value: number) => formatMoney(value, schedule.currency);
@@ -959,6 +1004,8 @@ export function FacilitySchedule({
         showDistribution={showDistribution}
         onCollect={canAct && open && activeView === VIEW_REPAYMENT ? onCollect : undefined}
         collectingPeriod={collectingPeriod}
+        onAccrue={canAct && open && activeView === VIEW_REPAYMENT ? onAccrue : undefined}
+        accruingPeriod={accruingPeriod}
       />
 
       {canAct && open ? (
@@ -991,6 +1038,7 @@ export function FacilityScheduleButton({
   const [open, setOpen] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [collectingPeriod, setCollectingPeriod] = useState<string | null>(null);
+  const [accruingPeriod, setAccruingPeriod] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const { data, error } = useSchedule(orderID, open, reloadKey);
@@ -1006,6 +1054,25 @@ export function FacilityScheduleButton({
   // The server always collects whichever repayment is actually next, which is
   // the one row carrying the button — so the two can never name different
   // instalments. The period is tracked only so that row alone shows busy.
+  async function onAccrue(period: string) {
+    setAccruingPeriod(period);
+    setActionError(null);
+    try {
+      const result = await accrueProfit(orderID, period);
+      setMessage(
+        result.accrued > 0
+          ? `${formatMoney(result.accrued, result.currency)} profit accrued for ${result.periods.join(", ")} — income raised, no cash moved.`
+          : "Nothing new to accrue.",
+      );
+      setReloadKey((key) => key + 1);
+    } catch (cause) {
+      setActionError(cause instanceof ApiError ? cause.message : "The profit could not be accrued");
+      setMessage(null);
+    } finally {
+      setAccruingPeriod(null);
+    }
+  }
+
   async function onCollect(collectedOn: string) {
     const period = data?.repayments.find((row) => row.due && !row.collected)?.period ?? null;
     setCollectingPeriod(period);
@@ -1064,6 +1131,8 @@ export function FacilityScheduleButton({
             canAct={canAct}
             onCollect={onCollect}
             collectingPeriod={collectingPeriod}
+            onAccrue={canAct ? onAccrue : undefined}
+            accruingPeriod={accruingPeriod}
             onChanged={reload}
           />
         ) : error ? null : (

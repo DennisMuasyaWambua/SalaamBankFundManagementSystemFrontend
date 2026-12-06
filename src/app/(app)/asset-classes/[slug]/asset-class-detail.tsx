@@ -11,6 +11,7 @@ import {
 import { FacilityScheduleButton } from "@/components/investments/facility-schedule";
 import { OrderCaptureModal } from "@/components/investments/order-capture-modal";
 import { SukukShareSplitButton } from "@/components/investments/asset-share-split";
+import { SukukCouponScheduleButton } from "@/components/investments/sukuk-coupon-schedule";
 import { AssetClassProfitShareCard } from "@/components/investments/asset-class-profit-share";
 import { CashControlAccountCard } from "@/components/accounting/cash-control-account";
 import { CashStatements } from "@/components/accounting/cash-statement";
@@ -590,7 +591,10 @@ const placementColumns = (
           header: "",
           align: "right",
           cell: (row: AssetClassPlacement) => (
-            <SukukShareSplitButton orderID={row.order_id} name={row.counterparty || row.instrument_id} />
+            <span className="inline-flex gap-1.5">
+              <SukukCouponScheduleButton orderID={row.order_id} name={row.counterparty || row.instrument_id} />
+              <SukukShareSplitButton orderID={row.order_id} name={row.counterparty || row.instrument_id} />
+            </span>
           ),
         } satisfies Column<AssetClassPlacement>,
       ]

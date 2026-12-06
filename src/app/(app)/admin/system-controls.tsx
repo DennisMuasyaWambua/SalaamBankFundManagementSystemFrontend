@@ -46,6 +46,23 @@ export function SystemControls() {
     }
   }
 
+  async function toggleAutoReceive() {
+    if (!settings) return;
+    setError(null);
+    setSaving(true);
+    try {
+      setSettings(
+        await updateSystemSettings({ profit_auto_receive: !(settings.profit_auto_receive ?? true) }),
+      );
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "The setting could not be changed");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const autoReceive = settings?.profit_auto_receive ?? true;
+
   return (
     <Card title="Controls" className="mb-3.5">
       <FormError message={error} />
@@ -70,6 +87,28 @@ export function SystemControls() {
                 onClick={() => void toggleMakerChecker()}
               >
                 {saving ? "Saving…" : settings.maker_checker_enabled ? "Turn off" : "Turn on"}
+              </button>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line py-2">
+            <div>
+              <b>Receive profit automatically</b>
+              <p className="muted m-0">
+                {autoReceive
+                  ? "The daily run accrues each deposit's profit when its month ends and moves the cash in at the same time."
+                  : "The daily run only accrues. Profit stays as accrued income until someone records the custodian's payment with Receive."}
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              {autoReceive ? <Pill tone="green">On</Pill> : <Pill tone="amber">Accrue only</Pill>}
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={!allowed || saving}
+                title={allowed ? undefined : `Requires the ${PERMISSIONS.adminSettings} permission`}
+                onClick={() => void toggleAutoReceive()}
+              >
+                {saving ? "Saving…" : autoReceive ? "Accrue only" : "Turn on"}
               </button>
             </div>
           </div>

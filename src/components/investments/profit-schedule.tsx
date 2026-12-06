@@ -15,6 +15,7 @@ import {
   fetchClientFixedDepositSchedule,
   fetchFixedDepositActivity,
   fetchProfitSchedule,
+  accrueProfit,
   pushFixedDepositProfit,
   removeFixedDepositRateChange,
   removeFixedDepositShareChange,
@@ -168,6 +169,8 @@ export function ProfitScheduleTable({
   onViewChange,
   onPush,
   pushingPeriod,
+  onAccrue,
+  accruingPeriod,
 }: {
   months: ProfitScheduleMonth[];
   total: ProfitScheduleFigures;
@@ -187,6 +190,12 @@ export function ProfitScheduleTable({
   onPush?: (period: string) => void;
   /** The period currently being pushed, so only that one row shows busy. */
   pushingPeriod?: string | null;
+  /**
+   * Accruing one period's profit — raising the income and its fee and tax
+   * payables — without receiving the cash. Same omission rule as onPush.
+   */
+  onAccrue?: (period: string) => void;
+  accruingPeriod?: string | null;
 }) {
   const [ownView, setOwnView] = useState<ScheduleView>("gross");
   const active = view ?? ownView;
@@ -212,6 +221,12 @@ export function ProfitScheduleTable({
   // at most one such month, and every row after it is waiting its turn
   // rather than independently pushable.
   const nextPushPeriod = onPush ? months.find((m) => m.elapsed && !m.pushed)?.period : undefined;
+  // Accrual runs ahead of receipt and also goes in term order, so the next
+  // month to accrue is the first elapsed one not yet accrued.
+  const nextAccruePeriod = onAccrue
+    ? months.find((m) => m.elapsed && !m.pushed && !m.accrued)?.period
+    : undefined;
+  const hasActions = Boolean(onPush || onAccrue);
 
   return (
     <>
@@ -252,7 +267,7 @@ export function ProfitScheduleTable({
                 </th>
               ))}
               <th>State</th>
-              {onPush ? <th>Profit</th> : null}
+              {hasActions ? <th>Profit</th> : null}
             </tr>
           </thead>
           <tbody>
@@ -277,33 +292,61 @@ export function ProfitScheduleTable({
                   </td>
                 ))}
                 <td>
-                  {month.elapsed ? (
+                  {month.pushed ? (
+                    <Pill tone="green">Received</Pill>
+                  ) : month.elapsed && month.accrued ? (
+                    <Pill tone="amber">Accrued · awaiting receipt</Pill>
+                  ) : month.elapsed ? (
                     <Pill tone="green">Earned</Pill>
                   ) : (
                     <Pill tone="grey">Projected</Pill>
                   )}
                 </td>
-                {onPush ? (
+                {hasActions ? (
                   <td className="whitespace-nowrap">
                     {month.pushed ? (
-                      <Pill tone="green">Pushed</Pill>
+                      <Pill tone="green">Received</Pill>
                     ) : !month.elapsed ? (
                       <span className="muted">—</span>
-                    ) : month.period === nextPushPeriod ? (
-                      <button
-                        type="button"
-                        className="btn-secondary !py-1 !px-2"
-                        disabled={pushingPeriod === month.period}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          onPush(month.period);
-                        }}
-                      >
-                        {pushingPeriod === month.period ? "Pushing…" : "Profit"}
-                      </button>
                     ) : (
-                      <span className="muted" title="An earlier month has to be pushed first">
-                        Waiting
+                      <span className="inline-flex gap-1.5">
+                        {onAccrue && !month.accrued ? (
+                          month.period === nextAccruePeriod ? (
+                            <button
+                              type="button"
+                              className="btn-secondary !py-1 !px-2"
+                              title="Raise this month's income and its fee and tax payables. No cash moves; receive it once the custodian pays."
+                              disabled={accruingPeriod === month.period}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                onAccrue(month.period);
+                              }}
+                            >
+                              {accruingPeriod === month.period ? "Accruing…" : "Accrue"}
+                            </button>
+                          ) : (
+                            <span className="muted" title="An earlier month has to be accrued first">
+                              Waiting
+                            </span>
+                          )
+                        ) : onPush && month.period === nextPushPeriod ? (
+                          <button
+                            type="button"
+                            className="btn-secondary !py-1 !px-2"
+                            title="The custodian's money has landed — move it into custody cash."
+                            disabled={pushingPeriod === month.period}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              onPush(month.period);
+                            }}
+                          >
+                            {pushingPeriod === month.period ? "Receiving…" : "Receive"}
+                          </button>
+                        ) : onPush ? (
+                          <span className="muted" title="An earlier month has to be received first">
+                            Waiting
+                          </span>
+                        ) : null}
                       </span>
                     )}
                   </td>
@@ -323,7 +366,7 @@ export function ProfitScheduleTable({
                 </td>
               ))}
               <td />
-              {onPush ? <td /> : null}
+              {hasActions ? <td /> : null}
             </tr>
           </tfoot>
         </table>
@@ -390,6 +433,8 @@ export function DepositProfitSchedule({
   chain,
   onPush,
   pushingPeriod,
+  onAccrue,
+  accruingPeriod,
   onChanged,
 }: {
   schedule: FixedDepositProfitSchedule;
@@ -403,6 +448,9 @@ export function DepositProfitSchedule({
   /** Omit on a read-only view — the client's combined schedule, say. */
   onPush?: (period: string) => void;
   pushingPeriod?: string | null;
+  /** Accrue a period without receiving it; omit on a read-only view. */
+  onAccrue?: (period: string) => void;
+  accruingPeriod?: string | null;
   /** Called once a rate change lands, so the caller can reload the
    *  schedule. Omit on a read-only view, which hides the editor entirely. */
   onChanged?: () => void;
@@ -442,6 +490,14 @@ export function DepositProfitSchedule({
 
       <Card className="mt-3.5" title="How the profit is worked out">
         <TermsNote terms={schedule.terms} currency={schedule.currency} />
+        {schedule.profit_accrued_to_date !== undefined &&
+        schedule.profit_accrued_to_date > schedule.profit_received_to_date ? (
+          <p className="muted">
+            Accrued to date {text(schedule.profit_accrued_to_date)} · received{" "}
+            {text(schedule.profit_received_to_date)} — the difference is accrued income awaiting
+            the custodian&apos;s payment.
+          </p>
+        ) : null}
         {chain && chain.length > 1 ? (
           <ChainProfitTable chain={chain} onPushed={onChanged} />
         ) : null}
@@ -473,6 +529,8 @@ export function DepositProfitSchedule({
           clientLabel={schedule.client_name || "Client"}
           onPush={onPush}
           pushingPeriod={pushingPeriod}
+          onAccrue={onAccrue}
+          accruingPeriod={accruingPeriod}
         />
       </Card>
     </>
@@ -1005,6 +1063,29 @@ export function ClientProfitSchedule({
   >(null);
   const [pushMessage, setPushMessage] = useState<string | null>(null);
   const [pushError, setPushError] = useState<string | null>(null);
+  const [accruing, setAccruing] = useState<{ orderID: string; period: string } | null>(null);
+  const [accruingCombined, setAccruingCombined] = useState<string | null>(null);
+
+  async function onAccrue(deposit: FixedDepositProfitSchedule, period: string) {
+    setAccruing({ orderID: deposit.order_id, period });
+    setPushError(null);
+    try {
+      const result = await accrueProfit(deposit.order_id, period);
+      setPushMessage(
+        result.accrued > 0
+          ? `${formatMoney(result.accrued, deposit.currency || "USD")} accrued for ${result.periods.join(", ")} on ${
+              deposit.counterparty || deposit.instrument_id
+            } — income raised, no cash moved.`
+          : "Nothing new to accrue.",
+      );
+      onPushed?.();
+    } catch (cause) {
+      setPushError(cause instanceof ApiError ? cause.message : "The profit could not be accrued");
+      setPushMessage(null);
+    } finally {
+      setAccruing(null);
+    }
+  }
 
   async function onPush(deposit: FixedDepositProfitSchedule, period: string) {
     setPushing({ scope: "deposit", orderID: deposit.order_id, period });
@@ -1027,11 +1108,50 @@ export function ClientProfitSchedule({
     }
   }
 
+  // Accrues the period on every placement still lacking it — income raised,
+  // no cash moved. One at a time, like the push, so a failure names itself.
+  async function onCombinedAccrue(period: string) {
+    const due = schedule.deposits.filter(
+      (deposit) =>
+        deposit.status === "APPROVED" &&
+        deposit.months.some(
+          (month) => month.period === period && month.elapsed && !month.accrued && !month.pushed,
+        ),
+    );
+    if (due.length === 0) return;
+
+    setAccruingCombined(period);
+    setPushError(null);
+    let failed = 0;
+    let accruedKes = 0;
+    for (const deposit of due) {
+      try {
+        const result = await accrueProfit(deposit.order_id, period);
+        accruedKes += result.accrued * (deposit.kes_rate || 1);
+      } catch {
+        failed += 1;
+      }
+    }
+    const label = schedule.months.find((m) => m.period === period)?.label ?? period;
+    if (failed > 0) {
+      setPushError(`${failed} of ${due.length} placement(s) could not be accrued for ${label}.`);
+    }
+    setPushMessage(
+      accruedKes > 0
+        ? `${formatMoney(accruedKes, "USD")} accrued across ${due.length} placement(s) for ${label} — income raised, no cash moved.`
+        : null,
+    );
+    onPushed?.();
+    setAccruingCombined(null);
+  }
+
   async function onCombinedPush(period: string) {
     const due = schedule.deposits.filter(
       (deposit) =>
         deposit.status === "APPROVED" &&
-        deposit.months.some((month) => month.period === period && month.elapsed && !month.pushed),
+        deposit.months.some(
+          (month) => month.period === period && month.elapsed && month.accrued && !month.pushed,
+        ),
     );
     if (due.length === 0) return;
 
@@ -1138,6 +1258,8 @@ export function ClientProfitSchedule({
           onViewChange={setView}
           onPush={can(PERMISSIONS.ordersCreate) ? onCombinedPush : undefined}
           pushingPeriod={pushing?.scope === "combined" ? pushing.period : null}
+          onAccrue={can(PERMISSIONS.ordersCreate) ? onCombinedAccrue : undefined}
+          accruingPeriod={accruingCombined}
         />
       </Card>
 
@@ -1203,6 +1325,8 @@ export function ClientProfitSchedule({
                       view={view}
                       onViewChange={setView}
                       onPush={canPush ? (period) => onPush(deposit, period) : undefined}
+                      onAccrue={canPush ? (period) => onAccrue(deposit, period) : undefined}
+                      accruingPeriod={accruing?.orderID === deposit.order_id ? accruing.period : null}
                       pushingPeriod={
                         pushing?.scope === "deposit" && pushing.orderID === deposit.order_id
                           ? pushing.period
@@ -1277,6 +1401,7 @@ export function DepositProfitScheduleButton({
   const [open, setOpen] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [pushingPeriod, setPushingPeriod] = useState<string | null>(null);
+  const [accruingPeriod, setAccruingPeriod] = useState<string | null>(null);
   const [pushMessage, setPushMessage] = useState<string | null>(null);
   const [pushError, setPushError] = useState<string | null>(null);
   // Which leg's own schedule is on screen — defaults to the one the button
@@ -1288,6 +1413,27 @@ export function DepositProfitScheduleButton({
   const { data, error } = useLoaded(() => fetchProfitSchedule(legID), open, `${legID}:${reloadKey}`);
 
   const canPush = can(PERMISSIONS.ordersCreate) && data?.status === "APPROVED";
+
+  // Accrue raises the income and its payables for the period, no cash. The
+  // server accrues every ended month up to and including the one clicked.
+  async function onAccrue(period: string) {
+    setAccruingPeriod(period);
+    setPushError(null);
+    try {
+      const result = await accrueProfit(legID, period);
+      setPushMessage(
+        result.accrued > 0
+          ? `${formatMoney(result.accrued, data?.currency || "USD")} accrued for ${result.periods.join(", ")} — income raised, no cash moved.`
+          : "Nothing new to accrue.",
+      );
+      setReloadKey((key) => key + 1);
+    } catch (cause) {
+      setPushError(cause instanceof ApiError ? cause.message : "The profit could not be accrued");
+      setPushMessage(null);
+    } finally {
+      setAccruingPeriod(null);
+    }
+  }
 
   // The period is the row the click came from, for the message and so only
   // that row shows busy — the server itself always pushes whichever month
@@ -1357,6 +1503,8 @@ export function DepositProfitScheduleButton({
               chain={chain}
               onPush={canPush ? onPush : undefined}
               pushingPeriod={pushingPeriod}
+              onAccrue={canPush ? onAccrue : undefined}
+              accruingPeriod={accruingPeriod}
               onChanged={() => setReloadKey((key) => key + 1)}
             />
           ) : error ? null : (

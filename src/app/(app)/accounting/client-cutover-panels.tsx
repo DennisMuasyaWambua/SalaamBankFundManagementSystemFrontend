@@ -338,6 +338,15 @@ function BatchDetailModal({ batch, onClose }: { batch: ClientOnboardingBatch | n
     >
       {batch ? (
         <>
+          {batch.status === "APPROVED" ? (
+            <p className="muted mt-0">
+              Profit up to and including {formatDate(batch.cutover_date)} is carried by the opening
+              journal (accrued income, payables and the client&apos;s funds). Each live position
+              raised from this cutover accrues from the period after that date, so nothing earned
+              before it is booked twice. Accrue and receive the rest from the position&apos;s profit
+              schedule.
+            </p>
+          ) : null}
           <h4 className="font-semibold mt-0 mb-2">Holdings</h4>
           <DataTable columns={holdingColumns} rows={batch.holdings ?? []} rowKey={(row) => row.id} empty="No holdings." />
           <h4 className="font-semibold mb-2">Lines</h4>

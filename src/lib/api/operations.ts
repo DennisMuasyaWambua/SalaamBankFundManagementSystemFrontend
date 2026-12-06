@@ -8,6 +8,7 @@ import type {
   CustodyCashAccountOption,
   FacilityOutcome,
   FixedDepositProfitSchedule,
+  AccrueProfitResult,
   FixedDepositPushResult,
   LedgerAccount,
   PrivateFinancingRepaymentResult,
@@ -19,6 +20,7 @@ import type {
   OrderDocument,
   ReconciliationResult,
   Role,
+  SukukCouponCollectResult,
   SukukCouponSchedule,
   User,
   ValuationResult,
@@ -229,6 +231,18 @@ export function pushFixedDepositProfit(orderID: string) {
 }
 
 /**
+ * Raises the profit for every period that has ended and not been accrued —
+ * income, the tax and fee payables carved off it and the client's share —
+ * without moving cash. Receiving it is the separate push / collect step.
+ * `through` stops at a period such as "2026-04"; blank accrues all that ended.
+ */
+export function accrueProfit(orderID: string, through?: string) {
+  return api.post<AccrueProfitResult>(APP_ROUTES.proxy(BACKEND_ROUTES.orders.accrueProfit(orderID)), {
+    through: through || undefined,
+  });
+}
+
+/**
  * Seeds a historical fixed-deposit placement's already-accrued profit at
  * cutover — months already closed out under the old book before this one
  * existed. A one-time figure, refused once any profit has actually moved
@@ -383,6 +397,16 @@ export function removeFixedDepositShareChange(orderID: string, month: string) {
 export function fetchSukukCouponSchedule(orderID: string, asOf?: string) {
   return api.get<SukukCouponSchedule>(
     APP_ROUTES.proxy(BACKEND_ROUTES.orders.couponSchedule(orderID, asOf)),
+  );
+}
+
+/**
+ * Receives the next accrued coupon into custody cash. Refused with a message
+ * until that coupon has been accrued — cash only clears income already raised.
+ */
+export function collectSukukCoupon(orderID: string) {
+  return api.post<SukukCouponCollectResult>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.orders.collectCoupon(orderID)),
   );
 }
 
