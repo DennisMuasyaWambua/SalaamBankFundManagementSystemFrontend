@@ -18,6 +18,7 @@ import type {
   Order,
   OrderCaptureSpec,
   OrderDocument,
+  ProfitReceivedTransaction,
   ReconciliationResult,
   Role,
   SukukCouponCollectResult,
@@ -225,9 +226,27 @@ export function liquidateOrder(orderID: string, effectiveDate?: string) {
  * cash balance and the ledger — without closing the placement out. Safe to
  * call again before more has accrued: `pushed` on the result comes back 0
  * rather than crediting the same profit twice.
+ *
+ * receivedOn dates the receipt — cash is banked on a date, routinely
+ * recorded a day or two later, and that is also the as-of date the
+ * schedule is read at, so a future date is refused by the service. Blank
+ * is today.
  */
-export function pushFixedDepositProfit(orderID: string) {
-  return api.post<FixedDepositPushResult>(APP_ROUTES.proxy(BACKEND_ROUTES.orders.pushProfit(orderID)));
+export function pushFixedDepositProfit(orderID: string, receivedOn = "") {
+  return api.post<FixedDepositPushResult>(APP_ROUTES.proxy(BACKEND_ROUTES.orders.pushProfit(orderID)), {
+    received_on: receivedOn,
+  });
+}
+
+/**
+ * Every still-posted profit receipt against one order, newest first — any
+ * asset class, since they all post through the same journal entry. No
+ * permission beyond being signed in.
+ */
+export function fetchProfitReceivedTransactions(orderID: string) {
+  return api.get<ProfitReceivedTransaction[]>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.orders.profitReceived(orderID)),
+  );
 }
 
 /**
@@ -403,10 +422,14 @@ export function fetchSukukCouponSchedule(orderID: string, asOf?: string) {
 /**
  * Receives the next accrued coupon into custody cash. Refused with a message
  * until that coupon has been accrued — cash only clears income already raised.
+ *
+ * collectedOn dates the receipt — see pushFixedDepositProfit's own
+ * receivedOn. Blank is today; a future date is refused by the service.
  */
-export function collectSukukCoupon(orderID: string) {
+export function collectSukukCoupon(orderID: string, collectedOn = "") {
   return api.post<SukukCouponCollectResult>(
     APP_ROUTES.proxy(BACKEND_ROUTES.orders.collectCoupon(orderID)),
+    { collected_on: collectedOn },
   );
 }
 

@@ -259,6 +259,19 @@ export function correctTransaction(transactionID: string, payload: TransactionCo
   );
 }
 
+/**
+ * Redates one profit receipt — the same reverse-then-replace correction as
+ * correctTransaction, but carrying none of its RBAC gate: any signed-in
+ * user may call this, not only whoever holds Finance's own posting
+ * permission. Only the date moves; the amount and accounts are untouched.
+ */
+export function correctProfitReceivedDate(transactionID: string, txnDate: string, reason = "") {
+  return api.post<TransactionCorrectionResult>(
+    APP_ROUTES.proxy(BACKEND_ROUTES.accounting.correctProfitReceivedDate(transactionID)),
+    { txn_date: txnDate, reason },
+  );
+}
+
 export function getJournal(journalID: string) {
   return api.get<JournalView>(APP_ROUTES.proxy(BACKEND_ROUTES.accounting.journalById(journalID)));
 }

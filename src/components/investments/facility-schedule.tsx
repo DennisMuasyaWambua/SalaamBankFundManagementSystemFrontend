@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useMemo, useState } from "react";
+import { ProfitReceivedHistory } from "@/components/investments/profit-received-history";
 import { Grid, KpiCard } from "@/components/ui/card";
 import { Field, FormError, FormSuccess, Input, Select } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
@@ -912,6 +913,10 @@ export function FacilitySchedule({
           hint={`${schedule.terms.repayments} × ${schedule.terms.repayment_frequency.toLowerCase()}`}
         />
       </Grid>
+
+      {schedule.profit_received_to_date > 0 ? (
+        <ProfitReceivedHistory orderID={schedule.order_id} />
+      ) : null}
 
       <div className="flex flex-wrap items-end gap-3 mb-3">
         {semiMonthly ? (

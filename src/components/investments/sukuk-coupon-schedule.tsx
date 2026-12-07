@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Card } from "@/components/ui/card";
 import { FormError, FormSuccess } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
+import { ProfitReceivedHistory } from "@/components/investments/profit-received-history";
 import { ProfitScheduleTable } from "@/components/investments/profit-schedule";
 import { PERMISSIONS } from "@/lib/api/endpoints";
 import { ApiError } from "@/lib/api/http";
@@ -79,11 +80,11 @@ export function SukukCouponScheduleButton({
     }
   }
 
-  async function onReceive(period: string) {
+  async function onReceive(period: string, collectedOn: string) {
     setReceiving(period);
     setError(null);
     try {
-      const result = await collectSukukCoupon(orderID);
+      const result = await collectSukukCoupon(orderID, collectedOn);
       setMessage(`${formatMoney(result.collected, currency)} received for ${period} into custody cash.`);
       setReloadKey((key) => key + 1);
     } catch (cause) {
@@ -133,6 +134,7 @@ export function SukukCouponScheduleButton({
                 income awaiting the custodian&apos;s payment.
               </p>
             ) : null}
+            {data.profit_received_to_date > 0 ? <ProfitReceivedHistory orderID={orderID} /> : null}
             <ProfitScheduleTable
               months={data.coupons}
               total={data.total}

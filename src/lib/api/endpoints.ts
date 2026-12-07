@@ -333,6 +333,9 @@ export const BACKEND_ROUTES = {
     rollover: (id: string) => `/api/orders/${id}/rollover`, // orders:create
     liquidate: (id: string) => `/api/orders/${id}/liquidate`, // orders:create
     pushProfit: (id: string) => `/api/orders/${id}/push-profit`, // orders:create
+    /** Every still-posted profit receipt against this one order — no
+     *  permission beyond being signed in. */
+    profitReceived: (id: string) => `/api/orders/${id}/profit-received`, // signed-in
     /** Accrue what has ended without receiving it — income, fees and tax
      *  payables raised, no cash moved. Any scheduled asset class. */
     accrueProfit: (id: string) => `/api/orders/${id}/accrue-profit`, // orders:create
@@ -437,6 +440,9 @@ export const BACKEND_ROUTES = {
      *  corrected figure in one call, left pending for a different checker
      *  to post. */
     correctTransaction: (id: string) => `/api/accounting/transactions/${id}/correct`, // accounting:post
+    /** Redates a profit receipt alone — no permission beyond being signed
+     *  in, unlike correctTransaction above. */
+    correctProfitReceivedDate: (id: string) => `/api/accounting/transactions/${id}/correct-date`, // signed-in
     overview: "/api/accounting/overview", // accounting:read
     invoices: "/api/accounting/invoices", // accounting:read / accounting:write
     invoicePayment: (id: string) => `/api/accounting/invoices/${id}/payments`, // accounting:write

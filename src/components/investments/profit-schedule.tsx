@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { Money } from "@/components/currency/currency-switcher";
+import { ProfitReceivedHistory } from "@/components/investments/profit-received-history";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
 import { FormError, FormSuccess, Input } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
@@ -57,6 +58,18 @@ const inCurrency =
 
 /** Shillings, so the page's currency switcher applies. */
 const inShillings: MoneyRenderer = (value) => <Money kes={value} />;
+
+/** Today as YYYY-MM-DD, in the viewer's own calendar — the default and the
+ *  cap for a manual profit-receipt date, the same convention a facility's
+ *  own repayment-collection date uses. */
+function today(): string {
+  const now = new Date();
+  return [
+    now.getFullYear(),
+    String(now.getMonth() + 1).padStart(2, "0"),
+    String(now.getDate()).padStart(2, "0"),
+  ].join("-");
+}
 
 /**
  * The three ways the desk reads a schedule, in the order the money moves:
@@ -185,9 +198,11 @@ export function ProfitScheduleTable({
   /**
    * Pushing one month's profit into cash, by row. Omit entirely on a table
    * that spans more than one placement — a client's combined calendar, say
-   * — where a month's figure is not any one order's to push.
+   * — where a month's figure is not any one order's to push. receivedOn is
+   * the day the cash actually landed, picked next to the button; a future
+   * date is refused by the service.
    */
-  onPush?: (period: string) => void;
+  onPush?: (period: string, receivedOn: string) => void;
   /** The period currently being pushed, so only that one row shows busy. */
   pushingPeriod?: string | null;
   /**
@@ -200,6 +215,9 @@ export function ProfitScheduleTable({
   const [ownView, setOwnView] = useState<ScheduleView>("gross");
   const active = view ?? ownView;
   const select = onViewChange ?? setOwnView;
+  // Only one row is ever receivable at a time (see nextPushPeriod below), so
+  // one date applies table-wide rather than per row.
+  const [receivedOn, setReceivedOn] = useState(today());
 
   if (months.length === 0) {
     return <p className="muted">No month of this term carries a profit to schedule.</p>;
@@ -330,18 +348,31 @@ export function ProfitScheduleTable({
                             </span>
                           )
                         ) : onPush && month.period === nextPushPeriod ? (
+                          <span className="inline-flex items-center gap-1.5">
+                          <Input
+                            type="date"
+                            aria-label="Date received"
+                            title="The day the money actually landed. Postings carry this date."
+                            className="!py-1 !px-1.5 !w-[8.5rem]"
+                            value={receivedOn}
+                            max={today()}
+                            disabled={pushingPeriod === month.period}
+                            onClick={(event) => event.stopPropagation()}
+                            onChange={(event) => setReceivedOn(event.target.value)}
+                          />
                           <button
                             type="button"
                             className="btn-secondary !py-1 !px-2"
                             title="The custodian's money has landed — move it into custody cash."
-                            disabled={pushingPeriod === month.period}
+                            disabled={pushingPeriod === month.period || !receivedOn}
                             onClick={(event) => {
                               event.stopPropagation();
-                              onPush(month.period);
+                              onPush(month.period, receivedOn);
                             }}
                           >
                             {pushingPeriod === month.period ? "Receiving…" : "Receive"}
                           </button>
+                          </span>
                         ) : onPush ? (
                           <span className="muted" title="An earlier month has to be received first">
                             Waiting
@@ -446,7 +477,7 @@ export function DepositProfitSchedule({
    */
   chain?: AssetClassPlacement[];
   /** Omit on a read-only view — the client's combined schedule, say. */
-  onPush?: (period: string) => void;
+  onPush?: (period: string, receivedOn: string) => void;
   pushingPeriod?: string | null;
   /** Accrue a period without receiving it; omit on a read-only view. */
   onAccrue?: (period: string) => void;
@@ -497,6 +528,9 @@ export function DepositProfitSchedule({
             {text(schedule.profit_received_to_date)} — the difference is accrued income awaiting
             the custodian&apos;s payment.
           </p>
+        ) : null}
+        {schedule.profit_received_to_date > 0 ? (
+          <ProfitReceivedHistory orderID={schedule.order_id} />
         ) : null}
         {chain && chain.length > 1 ? (
           <ChainProfitTable chain={chain} onPushed={onChanged} />
@@ -559,6 +593,9 @@ function ChainProfitTable({
   const [error, setError] = useState<string | null>(null);
   const [pushingLegID, setPushingLegID] = useState<string | null>(null);
   const [pushError, setPushError] = useState<string | null>(null);
+  // Only the chain's own open leg is ever pushable here, so one date applies
+  // table-wide rather than per row — see ProfitScheduleTable's own receivedOn.
+  const [receivedOn, setReceivedOn] = useState(today());
   // Bumped after a push, so the chain's own figures (and whether a leg still
   // reads pending) reload without waiting for whatever caused the chain
   // prop itself to change.
@@ -600,7 +637,7 @@ function ChainProfitTable({
     setPushingLegID(legOrderID);
     setPushError(null);
     try {
-      await pushFixedDepositProfit(legOrderID);
+      await pushFixedDepositProfit(legOrderID, receivedOn);
       setReloadToken((token) => token + 1);
       onPushed?.();
     } catch (cause) {
@@ -699,14 +736,26 @@ function ChainProfitTable({
                         <span className="flex items-center gap-1.5">
                           <Pill tone="amber">Pending push</Pill>
                           {isLast && lastOpen && can(PERMISSIONS.ordersCreate) ? (
-                            <button
-                              type="button"
-                              className="btn-secondary !py-0.5 !px-1.5 !text-[10px]"
-                              disabled={pushingLegID === leg.order_id}
-                              onClick={() => void push(leg.order_id)}
-                            >
-                              {pushingLegID === leg.order_id ? "Pushing…" : "Push"}
-                            </button>
+                            <>
+                              <Input
+                                type="date"
+                                aria-label="Date received"
+                                title="The day the money actually landed. Postings carry this date."
+                                className="!py-0.5 !px-1 !text-[10px] !w-[7rem]"
+                                value={receivedOn}
+                                max={today()}
+                                disabled={pushingLegID === leg.order_id}
+                                onChange={(event) => setReceivedOn(event.target.value)}
+                              />
+                              <button
+                                type="button"
+                                className="btn-secondary !py-0.5 !px-1.5 !text-[10px]"
+                                disabled={pushingLegID === leg.order_id || !receivedOn}
+                                onClick={() => void push(leg.order_id)}
+                              >
+                                {pushingLegID === leg.order_id ? "Pushing…" : "Push"}
+                              </button>
+                            </>
                           ) : null}
                         </span>
                         <span
@@ -1087,11 +1136,11 @@ export function ClientProfitSchedule({
     }
   }
 
-  async function onPush(deposit: FixedDepositProfitSchedule, period: string) {
+  async function onPush(deposit: FixedDepositProfitSchedule, period: string, receivedOn: string) {
     setPushing({ scope: "deposit", orderID: deposit.order_id, period });
     setPushError(null);
     try {
-      const result = await pushFixedDepositProfit(deposit.order_id);
+      const result = await pushFixedDepositProfit(deposit.order_id, receivedOn);
       setPushMessage(
         result.pushed > 0
           ? `${formatMoney(result.pushed, deposit.currency || "USD")} for ${period} pushed into ${
@@ -1145,7 +1194,7 @@ export function ClientProfitSchedule({
     setAccruingCombined(null);
   }
 
-  async function onCombinedPush(period: string) {
+  async function onCombinedPush(period: string, receivedOn: string) {
     const due = schedule.deposits.filter(
       (deposit) =>
         deposit.status === "APPROVED" &&
@@ -1163,7 +1212,7 @@ export function ClientProfitSchedule({
     // each push is its own request rather than fired together.
     for (const deposit of due) {
       try {
-        const result = await pushFixedDepositProfit(deposit.order_id);
+        const result = await pushFixedDepositProfit(deposit.order_id, receivedOn);
         pushedKes += result.pushed * (deposit.kes_rate || 1);
       } catch {
         failed += 1;
@@ -1324,7 +1373,9 @@ export function ClientProfitSchedule({
                       clientLabel={clientLabel}
                       view={view}
                       onViewChange={setView}
-                      onPush={canPush ? (period) => onPush(deposit, period) : undefined}
+                      onPush={
+                        canPush ? (period, receivedOn) => onPush(deposit, period, receivedOn) : undefined
+                      }
                       onAccrue={canPush ? (period) => onAccrue(deposit, period) : undefined}
                       accruingPeriod={accruing?.orderID === deposit.order_id ? accruing.period : null}
                       pushingPeriod={
@@ -1439,11 +1490,11 @@ export function DepositProfitScheduleButton({
   // that row shows busy — the server itself always pushes whichever month
   // is actually next, which is exactly the one row carrying the button, so
   // the two can never name different months.
-  async function onPush(period: string) {
+  async function onPush(period: string, receivedOn: string) {
     setPushingPeriod(period);
     setPushError(null);
     try {
-      const result = await pushFixedDepositProfit(legID);
+      const result = await pushFixedDepositProfit(legID, receivedOn);
       setPushMessage(
         result.pushed > 0
           ? `${formatMoney(result.pushed, data?.currency || "USD")} for ${period} pushed into the portfolio's cash balance.`

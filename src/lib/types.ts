@@ -510,6 +510,16 @@ export interface FixedDepositPushResult extends Order {
   pushed: number;
 }
 
+/** One posted profit receipt against an order — the slim, order-scoped
+ *  view a date-only correction is picked from. */
+export interface ProfitReceivedTransaction {
+  id: string;
+  txn_date: string;
+  amount: number;
+  currency: string;
+  narration: string;
+}
+
 /** One asset-class-specific term on the capture form. */
 export interface OrderCaptureField {
   key: string;
