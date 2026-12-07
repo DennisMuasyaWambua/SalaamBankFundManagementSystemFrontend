@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { AmountInput } from "@/components/ui/amount-input";
 import { Card, Grid, KpiCard } from "@/components/ui/card";
 import { Field, FormError, FormGrid, Input, Select, Textarea } from "@/components/ui/form";
@@ -1227,8 +1227,16 @@ function BillModal({
   const [description, setDescription] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  // disabled={pending} on the button below still leaves a gap between a
+  // click and the re-render that actually disables it — wide enough for a
+  // fast double-click to fire onSubmit twice, which is exactly how a bill
+  // gets double-posted. A ref updates the instant this runs, no render
+  // needed, so the second call sees it and bails before calling createBill.
+  const submitting = useRef(false);
 
   async function onSubmit() {
+    if (submitting.current) return;
+    submitting.current = true;
     setError(null);
     setPending(true);
     try {
@@ -1251,6 +1259,7 @@ function BillModal({
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : "Could not enter the bill");
     } finally {
+      submitting.current = false;
       setPending(false);
     }
   }
