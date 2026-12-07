@@ -177,7 +177,7 @@ export default async function PortfolioReportPage({ searchParams }: PortfolioRep
               </div>
             ) : (
               <p className="muted">No allocation recorded for this client's portfolios yet.</p>
-            )}
+            )}  
           </Card>
         ))}
 

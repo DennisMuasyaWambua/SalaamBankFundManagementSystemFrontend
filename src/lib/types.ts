@@ -416,6 +416,13 @@ export interface Portfolio {
    * in force.
    */
   management_fee_client_share_pct?: number | null;
+  /**
+   * Whether the daily automatic profit monitor touches this portfolio's own
+   * placements at all — accrual and reception both. On by default; the
+   * usual reason to turn it off is right after a cutover, so every
+   * placement it brought in can be stepped through by hand instead.
+   */
+  auto_profit_enabled?: boolean;
 }
 
 export type PortfolioStatus =
@@ -2519,6 +2526,8 @@ export interface SystemSettings {
   figures_source: "legacy" | "ledger" | string;
   /** Whether the daily monitor also receives accrued profit into cash. */
   profit_auto_receive?: boolean;
+  /** The monitor's own master switch — off skips every placement entirely. */
+  profit_auto_push_enabled?: boolean;
 }
 
 /** GET /api/accounting/transactions */

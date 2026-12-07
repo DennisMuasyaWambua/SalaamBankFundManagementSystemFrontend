@@ -210,6 +210,19 @@ export function setPortfolioStatus(portfolioID: string, status: string, note?: s
   });
 }
 
+/**
+ * PATCH /api/portfolios/{id}/auto-profit — opts this one portfolio in or out
+ * of the daily automatic profit monitor, independent of the firm-wide
+ * switch on the Administration screen. Turning it off is the usual move
+ * right after a cutover, so its placements can be stepped through by hand
+ * (Accrue, then Receive) instead of the monitor racing ahead.
+ */
+export function setPortfolioAutoProfit(portfolioID: string, enabled: boolean) {
+  return api.patch<PortfolioResult>(APP_ROUTES.proxy(BACKEND_ROUTES.portfolios.autoProfit(portfolioID)), {
+    enabled,
+  });
+}
+
 /** GET /api/portfolios/{id}/allocations */
 export function listAllocations(portfolioID: string) {
   return api.get<PortfolioAllocationVersion[]>(

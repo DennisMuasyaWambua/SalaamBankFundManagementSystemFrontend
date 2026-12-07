@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   AllocationBreakdown,
   buildClassColors,
@@ -16,7 +16,7 @@ import { Modal } from "@/components/ui/modal";
 import { Pill, StatusPill, type PillTone } from "@/components/ui/pill";
 import { DataTable, type Column } from "@/components/ui/table";
 import { PERMISSIONS } from "@/lib/api/endpoints";
-import { activatePortfolio, deletePortfolio } from "@/lib/api/funds";
+import { activatePortfolio, deletePortfolio, setPortfolioAutoProfit } from "@/lib/api/funds";
 import { deleteOrder, liquidateOrder } from "@/lib/api/operations";
 import { ApiError } from "@/lib/api/http";
 import { useAuth } from "@/lib/auth/auth-context";
@@ -180,6 +180,27 @@ export function PortfolioDetail({
     }
   }
 
+  const [autoProfitBusy, setAutoProfitBusy] = useState(false);
+  const autoProfitEnabled = portfolio.auto_profit_enabled ?? true;
+
+  async function onToggleAutoProfit() {
+    setError(null);
+    setAutoProfitBusy(true);
+    try {
+      await setPortfolioAutoProfit(portfolio.id, !autoProfitEnabled);
+      setMessage(
+        autoProfitEnabled
+          ? "Automatic accrual and reception paused for this portfolio — step its placements through by hand with Accrue and Receive."
+          : "Automatic accrual and reception resumed for this portfolio.",
+      );
+      router.refresh();
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "The setting could not be changed");
+    } finally {
+      setAutoProfitBusy(false);
+    }
+  }
+
   async function onDelete() {
     setError(null);
     setDeleting(true);
@@ -290,6 +311,25 @@ export function PortfolioDetail({
                 {activating ? "Activating…" : "Activate portfolio"}
               </button>
             ) : null}
+            {canDelete ? (
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => void onToggleAutoProfit()}
+                disabled={autoProfitBusy}
+                title={
+                  autoProfitEnabled
+                    ? "Pause the daily monitor for this portfolio's own placements — the usual move right after a cutover, so they can be stepped through by hand"
+                    : "Resume the daily monitor for this portfolio's own placements"
+                }
+              >
+                {autoProfitBusy
+                  ? "Saving…"
+                  : autoProfitEnabled
+                    ? "Pause auto accrual/reception"
+                    : "Resume auto accrual/reception"}
+              </button>
+            ) : null}
           </span>
         }
       >
@@ -300,6 +340,16 @@ export function PortfolioDetail({
             <Detail label="Mandate" value={portfolio.mandate_type || "—"} />
             <Detail label="Custodian" value={portfolio.custodian || "—"} />
             <Detail label="Currency" value={portfolio.currency || "USD"} />
+            <Detail
+              label="Auto accrual/reception"
+              value={
+                autoProfitEnabled ? (
+                  <Pill tone="green">On</Pill>
+                ) : (
+                  <Pill tone="amber">Paused — step by hand</Pill>
+                )
+              }
+            />
             <Detail
               label="Allocation"
               value={
@@ -471,7 +521,7 @@ export function PortfolioDetail({
   );
 }
 
-function Detail({ label, value }: { label: string; value: string }) {
+function Detail({ label, value }: { label: string; value: ReactNode }) {
   return (
     <>
       <dt className="muted">{label}</dt>

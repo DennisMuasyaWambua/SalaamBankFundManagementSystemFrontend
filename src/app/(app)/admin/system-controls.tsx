@@ -61,7 +61,23 @@ export function SystemControls() {
     }
   }
 
+  async function toggleAutoPush() {
+    if (!settings) return;
+    setError(null);
+    setSaving(true);
+    try {
+      setSettings(
+        await updateSystemSettings({ profit_auto_push_enabled: !(settings.profit_auto_push_enabled ?? true) }),
+      );
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : "The setting could not be changed");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   const autoReceive = settings?.profit_auto_receive ?? true;
+  const autoPush = settings?.profit_auto_push_enabled ?? true;
 
   return (
     <Card title="Controls" className="mb-3.5">
@@ -87,6 +103,28 @@ export function SystemControls() {
                 onClick={() => void toggleMakerChecker()}
               >
                 {saving ? "Saving…" : settings.maker_checker_enabled ? "Turn off" : "Turn on"}
+              </button>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line py-2">
+            <div>
+              <b>Automatic profit accrual &amp; reception</b>
+              <p className="muted m-0">
+                {autoPush
+                  ? "The daily run touches every open placement across every portfolio, accruing (and, per the setting below, receiving) whatever month has newly ended."
+                  : "The daily run is paused everywhere. Nothing accrues or receives on its own — step placements through by hand with Accrue and Receive."}
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              {autoPush ? <Pill tone="green">On</Pill> : <Pill tone="red">Paused</Pill>}
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={!allowed || saving}
+                title={allowed ? undefined : `Requires the ${PERMISSIONS.adminSettings} permission`}
+                onClick={() => void toggleAutoPush()}
+              >
+                {saving ? "Saving…" : autoPush ? "Pause" : "Resume"}
               </button>
             </div>
           </div>

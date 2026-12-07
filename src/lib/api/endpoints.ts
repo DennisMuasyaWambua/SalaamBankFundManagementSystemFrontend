@@ -78,6 +78,7 @@ export const BACKEND_ROUTES = {
     allocationBreakdown: (id: string) => `/api/portfolios/${id}/allocation-breakdown`, // portfolios:read
     activate: (id: string) => `/api/portfolios/${id}/activate`, // portfolios:activate
     status: (id: string) => `/api/portfolios/${id}/status`, // portfolios:write
+    autoProfit: (id: string) => `/api/portfolios/${id}/auto-profit`, // portfolios:write
     assignments: (id: string) => `/api/portfolios/${id}/assignments`, // portfolios:assign
     unassign: (id: string, userID: number) =>
       `/api/portfolios/${id}/assignments/${userID}`, // portfolios:assign
