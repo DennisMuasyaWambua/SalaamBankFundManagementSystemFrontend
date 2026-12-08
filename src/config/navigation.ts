@@ -307,6 +307,15 @@ export const NAVIGATION: NavSection[] = [
         permission: PERMISSIONS.accountingRead,
         phase: "P7",
       },
+      // Not in the guide's own list, but the only route that captures Reg 26
+      // source of funds and raises the ledger draft for a client deposit or
+      // withdrawal — see client_cash_flows.go.
+      {
+        label: "Client Cash Flows",
+        href: "/client-cash-flows",
+        icon: "⇌",
+        permission: PERMISSIONS.ledgerRead,
+      },
       // Trust Reconciliation (/reconciliation) is deliberately off this
       // menu: it duplicates Custody & Reconciliation above, reconciling the
       // same custody cash against a bank statement rather than Custody &
