@@ -193,7 +193,7 @@ function StatementLineRow({
       {/* A total sits against its figures on the right, not out at the margin. */}
       <td className={level === "line" ? "pl-6" : "text-right"}>{label}</td>
       <td className={`text-right whitespace-nowrap ${negative ? "text-negative" : ""}`}>
-        <Figure value={value} onOpen={onOpen} />
+        <Figure value={value} onOpen={onOpen} blankZero={level === "line"} />
       </td>
     </tr>
   );
@@ -204,6 +204,25 @@ function StatementSectionRow({ title }: { title: string }) {
     <tr>
       <td colSpan={2} className="label pt-4">
         {title}
+      </td>
+    </tr>
+  );
+}
+
+/**
+ * The sum behind a total that landed on exactly zero.
+ *
+ * A bare "0" reads as though the figure was never computed — a dash left
+ * blank, a row nothing posted to. Restating the arithmetic that got there
+ * says instead that it was worked out and genuinely came to nothing, which a
+ * reader has no way to tell apart from "not computed" otherwise.
+ */
+function ZeroArithmeticFootnote({ minuend, subtrahend }: { minuend: number; subtrahend: number }) {
+  if (minuend !== subtrahend) return null;
+  return (
+    <tr>
+      <td colSpan={2} className="muted pb-2 text-right text-[12px]">
+        {formatNumber(minuend)} − {formatNumber(subtrahend)} = 0
       </td>
     </tr>
   );
@@ -333,6 +352,7 @@ export function ProfitAndLossPanel() {
                   value={report.net_income_attributable_to_clients}
                   level="total"
                 />
+                <ZeroArithmeticFootnote minuend={report.total_income} subtrahend={report.total_deductions} />
 
                 <StatementSectionRow title="Direct expenses borne by clients" />
                 {report.direct_expenses.length === 0 ? (
@@ -352,6 +372,10 @@ export function ProfitAndLossPanel() {
                   ))
                 )}
                 <StatementLineRow label="PROFIT TO CLIENTS" value={report.profit_to_clients} level="net" />
+                <ZeroArithmeticFootnote
+                  minuend={report.net_income_attributable_to_clients}
+                  subtrahend={report.total_direct_expenses}
+                />
               </tbody>
             </table>
           </div>

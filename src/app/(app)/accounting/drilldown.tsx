@@ -76,13 +76,17 @@ export function Figure({
   onOpen,
   format = formatNumber,
   className = "",
+  blankZero = true,
 }: {
   value: number;
   onOpen?: () => void;
   format?: (value: number) => string;
   className?: string;
+  /** False for a computed total — "0" is itself the answer there, not an
+   *  absence of postings, so it is never worth reading as a dash. */
+  blankZero?: boolean;
 }) {
-  const text = value === 0 ? "—" : format(value);
+  const text = value === 0 && blankZero ? "—" : format(value);
   if (!onOpen || value === 0) {
     return <span className={className}>{text}</span>;
   }
