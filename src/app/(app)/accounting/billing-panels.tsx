@@ -173,8 +173,6 @@ export function AccountingOverviewPanel({
             />
           </Grid>
 
-          <ProfitSharePayablesCard accounts={accounts} />
-
           <p className="muted mt-3">Accounts available for coding: {accounts.length}.</p>
         </>
       )}
@@ -191,44 +189,63 @@ export function AccountingOverviewPanel({
  * accrued, so paying it out is the ordinary Withdrawal flow, not a second
  * path invented here.
  */
+// Which SettlePayablesPayload field clears a given payable account — the
+// backend still takes all three in one call, so paying one at a time means
+// sending the other two as zero rather than calling a different endpoint.
+const PAYABLE_FIELD: Record<string, "custody_fee" | "final_wht" | "sibk_share"> = {
+  "2330": "custody_fee",
+  "2360": "final_wht",
+  "2320": "sibk_share",
+};
+
 function ProfitSharePayablesCard({ accounts }: { accounts: LedgerAccount[] }) {
   const { can } = useAuth();
   const canPost = can(PERMISSIONS.accountingPost);
   const load = useCallback(() => getOutstandingPayables(), []);
   const state = usePanelData<PayableBalance[]>(load);
-  const [open, setOpen] = useState(false);
+  const [payTarget, setPayTarget] = useState<PayableBalance | null>(null);
 
-  const total = (state.data ?? []).reduce((sum, row) => sum + row.balance, 0);
+  const rows = state.data ?? [];
+  const total = rows.reduce((sum, row) => sum + row.balance, 0);
 
   return (
     <>
       <Card title="Profit-share payables" className="mt-3.5">
         <p className="muted mt-0">
           What is currently owed to the custodian, to KRA and to SIBK itself out of a fixed
-          deposit&apos;s own profit-share accrual, still sitting in custody cash.
+          deposit&apos;s own profit-share accrual, still sitting in custody cash. Each is its own
+          decision to pay — settling one leaves the other two exactly where they were.
         </p>
-        {(state.data ?? []).map((row) => (
-          <MetricLine key={row.account_code} label={row.account_name} value={formatKsh(row.balance)} />
-        ))}
+        <table className="table mt-2">
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.account_code}>
+                <td>{row.account_name}</td>
+                <td className="text-right">{formatKsh(row.balance)}</td>
+                <td className="text-right" style={{ width: 90 }}>
+                  <button
+                    type="button"
+                    className="btn-secondary !py-1 !px-2"
+                    disabled={!canPost || row.balance <= 0}
+                    title={canPost ? undefined : `Requires the ${PERMISSIONS.accountingPost} permission`}
+                    onClick={() => setPayTarget(row)}
+                  >
+                    Pay
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
         <MetricLine label="Total outstanding" value={formatKsh(total)} />
-        <button
-          type="button"
-          className="btn-secondary mt-3"
-          disabled={!canPost || total <= 0}
-          title={canPost ? undefined : `Requires the ${PERMISSIONS.accountingPost} permission`}
-          onClick={() => setOpen(true)}
-        >
-          Settle
-        </button>
       </Card>
 
-      <SettlePayablesModal
-        open={open}
-        payables={state.data ?? []}
+      <PayOnePayableModal
+        target={payTarget}
         accounts={accounts}
-        onClose={() => setOpen(false)}
-        onSettled={() => {
-          setOpen(false);
+        onClose={() => setPayTarget(null)}
+        onPaid={() => {
+          setPayTarget(null);
           state.reload();
         }}
       />
@@ -236,60 +253,66 @@ function ProfitSharePayablesCard({ accounts }: { accounts: LedgerAccount[] }) {
   );
 }
 
-function SettlePayablesModal({
-  open,
-  payables,
+function PayOnePayableModal({
+  target,
   accounts,
   onClose,
-  onSettled,
+  onPaid,
 }: {
-  open: boolean;
-  payables: PayableBalance[];
+  target: PayableBalance | null;
   accounts: LedgerAccount[];
   onClose: () => void;
-  onSettled: () => void;
+  onPaid: () => void;
 }) {
-  const findBalance = (code: string) => payables.find((row) => row.account_code === code)?.balance ?? 0;
-  const [custodyFee, setCustodyFee] = useState("0");
-  const [finalWht, setFinalWht] = useState("0");
-  const [sibkShare, setSibkShare] = useState("0");
+  const [amount, setAmount] = useState("0");
   const [cashAccount, setCashAccount] = useState("");
   const [narration, setNarration] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  // Re-seeds the three amounts to the current outstanding balance each time
-  // the modal is freshly opened, rather than whatever was left typed in from
-  // a previous visit.
+  // Re-seeds to the payable just clicked each time a fresh one is opened,
+  // rather than whatever was left typed in for the last one paid.
   const [seededFor, setSeededFor] = useState<string | null>(null);
-  const key = payables.map((row) => `${row.account_code}:${row.balance}`).join(",");
-  if (open && key !== seededFor) {
+  const key = target ? `${target.account_code}:${target.balance}` : null;
+  if (target && key !== seededFor) {
     setSeededFor(key);
-    setCustodyFee(String(findBalance("2330")));
-    setFinalWht(String(findBalance("2360")));
-    setSibkShare(String(findBalance("2320")));
+    setAmount(String(target.balance));
+    setCashAccount("");
+    setNarration("");
+    setError(null);
   }
 
+  // Custody fee is cleared fixed deposit by fixed deposit out of each
+  // placement's own custody cash — see SettleOutstandingCustodyFees — so
+  // the amount here is shown, not typed: Pay always clears whatever is
+  // actually outstanding, which may have moved since the balance was read.
+  const isCustodyFee = target?.account_code === "2330";
+
   async function submit() {
+    if (!target) return;
     setError(null);
-    const amounts = {
-      custody_fee: Number(custodyFee) || 0,
-      final_wht: Number(finalWht) || 0,
-      sibk_share: Number(sibkShare) || 0,
-    };
-    if (amounts.custody_fee + amounts.final_wht + amounts.sibk_share <= 0) {
-      return setError("Give at least one payable a positive amount to settle");
+    const field = PAYABLE_FIELD[target.account_code];
+    if (!field) {
+      setError("This payable is not one Pay can clear from here");
+      return;
+    }
+    const value = isCustodyFee ? target.balance : Number(amount) || 0;
+    if (value <= 0) {
+      return setError("Give a positive amount to settle");
     }
     setSaving(true);
     try {
       await settleProfitSharePayables({
-        ...amounts,
+        custody_fee: 0,
+        final_wht: 0,
+        sibk_share: 0,
+        [field]: value,
         cash_account: cashAccount || undefined,
         narration: narration.trim() || undefined,
       });
-      onSettled();
+      onPaid();
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : "Could not settle these payables");
+      setError(cause instanceof ApiError ? cause.message : "Could not settle this payable");
     } finally {
       setSaving(false);
     }
@@ -297,32 +320,32 @@ function SettlePayablesModal({
 
   return (
     <Modal
-      open={open}
+      open={!!target}
       onClose={onClose}
-      title="Settle profit-share payables"
-      description="Clears part or all of each payable out of cash — the client's own share is already on their Client Trust Funds balance and is paid out through Withdrawal instead."
+      title={target ? `Pay ${target.account_name}` : "Pay payable"}
+      description="Clears this one payable out of cash — the client's own share is already on their Client Trust Funds balance and is paid out through Withdrawal instead."
       footer={
         <>
           <button type="button" className="btn-secondary" onClick={onClose}>
             Cancel
           </button>
           <button type="button" className="btn-primary" onClick={submit} disabled={saving}>
-            {saving ? "Settling…" : "Settle"}
+            {saving ? "Paying…" : "Pay"}
           </button>
         </>
       }
     >
       <FormError message={error} />
       <FormGrid>
-        <Field label="Custody fee">
-          <AmountInput value={custodyFee} onChange={(event) => setCustodyFee(event.target.value)} />
-        </Field>
-        <Field label="Final withholding tax">
-          <AmountInput value={finalWht} onChange={(event) => setFinalWht(event.target.value)} />
-        </Field>
-        <Field label="SIBK's own share">
-          <AmountInput value={sibkShare} onChange={(event) => setSibkShare(event.target.value)} />
-        </Field>
+        {isCustodyFee ? (
+          <Field label="Outstanding balance" hint="Settles whatever is actually owed when Pay is pressed, not this figure.">
+            <AmountInput value={String(target?.balance ?? 0)} onChange={() => {}} disabled />
+          </Field>
+        ) : (
+          <Field label="Amount">
+            <AmountInput value={amount} onChange={(event) => setAmount(event.target.value)} />
+          </Field>
+        )}
         <Field label="Cash account" hint="Blank uses SIBK's own house account.">
           <Select value={cashAccount} onChange={(event) => setCashAccount(event.target.value)}>
             <option value="">Cash — SIBK Office Account (default)</option>
@@ -639,6 +662,16 @@ export function PayablesPanel({ accounts }: { accounts: LedgerAccount[] }) {
           </>
         )}
       </Panel>
+
+      {/*
+        Fixed-deposit profit-share payables — custody fee, KRA's final
+        withholding tax, SIBK's own management fee — are a different kind of
+        payable from a supplier bill above (raised by the profit accrual
+        engine, not entered by hand), but a reader looking for "what is
+        payable" on this tab should not have to know that split, or go
+        hunting on Overview for it.
+      */}
+      <ProfitSharePayablesCard accounts={accounts} />
 
       <BillModal
         open={createOpen}
